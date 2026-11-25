@@ -43,6 +43,12 @@ class _Media(ResponseModel):
     small: str = ""
 
 
+class _Link(ResponseModel):
+    """条目上的外链; 厂商官网就在其中, 供通用官网源使用."""
+
+    url: str = ""
+
+
 class SceneRecord(ResponseModel):
     """检索与详情共用的条目; 检索应答已含全部字段, 不必再按 id 取一次."""
 
@@ -65,6 +71,7 @@ class SceneRecord(ResponseModel):
     directors: list[_Named] = Field(default_factory=list)
     background: _Media | None = None
     posters: _Media | None = None
+    urls: list[_Link] = Field(default_factory=list)
 
 
 class ParseOutcome(ResponseModel):
