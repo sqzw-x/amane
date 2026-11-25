@@ -120,6 +120,7 @@ _DEFAULT_CONTENT_ROUTES: dict[ContentType, list[SiteName]] = {
         SiteName.THEPORNDB,
         SiteName.DATA18,
         SiteName.GAMMA,
+        SiteName.OFFICIAL_GENERIC,
     ],
     ContentType.HENTAI: [
         SiteName.GETCHU,
