@@ -268,7 +268,10 @@ def select_number_index(found: Sequence[str], query: str) -> int | None:
 
 
 def normalize_name(value: str) -> str:
-    """名字取值归一: NFKC 折叠 + 去首尾空白, 保留大小写. 供落库与展示取值."""
+    """名字取值归一: NFKC 折叠 + 去首尾空白, 保留大小写. 供比对与展示取值.
+
+    落库取值另由 ``parsing/actor_name.py::normalize_actor_name`` 收掉空白与站点注记.
+    """
     return unicodedata.normalize("NFKC", value).strip()
 
 

@@ -8,6 +8,7 @@ from urllib.parse import quote, urljoin, urlsplit
 from parsel import Selector
 
 from amane.enums import ActorGender, SiteName
+from amane.parsing.actor_name import strip_uncensored_marker
 from amane.plugins.models import SourceCapability
 
 from ...base import CrawlerProfile
@@ -22,8 +23,6 @@ _BG_URL_RE = re.compile(r"url\(\s*['\"]?(https?://[^)'\"]+)['\"]?\s*\)", re.IGNO
 _PLACEHOLDER_AVATAR_RE = re.compile(r"actor_unknow", re.IGNORECASE)
 # 影片数标注随语言变化; 可能写入 aliases.
 _FILM_COUNT_RE = re.compile(r"\d+\s*(?:部影片|movie\(s\))", re.IGNORECASE)
-# 无码条目的名字带站点标记后缀 ((無碼) / (Uncensored)); 全角括号已由 normalize_name 的 NFKC 折叠归一.
-_UNCENSORED_MARKER_RE = re.compile(r"\s*\((?:無碼|无码|uncensored)\)\s*$", re.IGNORECASE)
 _GENDER_TOKENS: dict[str, ActorGender] = {
     "男優": ActorGender.MALE,
     "男优": ActorGender.MALE,
@@ -125,7 +124,7 @@ def _split_names(raw: str) -> list[str]:
         return []
     names: list[str] = []
     for part in re.split(r"[,，]", raw):
-        name = _UNCENSORED_MARKER_RE.sub("", normalize_name(part))
+        name = strip_uncensored_marker(normalize_name(part))
         if name:
             names.append(name)
     return names

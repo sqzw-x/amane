@@ -1,4 +1,4 @@
-from .actor_name import split_actor_aliases
+from .actor_name import normalize_actor_name, split_actor_aliases, strip_uncensored_marker
 from .file_info import (
     CONTENT_TYPE_VALUES,
     DEFINITION_VALUES,
@@ -51,9 +51,11 @@ __all__ = [
     "is_vr",
     "max_definition",
     "mosaic_nature",
+    "normalize_actor_name",
     "parse_file_info",
     "shows_uncensored",
     "split_actor_aliases",
     "split_number",
+    "strip_uncensored_marker",
     "summarize_file_phases",
 ]
