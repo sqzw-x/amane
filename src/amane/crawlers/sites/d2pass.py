@@ -9,9 +9,11 @@
 
 ``MovieThumb`` 只是列表缩略 (一本道 180×240、天然むすめ 225×300、パコパコママ / ムラムラ 正方形),
 一本道与天然むすめ 的原生竖版海报页面不引用, 按命名推导, 取不到时由抓取层从 ``ThumbHigh`` 裁切;
-``ThumbHigh`` 是 960×540 横版封面. 剧照在 ``/dyn/dla/json/movie_gallery/<番号>.json``,
-行上的 ``Protected`` 区分公开与会员, 只取公开; 详情声明 ``Gallery: false`` 时没有该接口, 不发请求.
-预告片按 ``SampleFiles`` 的档位名选, 不按 URL 猜.
+``ThumbHigh`` 是 960×540 横版封面. 剧照有两代接口, 由详情里的两个标志择一:
+``Gallery`` 走 ``/dyn/dla/json/movie_gallery/<番号>.json``, ``HasGallery`` 走早年那条
+``/dyn/phpauto/movie_galleries/movie_id/<番号>.json``; 两者都按行上的 ``Protected`` 只取公开样本.
+两代接口的图片地址也不同: 新一代行上给出图片路径, 早年只给文件名, 由各站的 ``gallery_path`` 拼接.
+两个标志都为 false 的条目没有剧照接口, 不发请求. 预告片按 ``SampleFiles`` 的档位名选, 不按 URL 猜.
 """
 
 from __future__ import annotations
@@ -28,7 +30,9 @@ from ..base import Crawler, CrawlerProfile
 from ..models import FetchOptions, MediaMetadata, ResponseModel, SearchQuery, film_actors
 
 _DETAIL_PATH = "/dyn/phpauto/movie_details/movie_id"
+#: 两代剧照接口: 详情声明 ``Gallery`` 用前者, 只有 ``HasGallery`` 用后者.
 _GALLERY_PATH = "/dyn/dla/json/movie_gallery"
+_LEGACY_GALLERY_PATH = "/dyn/phpauto/movie_galleries/movie_id"
 _GALLERY_IMAGE_PATH = "/dyn/dla/images"
 # 预告片优先级: 720p 体积与画质平衡; 站点缺档时按序降级.
 _SAMPLE_ORDER = ("720p.mp4", "1080p.mp4", "480p.mp4", "360p.mp4", "240p.mp4")
@@ -52,6 +56,7 @@ class D2PassMovie(ResponseModel):
     ActressesEn: list[str] = Field(default_factory=list)
     UCNAME: list[str] = Field(default_factory=list)
     Gallery: bool = False
+    HasGallery: bool = False
     MovieThumb: str | None = None
     ThumbHigh: str | None = None
     SampleFiles: list[D2PassSample] = Field(default_factory=list)
@@ -62,9 +67,19 @@ class D2PassGalleryRow(ResponseModel):
     Protected: bool = False
 
 
+class D2PassLegacyGalleryRow(ResponseModel):
+    Filename: str = ""
+    Protected: bool = False
+
+
 class D2PassGallery(ResponseModel):
     MovieID: str = ""
     Rows: list[D2PassGalleryRow] = Field(default_factory=list)
+
+
+class D2PassLegacyGallery(ResponseModel):
+    MovieID: str = ""
+    Rows: list[D2PassLegacyGalleryRow] = Field(default_factory=list)
 
 
 class D2PassCrawler(Crawler):
@@ -74,6 +89,9 @@ class D2PassCrawler(Crawler):
     studio: ClassVar[str]
     #: 竖版海报不在详情 JSON 里, 按站点命名推导; 取不到时回退 ``MovieThumb``, 之后由抓取层裁切.
     jacket_path: ClassVar[str | None] = None
+    #: 早年剧照只给文件名, 原图地址按本站模板拼接; 各站文件名形态不同, 不互推.
+    #: 没有实测值的站留空, 早年条目的剧照按没有处理, 不由对门站的形态推测.
+    gallery_path: ClassVar[str | None] = None
 
     @override
     async def fetch(self, query: SearchQuery, options: FetchOptions | None = None) -> MediaMetadata | None:
@@ -117,30 +135,71 @@ class D2PassCrawler(Crawler):
             raise SourceError(FailureReason.PARSE_ERROR, detail=parse_detail(exc)) from exc
         if not movie.MovieID or movie.MovieID.casefold() != number.casefold():
             return None
-        extrafanart = await self._gallery(movie.MovieID) if movie.Gallery else []
+        extrafanart = (
+            await self._gallery(movie.MovieID, legacy=self._legacy_only(movie)) if self._has_gallery(movie) else []
+        )
         return self._to_metadata(movie, url, extrafanart)
 
-    async def _gallery(self, number: str) -> list[str]:
+    @staticmethod
+    def _has_gallery(movie: D2PassMovie) -> bool:
+        """两个标志任一为真就有剧照接口; 两个都是 false 的条目没有该接口."""
+        return movie.Gallery or movie.HasGallery
+
+    @staticmethod
+    def _legacy_only(movie: D2PassMovie) -> bool:
+        """只有 ``HasGallery`` 为真时走早年接口; 两者都真时按新一代处理, 与站点自己的取值顺序一致."""
+        return movie.HasGallery and not movie.Gallery
+
+    async def _gallery(self, number: str, *, legacy: bool) -> list[str]:
         """公开剧照. 剧照是附加资源: 取不到就按没有处理, 不让整条刮削失败.
 
-        ``Gallery: false`` 的条目没有该接口, 调用方已跳过; 其余失败同一口径.
+        两个标志都为 false 的条目没有该接口, 调用方已跳过; 其余失败同一口径.
         """
-        url = f"{self.base_url}{_GALLERY_PATH}/{number}.json"
-        try:
-            payload = await self.client.get_json(url, cookies=self.cookies, headers=self.headers)
-        except RequestError as exc:
-            self.logger.debug("gallery unavailable", number=number, reason=exc.reason)
-            return []
-        try:
-            gallery = D2PassGallery.model_validate(payload)
-        except ValidationError as exc:
-            self.logger.warning("gallery parse failed", number=number, detail=parse_detail(exc))
-            return []
-        if gallery.MovieID and gallery.MovieID.casefold() != number.casefold():
+        return await self._legacy_gallery(number) if legacy else await self._new_gallery(number)
+
+    async def _new_gallery(self, number: str) -> list[str]:
+        """新一代接口: 行上直接给出图片路径, 图片位于 ``/dyn/dla/images/``."""
+        gallery = await self._fetch_gallery(number, _GALLERY_PATH, D2PassGallery)
+        if gallery is None:
             return []
         return [
             f"{self.base_url}{_GALLERY_IMAGE_PATH}/{row.Img}" for row in gallery.Rows if row.Img and not row.Protected
         ]
+
+    async def _legacy_gallery(self, number: str) -> list[str]:
+        """早年接口: 行上只有文件名, 原图地址按本站模板拼接.
+
+        文件名的大小写由站点决定 (一本道早年写作 ``1.JPG``), 原样拼接, 不做归一.
+        没有实测模板的站不取: 早年条目的剧照按没有处理, 不拿对门站的文件名形态推测.
+        """
+        if self.gallery_path is None:
+            self.logger.debug("legacy gallery has no known template", number=number)
+            return []
+        gallery = await self._fetch_gallery(number, _LEGACY_GALLERY_PATH, D2PassLegacyGallery)
+        if gallery is None:
+            return []
+        return [
+            f"{self.base_url}{self.gallery_path.format(number=number, filename=row.Filename)}"
+            for row in gallery.Rows
+            if row.Filename and not row.Protected
+        ]
+
+    async def _fetch_gallery[T: D2PassGallery | D2PassLegacyGallery](
+        self, number: str, path: str, model: type[T]
+    ) -> T | None:
+        """两代接口共用的取件与失败口径: 地址不存在、解析失败与番号不符都按没有剧照处理."""
+        url = f"{self.base_url}{path}/{number}.json"
+        try:
+            payload = await self.client.get_json(url, cookies=self.cookies, headers=self.headers)
+        except RequestError as exc:
+            self.logger.debug("gallery unavailable", number=number, reason=exc.reason)
+            return None
+        try:
+            gallery = model.model_validate(payload)
+        except ValidationError as exc:
+            self.logger.warning("gallery parse failed", number=number, detail=parse_detail(exc))
+            return None
+        return None if gallery.MovieID and gallery.MovieID.casefold() != number.casefold() else gallery
 
     def _poster_urls(self, movie: D2PassMovie) -> list[str]:
         """原生竖版海报在前, 详情给的缩略在后: 候选是同一张图的回退链, 命中即停."""
@@ -175,6 +234,7 @@ class OnePondoCrawler(D2PassCrawler):
     number_pattern = re.compile(r"\d{6}_\d{3}")
     studio = "一本道"
     jacket_path = "/dyn/dla/images/movies/{number}/jacket/jacket.jpg"
+    gallery_path = "/assets/sample/{number}/popu/{filename}"
 
     @classmethod
     def profile(cls) -> CrawlerProfile:
@@ -187,6 +247,7 @@ class TenMusumeCrawler(D2PassCrawler):
     number_pattern = re.compile(r"\d{6}_\d{2}")
     studio = "天然むすめ"
     jacket_path = "/moviepages/{number}/images/jacket.jpg"
+    gallery_path = "/assets/sample/{number}/{filename}"
 
     @classmethod
     def profile(cls) -> CrawlerProfile:
@@ -198,6 +259,7 @@ class PacoPacoMamaCrawler(D2PassCrawler):
 
     number_pattern = re.compile(r"\d{6}_\d{3}")
     studio = "パコパコママ"
+    gallery_path = "/assets/sample/{number}/l/{filename}"
 
     @classmethod
     def profile(cls) -> CrawlerProfile:
