@@ -34,6 +34,18 @@ _IMG_RAW: dict[str, dict[str, object]] = {
             {"scores": {"javdb": 85.0}},
         ),
         (
+            {"javdb": {"score": 4.54, "score_max": 5.0}},
+            {},
+            {"score": "javdb"},
+            {"scores": {"javdb": 9.08}},
+        ),
+        (
+            {"javlibrary": {"score": 8.0, "score_max": 10.0}},
+            {},
+            {"score": "javlibrary"},
+            {"scores": {"javlibrary": 8.0}},
+        ),
+        (
             {"javdb": {"title": None}},
             {"title": "javdb"},
             {"title": "javdb"},
@@ -98,6 +110,8 @@ _IMG_RAW: dict[str, dict[str, object]] = {
     ids=[
         "scalar_title",
         "score_to_scores",
+        "score_five_point_scale",
+        "score_ten_point_scale",
         "none_skipped",
         "empty_selections",
         "preserves_other_field_sources",

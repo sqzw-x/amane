@@ -674,7 +674,7 @@ function TitleDetailPage() {
             {item.score != null && (
               <FieldBlock label={t("detail.fields.score")} lock={lockProps("score")}>
                 <Badge color="yellow" variant="light" leftSection={<IconStar size={12} />}>
-                  {item.score.toFixed(1)}
+                  {item.score.toFixed(2)}
                 </Badge>
               </FieldBlock>
             )}

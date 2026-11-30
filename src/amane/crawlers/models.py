@@ -56,6 +56,17 @@ def film_actors(names: Iterable[str], *, gender: ActorGender = ActorGender.FEMAL
     return [FilmActor(name=name, gender=gender) for name in names if name]
 
 
+#: 来源未声明 ``score_max`` 时按十分制处理.
+DEFAULT_SCORE_MAX = 10.0
+
+
+def normalize_score(score: float, score_max: float | None) -> float:
+    """按来源满分把评分换成十分制. 满分缺失或非正数时原样返回."""
+    if score_max is None or score_max <= 0:
+        return score
+    return score * DEFAULT_SCORE_MAX / score_max
+
+
 class MediaMetadata(BaseModel):
     number: str
     title: str | None = None
@@ -72,6 +83,8 @@ class MediaMetadata(BaseModel):
     thumb_urls: list[str] = Field(default_factory=list)
     trailer_urls: list[str] = Field(default_factory=list)
     score: float | None = None
+    # 评分满分: 来源量表不同 (5 / 10), 聚合据此归一为十分制. 缺省按 10 计.
+    score_max: float | None = None
     external_id: str | None = None
     source_url: str | None = None
     directors: list[str] = Field(default_factory=list)

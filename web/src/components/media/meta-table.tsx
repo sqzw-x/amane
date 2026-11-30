@@ -482,7 +482,7 @@ export function MetaTable({
                 <Table.Td style={CELL_OVERFLOW} visibleFrom={COLUMN_VISIBLE_FROM.score}>
                   {item.score != null && (
                     <Badge variant="light" color="yellow">
-                      {item.score.toFixed(1)}
+                      {item.score.toFixed(2)}
                     </Badge>
                   )}
                 </Table.Td>

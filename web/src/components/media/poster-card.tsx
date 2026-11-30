@@ -97,7 +97,7 @@ export const PosterCard = memo(function PosterCard({
                     color="var(--mantine-color-yellow-4)"
                     fill="var(--mantine-color-yellow-4)"
                   />
-                  <OverlayChipLabel>{item.score.toFixed(1)}</OverlayChipLabel>
+                  <OverlayChipLabel>{item.score.toFixed(2)}</OverlayChipLabel>
                 </OverlayChip>
               )}
             </Group>

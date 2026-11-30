@@ -89,8 +89,8 @@ async def write_nfo(metadata: Metadata, nfo_path: Path) -> bool:
                 code.write("  </actor>\n")
 
         if metadata.score is not None:
-            code.write(f"  <rating>{metadata.score}</rating>\n")
-            code.write(f"  <criticrating>{int(metadata.score * 10)}</criticrating>\n")
+            # scores 已归一到十分制, 保留两位小数. 项目没有影评人评分来源, 不写 <criticrating>.
+            code.write(f"  <rating>{metadata.score:.2f}</rating>\n")
 
         if metadata.runtime is not None:
             code.write(f"  <runtime>{metadata.runtime}</runtime>\n")

@@ -18,7 +18,7 @@ from typing import Any, Protocol
 from structlog.contextvars import bind_contextvars
 
 from ..config.manager import LANG_METADATA_FIELD_SET
-from ..crawlers.models import FetchOptions, FilmActor, MediaMetadata, SearchQuery
+from ..crawlers.models import FetchOptions, FilmActor, MediaMetadata, SearchQuery, normalize_score
 from ..crawlers.site_roles import MULTI_LANGUAGE_SOURCE_IDS
 from ..db.facet_rules import ResolvedField, RuleEntry, RulesByKind, resolve_field_value
 from ..db.models import FacetKind
@@ -597,7 +597,7 @@ def _assemble_aggregate_fields(graph: FetchGraph, state: ExecutionState) -> None
         ck = node.cache_key
         data = state.fetched.get(ck)
         if data is not None and data.score is not None:
-            scores.append(SourcedScore(site=ck, score=data.score))
+            scores.append(SourcedScore(site=ck, score=normalize_score(data.score, data.score_max)))
     state.result.scores = scores
 
     for ck, data in state.fetched.items():

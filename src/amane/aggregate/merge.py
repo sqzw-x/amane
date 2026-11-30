@@ -1,5 +1,6 @@
 """按用户选择从来源 raw 算出 ``update_metadata`` 的 updates. 无 I/O."""
 
+from ..crawlers.models import normalize_score
 from .engine import RAW_TO_DB_FIELD, SCALAR_FIELD_NAMES
 
 
@@ -16,6 +17,18 @@ def _actor_names_from_raw(value: object) -> object:
             if isinstance(name, str) and name:
                 names.append(name)
     return names
+
+
+def _scores_from_raw(snapshot: dict[str, object]) -> object:
+    """raw 存站点原值与满分, 落库的 ``scores`` 已归一为十分制.
+
+    满分缺失 (旧快照 / 未声明量表的来源) 时原样写入, 与聚合口径一致.
+    """
+    score = snapshot.get("score")
+    if not isinstance(score, int | float) or isinstance(score, bool):
+        return score
+    score_max = snapshot.get("score_max")
+    return normalize_score(float(score), score_max if isinstance(score_max, int | float) else None)
 
 
 def compute_merge_updates(
@@ -40,6 +53,8 @@ def compute_merge_updates(
 
         db_field = RAW_TO_DB_FIELD.get(field, field)
         merged = _actor_names_from_raw(value) if field == "actors" else value
+        if field == "score":
+            merged = _scores_from_raw(raw[source])
         updates[db_field] = {source: merged} if db_field != field else merged
 
         if field in SCALAR_FIELD_NAMES:
