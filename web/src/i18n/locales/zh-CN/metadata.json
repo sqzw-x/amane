@@ -66,7 +66,8 @@
     "actions": "操作",
     "created": "创建时间",
     "updated": "更新时间",
-    "fileCount": "关联文件"
+    "fileCount": "关联文件",
+    "random": "随机"
   },
   "actions": {
     "scrape": "重新刮削",
@@ -218,7 +219,8 @@
   "view": {
     "grid": "海报",
     "list": "列表",
-    "cloud": "词云"
+    "cloud": "词云",
+    "reshuffle": "换一批"
   },
   "favorite": {
     "add": "收藏",

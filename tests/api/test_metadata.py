@@ -189,6 +189,56 @@ class TestMetadataHttp:
         assert (await client.get("metadata?sort_by=bogus")).status_code == 422
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_random_sort_stable_per_seed(self, client: AsyncClient, repo: Repository):
+        """随机排序按种子固定顺序: 同种子分页可拼接, 换种子换顺序, 缺种子 422."""
+        for index in range(1, 25):
+            await repo.upsert_metadata(number=f"RND-{index:03d}")
+
+        full = await client.get("metadata?sort_by=random&seed=123&limit=24")
+        assert full.status_code == 200
+        order = [item["number"] for item in full.json()["items"]]
+        assert len(order) == 24
+        assert order != sorted(order)
+
+        again = await client.get("metadata?sort_by=random&seed=123&limit=24")
+        assert [item["number"] for item in again.json()["items"]] == order
+
+        page1 = await client.get("metadata?sort_by=random&seed=123&limit=10")
+        page2 = await client.get("metadata?sort_by=random&seed=123&limit=10&offset=10")
+        assert [i["number"] for i in page1.json()["items"]] + [i["number"] for i in page2.json()["items"]] == order[:20]
+
+        other = await client.get("metadata?sort_by=random&seed=124&limit=24")
+        assert [item["number"] for item in other.json()["items"]] != order
+        assert (await client.get("metadata?sort_by=random")).status_code == 422
+        assert full.json()["total"] == 24
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_random_sort_contract(self, client: AsyncClient, repo: Repository):
+        """随机排序的契约: 忽略升降序, 种子是 32 位无符号, 语义检索接管时不要求种子."""
+        await repo.upsert_metadata(number="RND-C-001")
+        await repo.upsert_metadata(number="RND-C-002")
+
+        ascending = await client.get("metadata?sort_by=random&seed=123&order=asc")
+        descending = await client.get("metadata?sort_by=random&seed=123&order=desc")
+        assert [i["number"] for i in ascending.json()["items"]] == [i["number"] for i in descending.json()["items"]]
+
+        assert (await client.get("metadata?sort_by=random&seed=-1")).status_code == 422
+        assert (await client.get("metadata?sort_by=random&seed=4294967296")).status_code == 422
+        for boundary in (0, 4294967295):
+            assert (await client.get(f"metadata?sort_by=random&seed={boundary}")).status_code == 200
+
+        # 语义参数出现时排序被接管, 种子即使缺失也不构成错误.
+        assert (await client.get("metadata?sort_by=random&semantic_query=test")).status_code != 422
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_random_sort_empty_library(self, client: AsyncClient):
+        """空库随机排序返回空集而不是错误."""
+        empty = await client.get("metadata?sort_by=random&seed=7")
+        assert empty.status_code == 200
+        assert empty.json()["items"] == []
+        assert empty.json()["total"] == 0
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_list_vr_filter_and_field(self, client: AsyncClient, repo: Repository):
         """HTTP 接线: vr 三态筛选与响应字段同源; 非法取值 422, 且不成为可写字段."""
         await repo.upsert_metadata(number="VR-001", tags=["VR"])

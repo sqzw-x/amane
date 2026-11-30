@@ -978,6 +978,26 @@
             "description": "参与语义排序的图片来源"
           },
           {
+            "name": "seed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 4294967295,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "sort_by=random 时的随机种子, 32 位无符号; 该排序必须提供",
+              "title": "Seed"
+            },
+            "description": "sort_by=random 时的随机种子, 32 位无符号; 该排序必须提供"
+          },
+          {
             "name": "actor_id",
             "in": "query",
             "required": false,
@@ -13264,7 +13284,8 @@
           "created_at",
           "updated_at",
           "file_count",
-          "score"
+          "score",
+          "random"
         ],
         "title": "MetadataSortField"
       },

@@ -3,7 +3,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
-from sqlalchemy import UnaryExpression, asc, desc, exists, func, or_
+from sqlalchemy import UnaryExpression, asc, desc, exists, func, literal, or_
 from sqlalchemy.sql.elements import ColumnElement
 from sqlmodel import col, select
 from sqlmodel.sql.expression import SelectOfScalar
@@ -88,15 +88,68 @@ def _metadata_score_expr() -> ColumnElement[Any]:
     return select(scores.c.value).correlate(Metadata).limit(1).scalar_subquery()
 
 
-def _metadata_primary_order(sort_by: MetadataSortField, order: SortOrder) -> ColumnElement[Any]:
-    """FILE_COUNT 与 SCORE 无对应列, 改用计算表达式."""
+def _metadata_primary_order(
+    sort_by: MetadataSortField,
+    order: SortOrder,
+    *,
+    random_seed: int | None = None,
+) -> ColumnElement[Any]:
+    """FILE_COUNT 与 SCORE 无对应列, 改用计算表达式; RANDOM 的键由种子决定, 与升降序无关."""
     if sort_by is MetadataSortField.FILE_COUNT:
         expr: ColumnElement[Any] = _metadata_file_count_expr()
     elif sort_by is MetadataSortField.SCORE:
         expr = _metadata_score_expr()
+    elif sort_by is MetadataSortField.RANDOM:
+        if random_seed is None:
+            raise ValueError("random 排序缺少种子")
+        return _metadata_random_order(random_seed)
     else:
         return _order_clause(_METADATA_SORT_COLUMNS[sort_by], order)
     return asc(expr) if order == SortOrder.ASC else desc(expr)
+
+
+_MASK_16 = 0xFFFF
+_MASK_32 = 0xFFFFFFFF
+"""SQLite 整数是 64 位且溢出即转浮点, 因此 32 位乘法要拆成两半做, 每步结果都留在 int64 内."""
+
+
+def _mix32(value: ColumnElement[Any], multiplier: int, shift: int) -> ColumnElement[Any]:
+    """一轮 32 位散列: 乘常数后折回高位.
+
+    折回用加法而不是异或: SQLite 不支持异或, 而 SQL 里模拟异或会把表达式展开成四份, 规模随之膨胀.
+    加法折回的代价是相邻 id 的顺位不独立, 见 _metadata_random_order.
+    """
+    low = (value.op("&")(literal(_MASK_16)) * literal(multiplier)).op("&")(literal(_MASK_32))
+    high = value.op(">>")(literal(16)).op("&")(literal(_MASK_16))
+    high = (high * literal(multiplier)).op("&")(literal(_MASK_16)) * literal(_MASK_16 + 1)
+    product = (low + high).op("&")(literal(_MASK_32))
+    return (product + (product.op(">>")(literal(shift)))).op("&")(literal(_MASK_32))
+
+
+def _scramble_seed(seed: int) -> int:
+    """先打散种子: 相邻种子不能给出相近的顺位, 否则「换一批」看起来没换."""
+
+    def _round(value: int, multiplier: int, shift: int) -> int:
+        product = (value * multiplier) & _MASK_32
+        return (product + (product >> shift)) & _MASK_32
+
+    return _round(_round(seed & _MASK_32, 0x9E3779B1, 16), 0x85EBCA6B, 13)
+
+
+def _metadata_random_order(seed: int) -> ColumnElement[Any]:
+    """按种子给每条固定一个伪随机键: 同一 URL 翻页稳定, 换种子即换顺序.
+
+    保证的是「顺序稳定且看起来打散」, 不是无偏置换: 折回用加法, 相邻 id 的键差近似常数,
+    因此相邻 id 不会落在相邻顺位. 需要无偏抽样时不能依赖这个排序.
+
+    同键的行由调用方追加的 id 次序兜底. 深页代价随 offset 线性增长: 计算列上没有索引,
+    ORDER BY 每次都全表扫描, 见 docs/dev/api.md.
+    """
+    mix = (col(Metadata.id) + literal(_scramble_seed(seed))).op("&")(literal(_MASK_32))
+    mix = _mix32(mix, 0x9E3779B1, 16)
+    mix = _mix32(mix, 0x85EBCA6B, 13)
+    mix = _mix32(mix, 0xC2B2AE35, 16)
+    return asc(mix)
 
 
 def _metadata_has_files_clause(*, has_files: bool) -> ColumnElement[bool]:
