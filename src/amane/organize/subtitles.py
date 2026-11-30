@@ -61,7 +61,7 @@ def place_subtitles(
     metadata: Metadata,
     file_info: FileInfo,
     mode: MoveMode,
-    safe_dirs: Sequence[Path] | None = (),
+    safe_dirs: Sequence[Path] | None,
     link_dir: Path | None = None,
     link_name: str | None = None,
     actor_genders: Mapping[str, ActorGender] | None = None,

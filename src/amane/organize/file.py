@@ -95,7 +95,7 @@ def execute_organize(
     source: Path,
     target_dir: Path,
     target_stem: str,
-    mode: MoveMode = MoveMode.MOVE,
+    mode: MoveMode,
     *,
     suffix: str | None = None,
 ) -> OrganizeResult:

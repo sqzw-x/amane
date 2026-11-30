@@ -377,10 +377,10 @@ def _place_library_images(
         for name, p in extrafanart_targets:
             _write_into_library(p, paths.extrafanart_dir / name)
 
-    # 叠加水印 (thumb / poster).
+    # 叠加水印 (thumb / poster). 无配置时按水印默认关闭处理.
     wm = config.watermark if config is not None else WatermarkConfig()
-    if wm.enabled and file_info is not None:
-        jpeg_quality = config.scraping.jpeg_quality if config is not None else 95
+    if config is not None and wm.enabled and file_info is not None:
+        jpeg_quality = config.scraping.jpeg_quality
         if paths.thumb.exists():
             apply_cover_watermarks_from_info(
                 paths.thumb,
