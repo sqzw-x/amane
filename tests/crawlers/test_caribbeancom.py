@@ -10,10 +10,11 @@ from collections.abc import Callable
 from unittest.mock import AsyncMock
 
 import pytest
+from parsel import Selector
 
 from amane.crawlers.http import HttpClient
 from amane.crawlers.models import SearchQuery
-from amane.crawlers.sites.caribbeancom import CaribbeanComCrawler
+from amane.crawlers.sites.caribbeancom import CaribbeanComCrawler, _gallery_urls
 from amane.net.errors import FailureKind, RequestError, RequestFailure, SourceError
 
 URL = "https://www.caribbeancom.com/moviepages/112226-001/index.html"
@@ -78,3 +79,33 @@ async def test_hit_requests_detail_page_once() -> None:
     assert await crawler.fetch(SearchQuery(number="112226-001")) is not None
     assert web.get_text.await_count == 1
     assert web.get_text.await_args.args == (URL,)
+
+
+@pytest.mark.parametrize(
+    ("markup", "expected"),
+    [
+        # 早年条目: 公开样本在 images/g_bigNNN.jpg.
+        (
+            '<a class="gallery-item" href="/moviepages/112226-001/images/g_big001.jpg" data-is_sample=\'1\'>'
+            '<img src="/moviepages/112226-001/images/g_t001.jpg"></a>',
+            ["https://www.caribbeancom.com/moviepages/112226-001/images/g_big001.jpg"],
+        ),
+        # 之后条目: 公开样本在 images/l/NNN.jpg, 两种目录名不能只认一种.
+        (
+            '<a class="gallery-item" href="/moviepages/112226-001/images/l/001.jpg" data-is_sample=\'1\'>'
+            '<img src="/moviepages/112226-001/images/l/001.jpg"></a>',
+            ["https://www.caribbeancom.com/moviepages/112226-001/images/l/001.jpg"],
+        ),
+        # 会员样本前缀是 /member/, 不取.
+        (
+            '<a class="gallery-item" href="/member/moviepages/112226-001/images/g_big004.jpg" data-is_sample=\'0\'>'
+            '<img src="/moviepages/112226-001/images/g_t004.jpg"></a>',
+            [],
+        ),
+    ],
+)
+def test_gallery_takes_declared_public_samples(markup: str, expected: list[str]) -> None:
+    """剧照按站点声明的 href 取, 不锚定图片目录名; 会员样本不在公开样本里."""
+    html = Selector(text=f'<div class="movie-gallery">{markup}</div>')
+
+    assert _gallery_urls(html, "https://www.caribbeancom.com") == expected
