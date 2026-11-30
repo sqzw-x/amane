@@ -812,6 +812,35 @@ class TestComplexScenarios:
         assert len(c_javdb.fetch_calls) == 0
         assert state.result.title == "Cached"
 
+    @pytest.mark.parametrize(
+        ("score", "score_max", "expected"),
+        [
+            (4.54, 5.0, 9.08),
+            (4.54, None, 4.54),
+            (8.0, 10.0, 8.0),
+            (0.0, 5.0, 0.0),
+            (4.54, 0.0, 4.54),
+        ],
+        ids=["five_point", "missing_scale", "ten_point", "zero_score", "zero_scale"],
+    )
+    @pytest.mark.asyncio
+    async def test_score_normalized_to_ten_point_scale(self, score: float, score_max: float | None, expected: float):
+        """聚合按来源满分把评分换成十分制; 满分缺失或非正数时原值原样带出."""
+        fp = defaultdict(lambda: [DB])
+        graph = build_graph(fp, {})
+
+        state = await execute_graph(
+            graph,
+            {K1: MockCrawler(MediaMetadata(number="X", score=score, score_max=score_max))},
+            SearchQuery("X"),
+        )
+
+        assert [s.score for s in state.result.scores] == [expected]
+        # raw 快照保留站点原值与满分, 供「对比来源」按原量表展示.
+        fetched = state.fetched[K1]
+        assert fetched is not None
+        assert (fetched.score, fetched.score_max) == (score, score_max)
+
     @pytest.mark.asyncio
     async def test_aggregate_fields_concatenate_in_chain_order(self):
         """多源字段按字段链顺序拼接, 与请求阶段无关."""
