@@ -130,7 +130,7 @@ class WSEventLogHandler(logging.Handler):
             pass
 
 
-def setup_logging(level: str = "INFO", event_bus: EventBus | None = None, log_dir: Path | None = None) -> None:
+def setup_logging(level: str, event_bus: EventBus | None = None, log_dir: Path | None = None) -> None:
     """幂等. 已有 handler 时直接返回."""
     root = logging.getLogger("amane")
     if root.handlers:
