@@ -108,48 +108,43 @@ def _metadata_primary_order(
     return asc(expr) if order == SortOrder.ASC else desc(expr)
 
 
-_MASK_16 = 0xFFFF
+_RANDOM_KEY_SPACE = 1000003
+"""排序键函数的周期. 片库条目数逼近它时 id 取模开始重复, 超出后重复的条目按 id 次序挨在一起."""
+
+_RANDOM_MIX = 0x9E3779B1
+"""乘散列常数 2^32/φ. 只负责把 id 铺开到键空间, 随机性来自种子."""
+
 _MASK_32 = 0xFFFFFFFF
-"""SQLite 整数是 64 位且溢出即转浮点, 因此 32 位乘法要拆成两半做, 每步结果都留在 int64 内."""
 
 
-def _mix32(value: ColumnElement[Any], multiplier: int, shift: int) -> ColumnElement[Any]:
-    """一轮 32 位散列: 乘常数后折回高位.
-
-    折回用加法而不是异或: SQLite 不支持异或, 而 SQL 里模拟异或会把表达式展开成四份, 规模随之膨胀.
-    加法折回的代价是相邻 id 的顺位不独立, 见 _metadata_random_order.
-    """
-    low = (value.op("&")(literal(_MASK_16)) * literal(multiplier)).op("&")(literal(_MASK_32))
-    high = value.op(">>")(literal(16)).op("&")(literal(_MASK_16))
-    high = (high * literal(multiplier)).op("&")(literal(_MASK_16)) * literal(_MASK_16 + 1)
-    product = (low + high).op("&")(literal(_MASK_32))
-    return (product + (product.op(">>")(literal(shift)))).op("&")(literal(_MASK_32))
-
-
-def _scramble_seed(seed: int) -> int:
-    """先打散种子: 相邻种子不能给出相近的顺位, 否则「换一批」看起来没换."""
-
-    def _round(value: int, multiplier: int, shift: int) -> int:
+def _random_seed_fraction(seed: int) -> float:
+    """把种子打散成 (0, 1) 的小数: 相邻种子不能给出相近的顺位, 否则「换一批」看起来没换."""
+    value = seed & _MASK_32
+    for multiplier, shift in ((_RANDOM_MIX, 16), (0x85EBCA6B, 13)):
         product = (value * multiplier) & _MASK_32
-        return (product + (product >> shift)) & _MASK_32
-
-    return _round(_round(seed & _MASK_32, 0x9E3779B1, 16), 0x85EBCA6B, 13)
+        value = (product + (product >> shift)) & _MASK_32
+    # 落在 (0, 1) 开区间, 避免乘积为整数时小数部分恒为 0.
+    return (value + 0.5) / (_MASK_32 + 1)
 
 
 def _metadata_random_order(seed: int) -> ColumnElement[Any]:
     """按种子给每条固定一个伪随机键: 同一 URL 翻页稳定, 换种子即换顺序.
 
-    保证的是「顺序稳定且看起来打散」, 不是无偏置换: 折回用加法, 相邻 id 的键差近似常数,
-    因此相邻 id 不会落在相邻顺位. 需要无偏抽样时不能依赖这个排序.
+    键是 f(id) 与种子小数之积的小数部分; f 先把 id 压进固定键空间再做乘散列与平方,
+    因此键的精度与 id 量级无关, 片库增长不会让排序退化.
+
+    这是伪随机置换而非均匀抽样: 键空间是周期的, 条目数超过 _RANDOM_KEY_SPACE 后
+    取模开始碰撞, 碰撞的条目退化成按 id 次序相邻.
 
     同键的行由调用方追加的 id 次序兜底. 深页代价随 offset 线性增长: 计算列上没有索引,
     ORDER BY 每次都全表扫描, 见 docs/dev/api.md.
     """
-    mix = (col(Metadata.id) + literal(_scramble_seed(seed))).op("&")(literal(_MASK_32))
-    mix = _mix32(mix, 0x9E3779B1, 16)
-    mix = _mix32(mix, 0x85EBCA6B, 13)
-    mix = _mix32(mix, 0xC2B2AE35, 16)
-    return asc(mix)
+    spread = (col(Metadata.id).op("%")(literal(_RANDOM_KEY_SPACE)) * literal(_RANDOM_MIX)).op("%")(
+        literal(_RANDOM_KEY_SPACE)
+    )
+    key = (spread * spread).op("%")(literal(_RANDOM_KEY_SPACE))
+    scaled = key * literal(_random_seed_fraction(seed))
+    return asc(scaled - func.floor(scaled))
 
 
 def _metadata_has_files_clause(*, has_files: bool) -> ColumnElement[bool]:
