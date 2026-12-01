@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from ...presets import Preset
 
@@ -64,12 +64,18 @@ class PresetKindResponse(BaseModel):
     content_schema: dict[str, Any]
 
 
+PresetName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+"""命名约束在请求侧就要生效: 空白名若进了库, 列表与启动路径都会在构造 Preset 时抛错,
+
+而那时用户已经没有入口把它改回来."""
+
+
 class PresetCreateRequest(BaseModel):
     kind: str
-    name: str
+    name: PresetName
     content: dict[str, Any]
 
 
 class PresetUpdateRequest(BaseModel):
-    name: str | None = None
+    name: PresetName | None = None
     content: dict[str, Any] | None = None

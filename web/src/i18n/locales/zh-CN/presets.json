@@ -14,7 +14,6 @@
   "usageCount_other": "{{count}} 处引用",
   "usageNone": "未引用",
   "save": "保存",
-  "reset": "重置",
   "cancel": "取消",
   "loadError": "预设加载失败",
   "field": {
@@ -87,14 +86,10 @@
     "none": "还没有可用的预设.",
     "manage": "前往预设页创建"
   },
-  "badge": {
-    "readonly": "由预设提供, 不可直接编辑"
-  },
   "toast": {
     "created": "预设已创建",
     "saved": "预设已保存",
-    "deleted": "预设已删除",
-    "invalidJson": "内容不是合法的 JSON"
+    "deleted": "预设已删除"
   },
   "kind": {
     "output_templates": "输出模板组",
@@ -105,7 +100,11 @@
     "library": "媒体库 {{name}}",
     "libraryUnnamed": "媒体库 (未命名)",
     "config": "设置项 {{name}}",
-    "configUnnamed": "设置项 (未命名)"
+    "configUnnamed": "设置项 (未命名)",
+    "configField": {
+      "llm.endpoint": "翻译的模型供应商",
+      "agent.endpoint": "智能体的模型供应商"
+    }
   },
   "expandAll": "全部展开",
   "collapseAll": "全部收起"

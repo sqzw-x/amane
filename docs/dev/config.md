@@ -58,7 +58,9 @@ Worker 替换不取消运行中任务: `_rebuild()` 构建新 worker 后旧 work
 
 写 TOML 必须用临时文件 + `os.replace` 原子化 — 直接覆盖时写入中途进程中止会留下空文件. `tomli_w` 不接受 `None` / `set`, 持久化前须按 JSON 模式导出并剔除 `None` 与默认值.
 
-`PATCH /api/config` 的 `_deep_merge` 只合并两层: 顶层 section 及其直接子对象. 更深的嵌套对象 (如 `network.browser`) 由 patch 整体替换, 未列出的子字段回退默认值. `site_config` / `rate_limits` 等字典依赖整体替换删除 key, 不允许改为递归合并.
+`PATCH /api/config` 的 `_deep_merge` 按**当前层的 model 注解**决定是否递归: 结构体字段 (如 `network.browser`、`llm.endpoint`) 逐字段合并, 未列出的子字段保留原值; `dict` 与列表字段整体替换.
+
+后半条是契约而非实现细节: `site_config` / `rate_limits` / `plugins` 这类容器靠整体替换来删除 key, 并且"写入空值即清空"是用户可用的语义. 调用方补丁涉及这些字段时须自带完整内容 —— `PATCH /api/plugins/{id}` 因此自行把其余插件一并联上.
 
 ## 配置项增补规范
 

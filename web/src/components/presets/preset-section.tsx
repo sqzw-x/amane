@@ -25,6 +25,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import i18n from "@/i18n";
 import type { TFunction } from "i18next";
 import type { PresetKindResponse, PresetResponse, PresetUsageResponse } from "@/client/types.gen";
 import { useCreatePreset, useDeletePreset, useUpdatePreset } from "@/hooks/use-presets";
@@ -311,9 +312,17 @@ function PresetItem({ kind, preset, open, onToggle }: PresetItemProps) {
 /** 引用数是列表接口现算出来的, 这里只做展示; 悬停给出引用方名称. */
 /** 引用方文案由前端组装: 后端只给位置类别与名称; 动态 key 走 `as never` 的既有约定. */
 function usageText(t: TFunction<"presets">, usage: PresetUsageResponse): string {
-  return usage.name
-    ? t(`usage.${usage.target}` as never, { name: usage.name })
-    : t(`usage.${usage.target}Unnamed` as never);
+  if (usage.name) return t(`usage.${usage.target}` as never, { name: usage.name });
+  // 配置类引用没有用户可读名称, 按字段区分: 同一个预设可能同时被翻译与智能体引用,
+  // 只显示"设置项 (未命名)"会让两条记录看起来一模一样.
+  const byField = `usage.configField.${usage.field}`;
+  if (i18nExists(byField)) return t(byField as never);
+  return t(`usage.${usage.target}Unnamed` as never);
+}
+
+/** 文案是否存在; 未知字段回落到通用文案, 新增配置引用位置不必同步改这里. */
+function i18nExists(key: string): boolean {
+  return i18n.exists(`presets:${key}`);
 }
 
 function UsageBadge({ usage }: { usage: PresetUsageResponse[] }) {

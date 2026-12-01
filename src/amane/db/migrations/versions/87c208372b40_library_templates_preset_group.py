@@ -62,14 +62,16 @@ def upgrade() -> None:
 def downgrade() -> None:
     with op.batch_alter_table("libraries") as batch:
         for _key, column in _TEMPLATE_COLUMNS:
+            # SQLite 要求新增的非空列带默认值; 回填在下面按 templates 内容逐行做.
             nullable = column != "video_template"
-            batch.add_column(sa.Column(column, sa.VARCHAR(), nullable=nullable))
+            batch.add_column(sa.Column(column, sa.VARCHAR(), nullable=nullable, server_default=""))
 
     conn = op.get_bind()
     rows = conn.execute(sa.text("SELECT id, templates FROM libraries")).all()
     for row in rows:
         content: dict[str, Any] = row[1] if isinstance(row[1], dict) else json.loads(row[1] or "{}")
-        assignments = {column: content.get(key) for key, column in _TEMPLATE_COLUMNS}
+        # 空值是"未设置"的规范形态, 但 video_template 非空: 还原成空串而不是 NULL.
+        assignments = {column: content.get(key) or "" for key, column in _TEMPLATE_COLUMNS}
         sets = ", ".join(f"{column} = :{column}" for column in assignments)
         conn.execute(sa.text(f"UPDATE libraries SET {sets} WHERE id = :id"), {**assignments, "id": row[0]})
 

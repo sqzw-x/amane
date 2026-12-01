@@ -12,7 +12,7 @@ import structlog
 from fastapi import APIRouter, HTTPException
 from pydantic import ValidationError
 
-from ...presets import PresetKind, UnknownPresetKindError, find_cycle, iter_refs
+from ...presets import PresetKind, UnknownPresetKindError, iter_refs
 from ...presets.kinds import PRESET_REGISTRY
 from ...presets.schema import annotate_preset_refs
 from ..deps import RepoDep, RuntimeDep
@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from ...config import HotSettings
     from ...db.models import Library
     from ...db.repository import Repository
-    from ...presets import Preset
 
 logger = structlog.get_logger()
 
@@ -68,10 +67,7 @@ async def create_preset(req: PresetCreateRequest, repo: RepoDep, runtime: Runtim
     kind = _require_kind(req.kind)
     content = _validated_content(kind, req.content)
 
-    existing = {preset.id: preset for preset in await repo.list_presets()}
     preset_id = await repo.next_preset_id(kind.key)
-    _reject_cycle(preset_id, content, existing)
-
     preset = await repo.create_preset(kind=kind.key, name=req.name, content=content, preset_id=preset_id)
     logger.info("preset created", preset_id=preset.id, kind=preset.kind)
     await runtime.apply_rebuild()
@@ -90,10 +86,6 @@ async def update_preset(
         raise HTTPException(status_code=404, detail="预设不存在")
 
     content = _validated_content(_require_kind(current.kind), req.content) if req.content is not None else None
-    if content is not None:
-        existing = {preset.id: preset for preset in await repo.list_presets()}
-        _reject_cycle(preset_id, content, existing)
-
     updated = await repo.update_preset(preset_id, name=req.name, content=content)
     if updated is None:
         raise HTTPException(status_code=404, detail="预设不存在")
@@ -147,14 +139,12 @@ def _validated_content(kind: PresetKind[Any], content: dict[str, Any]) -> dict[s
         ) from exc
 
 
-def _reject_cycle(preset_id: str, content: dict[str, Any], existing: dict[str, Preset]) -> None:
-    cycle = find_cycle(preset_id, content, existing)
-    if cycle is not None:
-        raise HTTPException(status_code=422, detail=f"预设引用形成环: {' -> '.join(cycle)}")
-
-
 async def _collect_all_usages(runtime: AppRuntime) -> list[tuple[PresetUsageResponse, str]]:
     """`(引用位置, 预设 ID)` 的全量清单; 引用同时存在于配置与实体列, 两处都扫.
+
+    预设内容当前不得含引用 (注册表里没有带可引用字段的结构体, 含引用的内容会被
+    `_validated_content` 拒绝), 因此不扫第三处. 真有嵌套需求时再补,
+    连同 `find_cycle` 一起接上.
 
     列表接口与删除前的引用检查共用同一份扫描: 两边各写一套会出现"列表显示未引用、删除却被拒绝".
     位置保持结构化: 后端给出引用方与字段, 文案由前端按 i18n 组装.

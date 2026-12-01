@@ -17,7 +17,6 @@ from amane.presets import (
     PresetResolutionError,
     PresetResolver,
     UnknownPresetKindError,
-    find_cycle,
     iter_refs,
     require_resolved,
 )
@@ -136,21 +135,12 @@ def _ref_dict(preset_id: str) -> dict[str, str]:
     return PresetRef[_Other](kind="other", id=preset_id).model_dump()
 
 
-class TestCycle:
-    def test_self_reference_is_cycle(self):
-        cycle = find_cycle("other.1", {"next": _ref_dict("other.1")}, {})
-        assert cycle == ["other.1", "other.1"]
+class TestNoNestedRefs:
+    """预设内容当前不得含引用: 注册表里没有带可引用字段的结构体.
 
-    def test_two_presets_cycle(self):
-        # other.1 已经引用 other.2; 再让 other.2 引用 other.1 就成环.
-        presets = {"other.1": _preset("other.1", "other", {"next": _ref_dict("other.2")})}
-        cycle = find_cycle("other.2", {"next": _ref_dict("other.1")}, presets)
-        assert cycle == ["other.2", "other.1", "other.2"]
+    环检测因此不可达, 已随该能力一起撤掉. 真有嵌套需求时再连同 `find_cycle` 接上.
+    """
 
-    def test_diamond_is_not_cycle(self):
-        presets = {"other.1": _preset("other.1", "other", {"value": "a"})}
-        content = {"left": _ref_dict("other.1"), "right": _ref_dict("other.1")}
-        assert find_cycle("other.2", content, presets) is None
-
-    def test_no_cycle_returns_none(self):
-        assert find_cycle("other.1", {"value": "x"}, {}) is None
+    def test_content_ref_is_rejected_by_parse(self):
+        with pytest.raises(ValidationError):
+            OUTPUT_TEMPLATES.parse({"video": _ref_dict("other.1")})

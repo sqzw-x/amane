@@ -90,7 +90,10 @@ async def update_plugin(
     merged = PluginConfig(
         enabled=current.enabled if req.enabled is None else req.enabled, config={**current.config, **req.config}
     )
-    patch = {"plugins": {plugin_id: merged.model_dump(mode="json")}}
+    # 补丁是整份 plugins map: 合并语义由调用方给出, 而不是让通用的补丁合并去猜
+    # "这个 dict 是容器还是值". 其它插件原样带上, 否则会被这次写入抹掉.
+    others = {key: value.model_dump(mode="json") for key, value in config.hot.plugins.items() if key != plugin_id}
+    patch = {"plugins": {**others, plugin_id: merged.model_dump(mode="json")}}
     try:
         preview = config.preview(patch)
         manager.validate_hot_settings(preview, require_available=False)

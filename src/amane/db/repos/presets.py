@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func
 from sqlmodel import col, select
 
 from ...presets.core import Preset
@@ -77,13 +76,21 @@ class PresetsRepoMixin(RepositoryMixinBase):
             return True
 
     async def next_preset_id(self, kind: str) -> str:
-        """`<kind>.<序号>`; 顺序取该类型现有数量 + 1, 撞号时顺延."""
+        """`<kind>.<序号>`, 取现有行里的最大序号 + 1.
+
+        比"数量 + 1"稳: 删掉中间某个后不会撞到仍存在的序号. 但不保证不复用 ——
+        删掉最大序号再新建会拿回同一个 ID, 因为已删的序号不在表里.
+        预设 ID 只存在于本库, 不作外部记录的长期引用, 因此不额外维护高水位.
+        """
         async with self._session() as session:
-            used = set((await session.exec(select(col(PresetRow.id)))).all())
-            count = (
-                await session.exec(select(func.count()).select_from(PresetRow).where(col(PresetRow.kind) == kind))
-            ).one()
-        sequence = int(count) + 1
+            ids = (await session.exec(select(col(PresetRow.id)).where(col(PresetRow.kind) == kind))).all()
+        used = set(ids)
+        sequence = 0
+        for preset_id in used:
+            suffix = preset_id.rpartition(".")[2]
+            if suffix.isdigit():
+                sequence = max(sequence, int(suffix))
+        sequence += 1
         while f"{kind}.{sequence}" in used:
             sequence += 1
         return f"{kind}.{sequence}"

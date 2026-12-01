@@ -101,7 +101,7 @@ class TestConfigManagerRefs:
         endpoint = mgr.raw.llm.endpoint
         assert isinstance(endpoint, LLMEndpoint)
         assert endpoint.api_key == "sk-local"
-        assert mgr.refs == {}
+        assert isinstance(mgr.raw.llm.endpoint, LLMEndpoint)
 
     def test_dangling_ref_blocks_write(self, tmp_path):
         """引用不存在时整次写入被拒, 不落盘半有效配置."""

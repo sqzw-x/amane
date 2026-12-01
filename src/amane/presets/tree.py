@@ -74,7 +74,14 @@ def _resolve_model[M: BaseModel](
         value = getattr(model, name)
         path = _join(location, name)
         allow_ref = is_ref_field(field.annotation)
-        resolved = _resolve_value(value, presets=presets, registry=registry, location=path, allow_ref=allow_ref)
+        resolved = _resolve_value(
+            value,
+            presets=presets,
+            registry=registry,
+            location=path,
+            allow_ref=allow_ref,
+            expected=_ref_target(field.annotation),
+        )
         if resolved is not value:
             updates[name] = resolved
     if not updates:
@@ -90,6 +97,7 @@ def _resolve_value(
     registry: PresetRegistry,
     location: str,
     allow_ref: bool,
+    expected: type[BaseModel] | None = None,
 ) -> Any:
     """递归展开嵌套模型、列表与 dict 里的引用; 标量原样返回.
 
@@ -99,15 +107,19 @@ def _resolve_value(
         if not allow_ref:
             return value
         return _resolve_value(
-            _expand_ref(value, presets=presets, registry=registry, location=location),
+            _expand_ref(value, presets=presets, registry=registry, location=location, expected=expected),
             presets=presets,
             registry=registry,
             location=location,
             allow_ref=True,
+            expected=expected,
         )
     if isinstance(value, BaseModel):
+        # 不转发 expected: 嵌套模型自己从字段注解重新取, 传下来反而会串到无关字段上.
         return _resolve_model(value, presets=presets, registry=registry, location=location)
-    if isinstance(value, list):
+    # 容器要与 is_ref_field 认的那几种对齐: 只处理 list 而漏掉 tuple 时,
+    # 引用在序列化边界上会以未展开的形态漏过去.
+    if isinstance(value, list | tuple | set | frozenset):
         items = [
             _resolve_value(
                 item,
@@ -115,10 +127,14 @@ def _resolve_value(
                 registry=registry,
                 location=f"{location}[{index}]",
                 allow_ref=allow_ref,
+                expected=expected,
             )
             for index, item in enumerate(value)
         ]
-        return value if all(a is b for a, b in zip(items, value, strict=True)) else items
+        if all(a is b for a, b in zip(items, value, strict=True)):
+            return value
+        # 保持容器种类: tuple 若变成 list, 下游按定长处理的代码会改变行为.
+        return type(value)(items)
     if isinstance(value, dict):
         entries = {
             key: _resolve_value(
@@ -127,11 +143,48 @@ def _resolve_value(
                 registry=registry,
                 location=_join(location, str(key)),
                 allow_ref=allow_ref,
+                expected=expected,
             )
             for key, item in value.items()
         }
         return value if all(entries[key] is value[key] for key in value) else entries
     return value
+
+
+def _ref_target(annotation: Any) -> type[BaseModel] | None:
+    """从字段注解里取出 PresetRef[X] 的 X.
+
+    与 is_ref_field 走同一条递归: 那边认容器, 这边也必须认, 否则容器里的引用于是可以跨类型
+    展开 —— "能引用但类型不校验"是最难排查的组合.
+    """
+    if get_origin(annotation) is dict:
+        return _ref_target(get_args(annotation)[-1])
+    origin = get_origin(annotation)
+    if origin is list or origin is tuple or origin is set or origin is frozenset:
+        for arg in get_args(annotation):
+            found = _ref_target(arg)
+            if found is not None:
+                return found
+        return None
+    if _is_union(annotation):
+        for arg in get_args(annotation):
+            found = _ref_target(arg)
+            if found is not None:
+                return found
+        return None
+    return _ref_arg(annotation)
+
+
+def _ref_arg(annotation: Any) -> type[BaseModel] | None:
+    """PresetRef[X] 的 X. PEP 695 的泛型别名对 get_origin 不可见, 只能读 Pydantic 记录的元信息."""
+    metadata = getattr(annotation, "__pydantic_generic_metadata__", None)
+    if not isinstance(metadata, dict):
+        return None
+    origin = metadata.get("origin")
+    if not (isinstance(origin, type) and issubclass(origin, PresetRef)):
+        return None
+    args = metadata.get("args") or ()
+    return args[0] if args and isinstance(args[0], type) else None
 
 
 def _expand_ref(
@@ -140,6 +193,7 @@ def _expand_ref(
     presets: dict[str, Preset],
     registry: PresetRegistry,
     location: str,
+    expected: type[BaseModel] | None = None,
 ) -> BaseModel:
     """引用换成预设内容; 内容里的引用由调用方继续展开."""
     kind = registry.get(ref.kind)
@@ -153,6 +207,12 @@ def _expand_ref(
     if preset is None:
         raise PresetResolutionError(
             f"{location} 引用的预设不存在: {ref.id}",
+            location=location,
+            preset_id=ref.id,
+        )
+    if expected is not None and not issubclass(kind.model, expected):
+        raise PresetResolutionError(
+            f"{location} 需要 {expected.__name__}, 但引用的是 {kind.key}",
             location=location,
             preset_id=ref.id,
         )

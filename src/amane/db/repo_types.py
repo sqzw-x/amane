@@ -371,7 +371,8 @@ class LibraryUpdates(TypedDict, total=False):
     recursive: bool
     patterns: list[str]
     move_mode: MoveMode
-    templates: OutputTemplates | PresetRef[OutputTemplates]
+    templates: OutputTemplates | PresetRef[OutputTemplates] | dict[str, Any]
+    """PATCH 走 partial 模型时这里是普通 dict; 仓储负责归一, 见 `_normalized_templates`."""
     link_template: str | None
     link_mode: LinkMode
     strm_content_template: str | None

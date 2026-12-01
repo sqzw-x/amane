@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Unpack
+from typing import TYPE_CHECKING, Any, Unpack
 
+from pydantic import TypeAdapter, ValidationError
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -24,13 +25,17 @@ from ...organize.path_templates import (
     validate_path_template,
 )
 from ...organize.strm_content import normalize_strm_content_template, validate_strm_content_template
-from ...presets import PresetRef, resolve_tree
-from ...presets.kinds import PRESET_REGISTRY
+from ...presets import PresetRef, PresetResolutionError, PresetResolver, resolve_tree
+from ...presets.kinds import OUTPUT_TEMPLATES, PRESET_REGISTRY
 from ...utils.path import resolved_path
 from ..models import Library, MediaFile, PresetRow
 from ..repo_types import LibraryUpdates
 from .base import RepositoryMixinBase
 from .presets import preset_from_row
+
+_TEMPLATES_ADAPTER: TypeAdapter[OutputTemplates | PresetRef[OutputTemplates]] = TypeAdapter(
+    OutputTemplates | PresetRef[OutputTemplates]
+)
 
 if TYPE_CHECKING:
     from ...presets import Preset
@@ -80,7 +85,7 @@ class LibrariesRepoMixin(RepositoryMixinBase):
         recursive: bool = True,
         patterns: list[str] | None = None,
         move_mode: MoveMode = MoveMode.MOVE,
-        templates: OutputTemplates | PresetRef[OutputTemplates] | None = None,
+        templates: OutputTemplates | PresetRef[OutputTemplates] | dict[str, Any] | None = None,
         link_template: str | None = None,
         link_mode: LinkMode = LinkMode.STRM,
         strm_content_template: str | None = None,
@@ -108,7 +113,7 @@ class LibrariesRepoMixin(RepositoryMixinBase):
                 recursive=recursive,
                 patterns=patterns if patterns is not None else [],
                 move_mode=move_mode,
-                templates=templates if templates is not None else OutputTemplates(),
+                templates=await self._normalized_templates(session, templates),
                 link_template=normalize_link_template(link_template),
                 link_mode=link_mode,
                 strm_content_template=strm_content_template,
@@ -158,6 +163,25 @@ class LibrariesRepoMixin(RepositoryMixinBase):
         """与 `get_library_stored` 同一口径: 供接口层与引用扫描使用."""
         async with self._session() as session:
             return list((await session.exec(select(Library))).all())
+
+    async def _normalized_templates(
+        self, session: AsyncSession, templates: object
+    ) -> OutputTemplates | PresetRef[OutputTemplates]:
+        """归一 templates 并校验引用可展开.
+
+        校验放在仓储而不是路由: 写库的入口不止 HTTP —— 智能体工具、插件与将来的批量导入
+        都直接调这里, 挂在路由上的校验只能覆盖其中一条.
+        """
+        if templates is None:
+            return OutputTemplates()
+        try:
+            normalized = _TEMPLATES_ADAPTER.validate_python(templates)
+        except ValidationError as exc:
+            raise PresetResolutionError(f"templates 无法归一: {exc}", location="templates", preset_id="") from exc
+        if isinstance(normalized, PresetRef):
+            presets = await self._presets_in(session)
+            PresetResolver(OUTPUT_TEMPLATES, presets).resolve(normalized, location="templates")
+        return normalized
 
     async def _presets_in(self, session: AsyncSession) -> dict[str, Preset]:
         rows = (await session.exec(select(PresetRow))).all()
@@ -235,8 +259,7 @@ class LibrariesRepoMixin(RepositoryMixinBase):
             if "move_mode" in updates:
                 lib.move_mode = updates["move_mode"]
             if "templates" in updates:
-                templates = updates["templates"]
-                lib.templates = templates if templates is not None else OutputTemplates()
+                lib.templates = await self._normalized_templates(session, updates["templates"])
             if "link_template" in updates:
                 lib.link_template = _path_template_or_none(normalize_link_template(updates["link_template"]))
             if "link_mode" in updates:

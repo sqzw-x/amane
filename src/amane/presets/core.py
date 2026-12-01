@@ -127,6 +127,11 @@ class PresetRegistry:
     def register(self, kind: PresetKind[Any]) -> Self:
         if kind.key in self._kinds:
             raise ValueError(f"预设类型重复注册: {kind.key}")
+        # 结构体名必须唯一: schema 里的引用分支按 PresetRef_<模型名>_ 反查 kind, 同名会静默覆盖,
+        # 前端因此拿到错误的候选集, 而后端展开按 ref.kind 走是另一个 —— 两边不一致且没有报错.
+        for existing in self._kinds.values():
+            if existing.model is kind.model:
+                raise ValueError(f"预设类型 {kind.key} 复用了 {existing.key} 的结构体 {kind.model.__name__}")
         self._kinds[kind.key] = kind
         return self
 
@@ -179,18 +184,6 @@ def _walk(value: object, location: str, found: list[tuple[str, PresetRef[Any]]])
     if isinstance(value, list | tuple | set | frozenset):
         for index, item in enumerate(value):
             _walk(item, f"{location}[{index}]", found)
-
-
-def collect_refs(value: object, *, prefix: str = "") -> dict[str, PresetRef[Any]]:
-    """模型 / 容器里的全部引用, 键是字段路径.
-
-    与 `iter_refs` 同一份遍历, 区别在形状: 持久化回写需要按路径定位, 因此给 dict.
-    `prefix` 非空时路径带上它, 用于把一段子树并入整体.
-    """
-    refs: dict[str, PresetRef[Any]] = {}
-    for location, ref in iter_refs(value):
-        refs[_join(prefix, location) if prefix else location] = ref
-    return refs
 
 
 def is_ref_dict(value: dict[Any, Any]) -> bool:
@@ -261,37 +254,3 @@ def require_resolved[M: BaseModel](value: M | PresetRef[M], *, location: str) ->
             preset_id=value.id,
         )
     return value
-
-
-# ---------------------------------------------------------------------------
-# 环检测
-# ---------------------------------------------------------------------------
-
-
-def find_cycle(preset_id: str, content: dict[str, Any], presets: dict[str, Preset]) -> list[str] | None:
-    """判定写入 `content` 后是否形成引用环; 有环时返回环上的 ID 序列.
-
-    预设之间的引用不受类型限制, 环检测按 ID 判定: 沿引用深度优先, 命中仍在栈上的 ID 即成环.
-    写入的预设尚未落库, 因此 `presets` 是写入前的快照, 当前预设的内容由参数给出.
-    """
-    return _visit(preset_id, content, presets, stack=[])
-
-
-def _visit(
-    preset_id: str,
-    content: dict[str, Any],
-    presets: dict[str, Preset],
-    *,
-    stack: list[str],
-) -> list[str] | None:
-    if preset_id in stack:
-        return [*stack[stack.index(preset_id) :], preset_id]
-    stack.append(preset_id)
-    for _location, ref in iter_refs(content):
-        next_content = presets[ref.id].content if ref.id in presets else {}
-        cycle = _visit(ref.id, next_content, presets, stack=stack)
-        if cycle is not None:
-            stack.pop()
-            return cycle
-    stack.pop()
-    return None

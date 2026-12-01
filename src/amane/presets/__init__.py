@@ -19,8 +19,6 @@ from .core import (
     PresetResolutionError,
     PresetResolver,
     UnknownPresetKindError,
-    collect_refs,
-    find_cycle,
     iter_refs,
     require_resolved,
 )
@@ -34,8 +32,6 @@ __all__ = [
     "PresetResolutionError",
     "PresetResolver",
     "UnknownPresetKindError",
-    "collect_refs",
-    "find_cycle",
     "is_ref_field",
     "iter_refs",
     "preset_registry",

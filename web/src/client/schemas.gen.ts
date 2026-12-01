@@ -4254,6 +4254,7 @@ export const LLMEndpointSchema = {
             default: 128000
         }
     },
+    additionalProperties: false,
     type: 'object',
     title: 'LLMEndpoint',
     description: '模型供应商: 翻译与智能体共用同一结构体, 因此同一个预设两边都能引用.\n\n字段全是"这个供应商 / 这个模型"的属性, 换供应商时整组一起换. `thinking` 与 `max_tokens`\n跟着模型走 —— 不同模型支持的取值不同; `api_type` 同理, 由预设显式给出.'
@@ -7213,6 +7214,8 @@ export const PresetCreateRequestSchema = {
         },
         name: {
             type: 'string',
+            maxLength: 100,
+            minLength: 1,
             title: 'Name'
         },
         content: {
@@ -7367,7 +7370,9 @@ export const PresetUpdateRequestSchema = {
         name: {
             anyOf: [
                 {
-                    type: 'string'
+                    type: 'string',
+                    maxLength: 100,
+                    minLength: 1
                 },
                 {
                     type: 'null'

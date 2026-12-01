@@ -12,7 +12,6 @@
   "deleteBlocked": "Still referenced by {{usages}}; detach it first.",
   "usageNone": "Not referenced",
   "save": "Save",
-  "reset": "Reset",
   "cancel": "Cancel",
   "loadError": "Failed to load presets",
   "field": {
@@ -85,14 +84,10 @@
     "none": "No preset available yet.",
     "manage": "Create one on the presets page"
   },
-  "badge": {
-    "readonly": "Provided by a preset and not editable here"
-  },
   "toast": {
     "created": "Preset created",
     "saved": "Preset saved",
-    "deleted": "Preset deleted",
-    "invalidJson": "Content is not valid JSON"
+    "deleted": "Preset deleted"
   },
   "kind": {
     "output_templates": "Output templates",
@@ -105,7 +100,11 @@
     "library": "Library {{name}}",
     "libraryUnnamed": "Library (unnamed)",
     "config": "Setting {{name}}",
-    "configUnnamed": "Setting (unnamed)"
+    "configUnnamed": "Setting (unnamed)",
+    "configField": {
+      "llm.endpoint": "Translation model provider",
+      "agent.endpoint": "Agent model provider"
+    }
   },
   "expandAll": "Expand all",
   "collapseAll": "Collapse all"

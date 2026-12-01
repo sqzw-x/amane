@@ -3,14 +3,15 @@ import importlib
 import os
 import tempfile
 import tomllib
+import types
 from copy import copy
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from urllib.parse import urlsplit
 
 import tomli_w
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -38,7 +39,7 @@ from ..enums import (
 from ..net.bsk import resolve_bsk_path
 from ..parsing import ContentType
 from ..plugins.models import PluginConfig
-from ..presets import Preset, PresetRef, collect_refs, resolve_tree
+from ..presets import Preset, PresetRef, resolve_tree
 from ..sr import SrPreset
 from ..utils.model import kv
 
@@ -698,6 +699,10 @@ class LLMEndpoint(BaseModel):
 
     # 声明顺序即表单顺序, 按填写顺序排: 先定协议与地址, 再给凭据, 最后选具体模型.
     # 调优项 (限速 / 思考强度 / 输出上限) 放末尾, 多数用户不必改.
+    # extra=forbid: 带多余键的字典必须报错, 不能被子类联合静默判成字面量分支 ——
+    # 那会把 {kind, id, model} 这样的半引用形态降级成普通值, 引用关系无声消失.
+    model_config = ConfigDict(extra="forbid")
+
     api_type: ApiType = ApiType.CHAT
     base_url: str = "https://api.openai.com/v1"
     api_key: str | None = None
@@ -975,20 +980,58 @@ class HotSettings(BaseModel):
     plugins: dict[str, PluginConfig] = Field(default_factory=dict, json_schema_extra={"x-hidden": True})
 
 
-def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    """仅两层. patch 中有而 base 中没有的 key 一并纳入."""
-    result = {}
-    for key in base:
-        if key in patch and isinstance(base[key], dict) and isinstance(patch[key], dict):
-            result[key] = {**base[key], **patch[key]}
-        elif key in patch:
-            result[key] = patch[key]
+def _deep_merge(
+    base: dict[str, Any],
+    patch: dict[str, Any],
+    model: type[BaseModel] = HotSettings,
+) -> dict[str, Any]:
+    """合并补丁: 结构体字段按字段递归, 其余整体替换.
+
+    递归到结构体是必须的: section 里嵌 `llm.endpoint` 时, 部分补丁会把整组换成补丁那几项,
+    未提及的字段静默回落到默认值 —— 补丁 {model: "m2"} 会抹掉同组的 api_key.
+
+    不递归普通 dict 与容器: 可增减 key 的字段 (如 field_prompts) 靠写入空值来清空,
+    递归合并会把旧 key 留下来, "清空"变成 no-op.
+
+    判定依据是**当前层** model 的字段注解, 不是字段名: 名字表既不可能穷举 (network.browser、
+    scraping.site_config.<站点> 都在更深层), 也不会在新增结构体时被提醒.
+    """
+    result = dict(base)
+    for key, value in patch.items():
+        current = result.get(key)
+        annotation = _field_annotation(model, key)
+        if _is_ref_shape(current) or _is_ref_shape(value) or annotation is None:
+            result[key] = value
+        elif isinstance(current, dict) and isinstance(value, dict):
+            nested = _struct_type(annotation)
+            result[key] = _deep_merge(current, value, nested) if nested is not None else value
         else:
-            result[key] = base[key]
-    for key in patch:
-        if key not in result:
-            result[key] = patch[key]
+            result[key] = value
     return result
+
+
+def _field_annotation(model: type[BaseModel], key: str) -> Any:
+    field = model.model_fields.get(key)
+    return None if field is None else field.annotation
+
+
+def _struct_type(annotation: Any) -> type[BaseModel] | None:
+    """注解指向的结构体类型; 联合里取第一个 BaseModel 子类."""
+    args = get_args(annotation) if _is_union_annotation(annotation) else (annotation,)
+    for arg in args:
+        target = get_origin(arg) or arg
+        if isinstance(target, type) and issubclass(target, BaseModel):
+            return target
+    return None
+
+
+def _is_union_annotation(annotation: Any) -> bool:
+    return get_origin(annotation) in (Union, types.UnionType)
+
+
+def _is_ref_shape(value: object) -> bool:
+    """引用形态: 只带 kind 与 id 两个键."""
+    return isinstance(value, dict) and set(value) == {"kind", "id"}
 
 
 class ConfigManager:
@@ -1025,11 +1068,6 @@ class ConfigManager:
     def raw(self) -> HotSettings:
         """含引用的形态, 与磁盘内容一致. 接口层需要展示引用本身时读它, 不要读 `hot`."""
         return self._raw.model_copy(deep=True)
-
-    @property
-    def refs(self) -> dict[str, PresetRef[Any]]:
-        """当前生效的引用, 键是字段路径; 引用扫描与持久化共用."""
-        return collect_refs(self._raw)
 
     def set_presets(self, presets: dict[str, Preset]) -> None:
         """换一批预设并丢弃已展开的值; 引用失效在这里之前不会暴露, 之后一读即报错."""
