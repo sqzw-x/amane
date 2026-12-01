@@ -44,6 +44,33 @@ class TestLibraries:
         assert (await client.get(url)).json()["subtitle_source_dir"] is None
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_library_edit_with_unchanged_offline_subtitle_source(
+        self, client: AsyncClient, safe_path: Path
+    ) -> None:
+        library_path = safe_path / "library"
+        library_path.mkdir()
+        subtitles = safe_path / "subtitles"
+        subtitles.mkdir()
+        created = await client.post(
+            "libraries", json={"path": str(library_path), "subtitle_source_dir": str(subtitles), "scan": False}
+        )
+        assert created.status_code == 201
+        saved_source = created.json()["subtitle_source_dir"]
+        url = f"libraries/{created.json()['id']}"
+        subtitles.rmdir()
+
+        unchanged = await client.patch(url, json={"subtitle_source_dir": saved_source})
+        assert unchanged.status_code == 200
+        renamed = await client.patch(url, json={"name": "Renamed", "subtitle_source_dir": saved_source})
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "Renamed"
+        assert renamed.json()["subtitle_source_dir"] == saved_source
+
+        invalid = await client.patch(url, json={"name": "Rejected", "subtitle_source_dir": str(safe_path / "missing")})
+        assert invalid.status_code == 404
+        assert (await client.get(url)).json()["name"] == "Renamed"
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_crud_and_defaults(self, client: AsyncClient, repo: Repository, safe_path: Path):
         empty = await client.get("libraries")
         assert empty.status_code == 200

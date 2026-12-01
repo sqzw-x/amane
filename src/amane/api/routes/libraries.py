@@ -132,11 +132,19 @@ async def update_library(
     if not updates:
         raise HTTPException(status_code=422, detail="没有需要修改的字段")
 
-    # 仅 path 被显式更新时才校验
+    # 库根只在请求包含 path 时校验.
     if "path" in updates and updates["path"] is not None:
         await validate_directory_path(updates["path"], runtime.safe_dirs)
     if subtitle_source_dir := updates.get("subtitle_source_dir"):
-        updates["subtitle_source_dir"] = str(await validate_directory_path(subtitle_source_dir, runtime.safe_dirs))
+        existing = await repo.get_library(library_id)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="媒体库不存在")
+        if subtitle_source_dir == existing.subtitle_source_dir:
+            del updates["subtitle_source_dir"]
+            if not updates:
+                return to_resp(LibraryResponse, existing)
+        else:
+            updates["subtitle_source_dir"] = str(await validate_directory_path(subtitle_source_dir, runtime.safe_dirs))
 
     try:
         lib = await repo.update_library(library_id, **updates)
