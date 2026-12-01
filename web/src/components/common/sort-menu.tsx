@@ -13,6 +13,8 @@ export interface SortMenuProps<T extends string> {
   defaultSortBy: T;
   defaultOrder?: "asc" | "desc";
   onChange: (sortBy: T, order: "asc" | "desc") => void;
+  /** 无序字段: 选中后不显示也不翻转升降序, 例如随机排序. */
+  unorderedValues?: readonly T[];
 }
 
 /**
@@ -26,11 +28,13 @@ export function SortMenu<T extends string>({
   defaultSortBy,
   defaultOrder = "desc",
   onChange,
+  unorderedValues = [],
 }: SortMenuProps<T>) {
   const active = sortBy ?? defaultSortBy;
   const activeOrder = order ?? defaultOrder;
   const activeLabel = options.find((o) => o.value === active)?.label ?? active;
   const OrderIcon = activeOrder === "asc" ? IconArrowUp : IconArrowDown;
+  const isUnordered = (value: T) => unorderedValues.includes(value);
 
   return (
     <Menu shadow="md" width={200} position="bottom-end">
@@ -39,7 +43,7 @@ export function SortMenu<T extends string>({
           variant="default"
           size="sm"
           leftSection={<IconArrowsSort size={16} />}
-          rightSection={<OrderIcon size={14} />}
+          rightSection={isUnordered(active) ? undefined : <OrderIcon size={14} />}
         >
           {activeLabel}
         </Button>
@@ -51,7 +55,7 @@ export function SortMenu<T extends string>({
             <Menu.Item
               key={opt.value}
               rightSection={
-                selected ? (
+                selected && !isUnordered(opt.value) ? (
                   activeOrder === "asc" ? (
                     <IconArrowUp size={14} />
                   ) : (
@@ -61,6 +65,8 @@ export function SortMenu<T extends string>({
               }
               fw={selected ? 600 : undefined}
               onClick={() => {
+                // 无序字段的方向没有意义: 再次点击不触发变更, 也不写入地址.
+                if (selected && isUnordered(opt.value)) return;
                 if (selected) {
                   onChange(opt.value, activeOrder === "asc" ? "desc" : "asc");
                 } else {

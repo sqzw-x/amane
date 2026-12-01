@@ -219,6 +219,7 @@ export const METADATA_SORT_FIELDS = exhaustiveTuple<MetadataSortField>()(
   "updated_at",
   "file_count",
   "score",
+  "random",
 );
 
 export const FACET_SORT_FIELDS = exhaustiveTuple<FacetSortField>()("name", "count");

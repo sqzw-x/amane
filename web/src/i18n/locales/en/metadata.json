@@ -66,7 +66,8 @@
     "actions": "Actions",
     "created": "Created",
     "updated": "Updated",
-    "fileCount": "Files"
+    "fileCount": "Files",
+    "random": "Random"
   },
   "actions": {
     "scrape": "Re-scrape",
@@ -222,7 +223,8 @@
   "view": {
     "grid": "Grid",
     "list": "List",
-    "cloud": "Cloud"
+    "cloud": "Cloud",
+    "reshuffle": "Shuffle"
   },
   "favorite": {
     "add": "Favorite",

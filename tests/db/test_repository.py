@@ -60,10 +60,11 @@ def test_sort_field_map_exhaustive(sort_map, field_enum):
 
 
 def test_metadata_sort_field_map_covers_columns():
-    """FILE_COUNT 与 SCORE 走计算表达式, 不进列映射; 其余排序字段必须有列."""
+    """FILE_COUNT / SCORE / RANDOM 走计算表达式, 不进列映射; 其余排序字段必须有列."""
     assert set(_METADATA_SORT_COLUMNS) == set(MetadataSortField) - {
         MetadataSortField.FILE_COUNT,
         MetadataSortField.SCORE,
+        MetadataSortField.RANDOM,
     }
 
 

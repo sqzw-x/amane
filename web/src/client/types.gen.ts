@@ -3234,7 +3234,7 @@ export type MetadataResponse = {
 /**
  * MetadataSortField
  */
-export type MetadataSortField = 'number' | 'title' | 'studio' | 'release' | 'created_at' | 'updated_at' | 'file_count' | 'score';
+export type MetadataSortField = 'number' | 'title' | 'studio' | 'release' | 'created_at' | 'updated_at' | 'file_count' | 'score' | 'random';
 
 /**
  * MetadataUserTagsRequest
@@ -6538,6 +6538,12 @@ export type ListMetadataData = {
          * 参与语义排序的图片来源
          */
         semantic_kind?: 'all' | 'cover' | 'still';
+        /**
+         * Seed
+         *
+         * sort_by=random 时的随机种子, 32 位无符号; 该排序必须提供
+         */
+        seed?: number | null;
         /**
          * Actor Id
          *

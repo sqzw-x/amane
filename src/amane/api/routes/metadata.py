@@ -99,6 +99,10 @@ async def list_metadata(
         str | None, Query(min_length=1, max_length=200, description="按画面描述排序; 提供时忽略 sort_by / order")
     ] = None,
     semantic_kind: Annotated[Literal["all", "cover", "still"], Query(description="参与语义排序的图片来源")] = "all",
+    seed: Annotated[
+        int | None,
+        Query(ge=0, le=0xFFFFFFFF, description="sort_by=random 时的随机种子, 32 位无符号; 该排序必须提供"),
+    ] = None,
 ) -> MetadataListResponse:
     definition = require_known_definition(filters.definition)
     id_subquery_sql = None
@@ -117,6 +121,10 @@ async def list_metadata(
             offset=offset,
             limit=limit,
         )
+    # 随机顺序必须由调用方给种子: 每次都换种子会让翻页与滚动加载重复取到同一条.
+    # 语义参数出现时排序被接管, 种子即使缺失也不构成错误.
+    if sort_by is MetadataSortField.RANDOM and seed is None:
+        raise HTTPException(status_code=422, detail="sort_by=random 时必须提供 seed")
     items, total = await repo.list_metadata(
         keyword=search,
         offset=offset,
@@ -139,6 +147,7 @@ async def list_metadata(
         definition=definition,
         content_type=filters.content_type,
         id_subquery_sql=id_subquery_sql,
+        random_seed=seed,
     )
     return MetadataListResponse(items=await build_metadata_responses(repo, items), total=total)
 
