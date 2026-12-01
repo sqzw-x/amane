@@ -12,6 +12,7 @@
     "sr": "图像超分",
     "llm": "LLM 翻译",
     "watermark": "水印",
+    "organize": "整理",
     "semantic": "语义检索"
   },
   "config": {
@@ -861,6 +862,12 @@
       },
       "psql_path": {
         "label": "psql 路径"
+      }
+    },
+    "organize": {
+      "subtitle_source_dir": {
+        "label": "默认字幕目录",
+        "description": "媒体库继承的外挂字幕补齐目录。留空关闭全局补齐。"
       }
     },
     "watermark": {

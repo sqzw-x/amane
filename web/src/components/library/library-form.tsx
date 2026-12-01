@@ -68,6 +68,7 @@ const OPTIONAL_TEMPLATE_KEYS = [
 ] as const satisfies readonly (keyof OptionalPathTemplateDefaults)[];
 
 const MOVE_MODES: readonly LibraryResponse["move_mode"][] = ["move", "copy", "hardlink", "symlink"];
+const SUBTITLE_SOURCE_MODES = ["inherit", "custom", "disabled"] as const;
 
 const BYTES_PER_MB = 1024 * 1024;
 
@@ -100,6 +101,8 @@ export interface LibraryFormState {
   blacklist_patterns: string;
   min_file_size: number;
   subtitle_extensions: string;
+  subtitle_source_mode: (typeof SUBTITLE_SOURCE_MODES)[number];
+  subtitle_source_dir: string;
   video_template: string;
   thumb_template: string;
   poster_template: string;
@@ -135,6 +138,8 @@ export function emptyLibraryForm(schema?: PathTemplateSchemaResponse | null): Li
     subtitle_extensions: (
       schema?.subtitle_extensions_default ?? [".srt", ".ass", ".ssa", ".vtt", ".sub"]
     ).join(", "),
+    subtitle_source_mode: "inherit",
+    subtitle_source_dir: "",
     video_template: schema?.video_default ?? "{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}",
     thumb_template: defaults?.thumb_template ?? "",
     poster_template: defaults?.poster_template ?? "",
@@ -168,6 +173,9 @@ export function libraryFormFromResponse(lib: LibraryResponse): LibraryFormState 
     blacklist_patterns: lib.blacklist_patterns?.join("\n") ?? "",
     min_file_size: lib.min_file_size ?? 0,
     subtitle_extensions: lib.subtitle_extensions?.join(", ") ?? "",
+    subtitle_source_mode:
+      lib.subtitle_source_dir == null ? "inherit" : lib.subtitle_source_dir ? "custom" : "disabled",
+    subtitle_source_dir: lib.subtitle_source_dir ?? "",
     video_template: lib.video_template,
     thumb_template: lib.thumb_template ?? "",
     poster_template: lib.poster_template ?? "",
@@ -235,16 +243,38 @@ function libraryFormValues(form: LibraryFormState): Record<string, unknown> {
 /** 创建体: 空值按 LibraryCreateRequest schema 编码 (name 可空 → null; patterns → []). */
 export function libraryFormToCreateBody(form: LibraryFormState): LibraryCreateRequest {
   // encodeFormBody 按 OpenAPI 列契约编码, 与生成的 CreateRequest 字段集一致.
-  return encodeFormBody(LibraryCreateRequestSchema, {
-    ...libraryFormValues(form),
-    scan: form.scan,
-  }) as LibraryCreateRequest;
+  return {
+    ...encodeFormBody(LibraryCreateRequestSchema, { ...libraryFormValues(form), scan: form.scan }),
+    subtitle_source_dir: subtitleSourceDir(form),
+  } as LibraryCreateRequest;
 }
 
 /** 更新体: 空值按 LibraryResponse / 列契约编码 (name/path 非空; patterns → []). 不用 Update schema. */
 export function libraryFormToUpdateBody(form: LibraryFormState): LibraryUpdateRequest {
   // 故意不用 LibraryUpdateRequestSchema: partial 把非空列标成 T|null, 空 glob 会编成 JSON null.
-  return encodeFormBody(LibraryResponseSchema, libraryFormValues(form)) as LibraryUpdateRequest;
+  return {
+    ...encodeFormBody(LibraryResponseSchema, libraryFormValues(form)),
+    subtitle_source_dir: subtitleSourceDir(form),
+  } as LibraryUpdateRequest;
+}
+
+function subtitleSourceDir(form: LibraryFormState): string | null {
+  switch (form.subtitle_source_mode) {
+    case "inherit":
+      return null;
+    case "disabled":
+      return "";
+    case "custom":
+      return form.subtitle_source_dir.trim();
+  }
+}
+
+export function isLibraryFormValid(form: LibraryFormState): boolean {
+  return Boolean(
+    form.path.trim() &&
+    form.video_template.trim() &&
+    (form.subtitle_source_mode !== "custom" || form.subtitle_source_dir.trim()),
+  );
 }
 
 const TPL_I18N = {
@@ -416,6 +446,22 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
             />
           </div>
         </div>
+        <Stack gap="xs">
+          <Input.Label>{t("fieldSubtitleSource")}</Input.Label>
+          <EnumToggle
+            options={SUBTITLE_SOURCE_MODES}
+            value={value.subtitle_source_mode}
+            onChange={(subtitle_source_mode) => onChange({ ...value, subtitle_source_mode })}
+            getLabel={(mode) => t(`subtitleSourceMode.${mode}`)}
+          />
+          {value.subtitle_source_mode === "custom" && (
+            <PathPicker
+              label={t("fieldSubtitleSourceDir")}
+              value={value.subtitle_source_dir}
+              onChange={(subtitle_source_dir) => onChange({ ...value, subtitle_source_dir })}
+            />
+          )}
+        </Stack>
       </Stack>
       <Checkbox.Group
         label={t("fieldCopyResources")}

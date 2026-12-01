@@ -12,6 +12,7 @@
     "sr": "Super Resolution",
     "llm": "LLM Translation",
     "watermark": "Watermark",
+    "organize": "Organization",
     "semantic": "Semantic Search"
   },
   "config": {
@@ -861,6 +862,12 @@
       },
       "psql_path": {
         "label": "psql Path"
+      }
+    },
+    "organize": {
+      "subtitle_source_dir": {
+        "label": "Default subtitle directory",
+        "description": "Fallback directory inherited by media libraries. Leave blank to disable the global fallback."
       }
     },
     "watermark": {

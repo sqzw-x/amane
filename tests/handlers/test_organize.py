@@ -910,6 +910,65 @@ async def test_organize_moves_same_dir_subtitles(
 
 
 @pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [("inherit", "global"), ("custom", "custom"), ("custom_miss", None), ("disabled", None), ("local", "local")],
+)
+async def test_organize_subtitle_source_directory(
+    repo: Repository, resource_store: ResourceStore, tmp_path: Path, mode: str, expected: str | None
+) -> None:
+    lib_root = tmp_path / "library"
+    src_dir = lib_root / "incoming"
+    src_dir.mkdir(parents=True)
+    video = src_dir / "NSFS-039.mp4"
+    video.write_bytes(b"video")
+    global_dir = tmp_path / "subtitles"
+    nested = global_dir / "nested"
+    nested.mkdir(parents=True)
+    custom_dir = tmp_path / "custom"
+    custom_dir.mkdir()
+    name = "NSFS-039.srt"
+    (nested / name).write_text("global")
+    (global_dir / "NSFS-039-CD2.srt").write_text("wrong disc")
+    (global_dir / "NSFS-039.txt").write_text("wrong extension")
+    (custom_dir / "subtitle.srt").write_text("no number")
+    (custom_dir / "NSFS-040.srt").write_text("wrong number")
+    if mode == "custom":
+        (custom_dir / name).write_text("custom")
+    if mode == "local":
+        (src_dir / name).write_text("local")
+
+    source_dir = {"custom": str(custom_dir), "custom_miss": str(custom_dir), "disabled": ""}.get(mode)
+    library = await repo.create_library(
+        name="library", path=str(lib_root), write_nfo=False, subtitle_source_dir=source_dir, move_mode=MoveMode.MOVE
+    )
+    assert library.id is not None
+    metadata = await repo.upsert_metadata(number="NSFS-039", studio="Studio")
+    await repo.create_media_file(
+        library.id, path=str(video), number="NSFS-039", status=MediaFileStatus.SCRAPED, metadata_id=metadata.id
+    )
+    config = HotSettings.model_validate({"organize": {"subtitle_source_dir": str(global_dir)}})
+    handler = OrganizeHandler(repo, config, resource_store, safe_dirs=[tmp_path])
+
+    result = await handler.handle(OrganizePayload(library_id=library.id, path=str(src_dir)))
+
+    assert result.success is True
+    assert result.result is not None and result.result.organized == 1
+    destination = lib_root / "Studio" / "NSFS-039"
+    assert (destination / "NSFS-039.mp4").is_file()
+    assert not video.exists()
+    assert sorted(path.name for path in destination.glob("*.srt")) == ([] if expected is None else [name])
+    assert not (destination / "NSFS-039.txt").exists()
+    if expected is not None:
+        assert (destination / name).read_text() == expected
+    assert (nested / name).read_text() == "global"
+    if mode == "custom":
+        assert (custom_dir / name).read_text() == "custom"
+    if mode == "local":
+        assert not (src_dir / name).exists()
+
+
+@pytest.mark.asyncio(loop_scope="function")
 async def test_organize_subtitles_follow_cd(repo: Repository, resource_store: ResourceStore, tmp_path: Path) -> None:
     """多分集: 有 CD 的字幕跟对应集, 解析不出的跟第一集."""
     lib_root = tmp_path / "lib"

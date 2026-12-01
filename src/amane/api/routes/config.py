@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from ...config import HotSettings
 from ...events import Event, EventType
 from ..deps import ConfigDep, PluginManagerDep, RuntimeDep
+from ..support.path_validation import validate_directory_path
 
 logger = structlog.get_logger()
 
@@ -23,6 +24,12 @@ async def update_config(req: dict[str, Any], config: ConfigDep, runtime: Runtime
     """先用当前会话的插件目录校验新路由和插件配置, 再持久化."""
     changed_sections = list(req.keys())
     logger.info("config update requested", sections=changed_sections)
+
+    organize = req.get("organize")
+    if isinstance(organize, dict):
+        subtitle_source_dir = organize.get("subtitle_source_dir")
+        if isinstance(subtitle_source_dir, str) and subtitle_source_dir.strip():
+            await validate_directory_path(subtitle_source_dir, runtime.safe_dirs)
 
     try:
         preview = config.preview(req)

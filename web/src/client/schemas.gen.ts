@@ -3760,6 +3760,12 @@ export const HotSettingsSchema = {
                 }
             }
         },
+        organize: {
+            $ref: '#/components/schemas/OrganizeConfig',
+            default: {
+                subtitle_source_dir: ''
+            }
+        },
         llm: {
             $ref: '#/components/schemas/LLMConfig',
             default: {
@@ -4449,6 +4455,18 @@ export const LibraryCreateRequestSchema = {
             ],
             title: 'Subtitle Template'
         },
+        subtitle_source_dir: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Subtitle Source Dir',
+            description: '空值继承全局; 空字符串关闭补齐; 路径覆盖全局'
+        },
         subtitle_extensions: {
             items: {
                 type: 'string'
@@ -4692,6 +4710,17 @@ export const LibraryResponseSchema = {
                 }
             ],
             title: 'Subtitle Template'
+        },
+        subtitle_source_dir: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Subtitle Source Dir'
         },
         subtitle_extensions: {
             items: {
@@ -4980,6 +5009,17 @@ export const LibraryUpdateRequestSchema = {
                 }
             ],
             title: 'Subtitle Template'
+        },
+        subtitle_source_dir: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Subtitle Source Dir'
         },
         subtitle_extensions: {
             anyOf: [
@@ -6840,6 +6880,20 @@ export const OptionalPathTemplateDefaultsSchema = {
     ],
     title: 'OptionalPathTemplateDefaults',
     description: '附属模板缺省 (Library 对应列为 None 时 ORGANIZE 使用; 剧照文件名在写盘时按张数渲染).'
+} as const;
+
+export const OrganizeConfigSchema = {
+    properties: {
+        subtitle_source_dir: {
+            type: 'string',
+            title: '默认字幕目录',
+            description: '媒体库继承的外挂字幕补齐目录; 留空关闭全局补齐',
+            default: '',
+            'x-widget': 'PathPicker'
+        }
+    },
+    type: 'object',
+    title: 'OrganizeConfig'
 } as const;
 
 export const OrganizeConflictSchema = {

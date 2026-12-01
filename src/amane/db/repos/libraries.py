@@ -84,6 +84,7 @@ class LibrariesRepoMixin(RepositoryMixinBase):
         nfo_template: str | None = None,
         trailer_template: str | None = None,
         subtitle_template: str | None = None,
+        subtitle_source_dir: str | None = None,
         subtitle_extensions: list[str] | None = None,
         write_nfo: bool = True,
         copy_resources: list[DownloadableResource] | None = None,
@@ -129,6 +130,7 @@ class LibrariesRepoMixin(RepositoryMixinBase):
                 nfo_template=nfo_template,
                 trailer_template=trailer_template,
                 subtitle_template=subtitle_template,
+                subtitle_source_dir=subtitle_source_dir,
                 subtitle_extensions=normalize_subtitle_extensions(
                     list(subtitle_extensions) if subtitle_extensions is not None else list(DEFAULT_SUBTITLE_EXTENSIONS)
                 ),
@@ -245,6 +247,8 @@ class LibrariesRepoMixin(RepositoryMixinBase):
                 lib.trailer_template = _path_template_or_none(updates["trailer_template"])
             if "subtitle_template" in updates:
                 lib.subtitle_template = _path_template_or_none(updates["subtitle_template"])
+            if "subtitle_source_dir" in updates:
+                lib.subtitle_source_dir = updates["subtitle_source_dir"]
             if "subtitle_extensions" in updates:
                 extensions = updates["subtitle_extensions"]
                 lib.subtitle_extensions = normalize_subtitle_extensions(

@@ -17,6 +17,7 @@ import {
   LIBRARY_AUTOMATION_BADGE_COLOR,
   LIBRARY_FORM_MODAL_SIZE,
   emptyLibraryForm,
+  isLibraryFormValid,
   libraryFormFromResponse,
   LibraryFormFields,
   libraryFormToCreateBody,
@@ -167,7 +168,7 @@ function LibrariesPage() {
             </Button>
             <Button
               loading={createMutation.isPending}
-              disabled={!createForm.path.trim() || !createForm.video_template.trim()}
+              disabled={!isLibraryFormValid(createForm)}
               onClick={submitCreate}
             >
               {createMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}
@@ -191,7 +192,7 @@ function LibrariesPage() {
             </Button>
             <Button
               loading={updateMutation.isPending}
-              disabled={!editForm.video_template.trim()}
+              disabled={!isLibraryFormValid(editForm)}
               onClick={submitEdit}
             >
               {updateMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}

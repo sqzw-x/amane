@@ -111,6 +111,13 @@
   "fieldMinFileSize": "最小视频大小",
   "fieldMinFileSizeHint": "小于此大小的视频视为无效文件, 清理时列为候选",
   "fieldSubtitleExtensions": "字幕扩展名",
+  "fieldSubtitleSource": "字幕补齐",
+  "fieldSubtitleSourceDir": "字幕目录",
+  "subtitleSourceMode": {
+    "inherit": "继承全局",
+    "custom": "指定目录",
+    "disabled": "关闭补齐"
+  },
   "fieldSubtitleExtensionsHint": "逗号分隔",
   "fieldMoveMode": "整理方式",
   "fieldWriteNfo": "写入 NFO",

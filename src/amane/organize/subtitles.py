@@ -1,5 +1,7 @@
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -7,6 +9,7 @@ import structlog
 
 from ..enums import ActorGender, MoveMode
 from ..parsing import FileInfo, parse_file_info
+from ..utils.path import is_any_descendant, is_name_surrogate_dir, resolved_path
 from ..utils.threads import in_thread
 from .file import PlaceOutcome, execute_organize
 from .path_templates import resolve_subtitle_path
@@ -42,6 +45,45 @@ def discover_subtitles(video_path: Path, extensions: Sequence[str], video: FileI
             found.append(child)
     found.sort(key=lambda p: p.name.casefold())
     return found
+
+
+class SubtitleSource:
+    """每个整理任务按需索引一次补齐目录, 只收录带番号的字幕."""
+
+    def __init__(self, directory: str, extensions: Sequence[str], safe_dirs: Sequence[Path] | None) -> None:
+        self.directory = directory
+        self.extensions = {ext.lower() for ext in extensions}
+        self.safe_dirs = safe_dirs
+
+    @cached_property
+    def by_number(self) -> dict[str, list[tuple[Path, FileInfo]]]:
+        entries: dict[str, list[tuple[Path, FileInfo]]] = defaultdict(list)
+        root = resolved_path(Path(self.directory).expanduser())
+        if self.safe_dirs is not None and not is_any_descendant(root, *self.safe_dirs):
+            logger.warning("subtitle source outside safe directories", path=str(root))
+            return entries
+
+        def log_walk_error(error: OSError) -> None:
+            logger.warning("subtitle source unreadable", path=error.filename or str(root), error=str(error))
+
+        for directory, children, files in root.walk(on_error=log_walk_error):
+            children[:] = [name for name in children if not is_name_surrogate_dir(directory / name)]
+            for name in files:
+                path = directory / name
+                if path.suffix.lower() not in self.extensions or not path.is_file(follow_symlinks=False):
+                    continue
+                info = parse_file_info(text=name)
+                if info.number is not None:
+                    entries[info.number.casefold()].append((path, info))
+        return entries
+
+
+@in_thread
+def find_source_subtitles(source: SubtitleSource, video: FileInfo) -> list[Path]:
+    if not source.extensions or video.number is None:
+        return []
+    found = [path for path, info in source.by_number.get(video.number.casefold(), []) if _belongs(video, info)]
+    return sorted(found, key=lambda path: (path.name.casefold(), str(path)))
 
 
 @dataclass(frozen=True, slots=True)

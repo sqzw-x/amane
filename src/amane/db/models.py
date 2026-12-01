@@ -411,6 +411,8 @@ class Library(SQLModel, table=True):
     nfo_template: PathTemplate | None = None
     trailer_template: PathTemplate | None = None
     subtitle_template: PathTemplate | None = None
+    #: None 继承全局; 空字符串关闭补齐; 非空路径覆盖全局.
+    subtitle_source_dir: str | None = None
     subtitle_extensions: SubtitleExtensions = Field(
         default_factory=lambda: list(DEFAULT_SUBTITLE_EXTENSIONS), sa_column=Column(JSON, nullable=False)
     )

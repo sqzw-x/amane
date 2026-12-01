@@ -9,10 +9,26 @@ from amane.config import HotSettings
 from tests.api.conftest import hot_for_tests
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from httpx2 import AsyncClient
 
 
 class TestConfigHttp:
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_default_subtitle_source_directory(self, client: AsyncClient, safe_path: Path) -> None:
+        directory = safe_path / "subtitles"
+        directory.mkdir()
+        for source in (str(directory), ""):
+            updated = await client.patch("config", json={"organize": {"subtitle_source_dir": source}})
+            assert updated.status_code == 200
+            assert updated.json()["organize"]["subtitle_source_dir"] == source
+            assert (await client.get("config")).json()["organize"]["subtitle_source_dir"] == source
+
+        invalid = await client.patch("config", json={"organize": {"subtitle_source_dir": str(directory / "missing")}})
+        assert invalid.status_code == 404
+        assert (await client.get("config")).json()["organize"]["subtitle_source_dir"] == ""
+
     @pytest.mark.asyncio(loop_scope="function")
     async def test_get_patch_schema(self, client: AsyncClient):
         resp = await client.get("config")

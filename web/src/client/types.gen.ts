@@ -1854,6 +1854,7 @@ export type HotSettings = {
     sr?: SrConfig;
     semantic?: SemanticConfig;
     watermark?: WatermarkConfig;
+    organize?: OrganizeConfig;
     llm?: LlmConfig;
     r18?: R18Config;
     watcher?: WatcherConfig;
@@ -2196,6 +2197,12 @@ export type LibraryCreateRequest = {
      */
     subtitle_template?: string | null;
     /**
+     * Subtitle Source Dir
+     *
+     * 空值继承全局; 空字符串关闭补齐; 路径覆盖全局
+     */
+    subtitle_source_dir?: string | null;
+    /**
      * Subtitle Extensions
      */
     subtitle_extensions?: Array<string>;
@@ -2323,6 +2330,10 @@ export type LibraryResponse = {
      */
     subtitle_template?: string | null;
     /**
+     * Subtitle Source Dir
+     */
+    subtitle_source_dir?: string | null;
+    /**
      * Subtitle Extensions
      */
     subtitle_extensions: Array<string>;
@@ -2424,6 +2435,10 @@ export type LibraryUpdateRequest = {
      * Subtitle Template
      */
     subtitle_template?: string | null;
+    /**
+     * Subtitle Source Dir
+     */
+    subtitle_source_dir?: string | null;
     /**
      * Subtitle Extensions
      */
@@ -3387,6 +3402,18 @@ export type OptionalPathTemplateDefaults = {
      * Subtitle Template
      */
     subtitle_template: string;
+};
+
+/**
+ * OrganizeConfig
+ */
+export type OrganizeConfig = {
+    /**
+     * 默认字幕目录
+     *
+     * 媒体库继承的外挂字幕补齐目录; 留空关闭全局补齐
+     */
+    subtitle_source_dir?: string;
 };
 
 /**

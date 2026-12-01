@@ -35,6 +35,7 @@ from ..organize import (
     video_dest,
 )
 from ..organize.link import create_video_link
+from ..organize.subtitles import SubtitleSource, find_source_subtitles
 from ..parsing import ContentType, FileInfo, parse_file_info
 from ..utils.path import existing_disk_path as existing_disk_path_sync
 from ..utils.path import is_descendant, nfc_path, path_is_under
@@ -86,6 +87,7 @@ async def execute_file_operations(
     safe_dirs: Sequence[Path] | None = (),
     watermark_dir: Path | None = None,
     actor_genders: dict[str, ActorGender] | None = None,
+    subtitle_source: SubtitleSource | None = None,
 ) -> FileOperationsResult:
     """``file_info`` 由渲染路径的那一次 ``parse_file_info`` 产出, 必须带上 ``has_external_subtitle``.
 
@@ -128,8 +130,12 @@ async def execute_file_operations(
 
     # 发现字幕: 必须在视频移动前检查同目录.
     subtitles: list[Path] = []
+    subtitle_mode = move_mode
     if library is not None:
         subtitles = await discover_subtitles(source_path, library.subtitle_extensions, file_info)
+        if not subtitles and subtitle_source is not None:
+            subtitles = await find_source_subtitles(subtitle_source, file_info)
+            subtitle_mode = MoveMode.COPY
 
     org_result = await execute_organize(
         source=source_path,
@@ -177,7 +183,7 @@ async def execute_file_operations(
             library=library,
             metadata=metadata,
             file_info=file_info,
-            mode=move_mode,
+            mode=subtitle_mode,
             safe_dirs=safe_dirs,
             link_dir=paths.link.parent if paths.link is not None else None,
             link_name=paths.link.stem if paths.link is not None else None,
@@ -205,6 +211,7 @@ async def apply_file_operations(
     web_client: WebClient | None = None,
     safe_dirs: Sequence[Path] | None = (),
     watermark_dir: Path | None = None,
+    subtitle_source: SubtitleSource | None = None,
 ) -> FileOperationsResult | None:
     """缺少 media_file_id 或对应记录时返回 None (跳过, 不视为失败).
     Library 由 MediaFile.library_id 派生.
@@ -247,6 +254,7 @@ async def apply_file_operations(
         safe_dirs=safe_dirs,
         watermark_dir=watermark_dir,
         actor_genders=actor_genders,
+        subtitle_source=subtitle_source,
     )
 
 
@@ -517,6 +525,12 @@ class OrganizeHandler(TaskHandler[OrganizePayload, OrganizeResult]):
             return await self._handle_unlocked(payload, library)
 
     async def _handle_unlocked(self, payload: OrganizePayload, library: Library) -> TaskResult[OrganizeResult]:
+        subtitle_dir = library.subtitle_source_dir
+        if subtitle_dir is None:
+            subtitle_dir = self._config.organize.subtitle_source_dir.strip()
+        subtitle_source = (
+            SubtitleSource(subtitle_dir, library.subtitle_extensions, self._safe_dirs) if subtitle_dir else None
+        )
         indexed = await self._load_scope(payload, library)
         skipped = 0
         if payload.media_file_ids and not indexed:
@@ -592,6 +606,7 @@ class OrganizeHandler(TaskHandler[OrganizePayload, OrganizeResult]):
                     web_client=self._web_client,
                     safe_dirs=self._safe_dirs,
                     watermark_dir=self._watermark_dir,
+                    subtitle_source=subtitle_source,
                 )
                 if fop_result is None:
                     skipped += 1

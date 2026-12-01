@@ -56,6 +56,7 @@ class LibraryCreateRequest(BaseModel):
     nfo_template: PathTemplate | None = None
     trailer_template: PathTemplate | None = None
     subtitle_template: PathTemplate | None = None
+    subtitle_source_dir: str | None = Field(default=None, description="空值继承全局; 空字符串关闭补齐; 路径覆盖全局")
     subtitle_extensions: SubtitleExtensions = Field(default_factory=lambda: list(DEFAULT_SUBTITLE_EXTENSIONS))
     write_nfo: bool = True
     copy_resources: list[DownloadableResource] = Field(default_factory=lambda: list(DownloadableResource))
@@ -102,6 +103,7 @@ class LibraryResponse(BaseModel):
     nfo_template: str | None = None
     trailer_template: str | None = None
     subtitle_template: str | None = None
+    subtitle_source_dir: str | None = None
     subtitle_extensions: list[str]
     write_nfo: bool
     copy_resources: list[DownloadableResource]

@@ -848,6 +848,15 @@ class SemanticConfig(BaseModel):
     auto_maintain: bool = Field(default=False, description="条目图片变化后立即增量索引; 打开时视觉模型常驻")
 
 
+class OrganizeConfig(BaseModel):
+    subtitle_source_dir: str = Field(
+        default="",
+        title="默认字幕目录",
+        description="媒体库继承的外挂字幕补齐目录; 留空关闭全局补齐",
+        json_schema_extra={"x-widget": "PathPicker"},
+    )
+
+
 class HotSettings(BaseModel):
     """运行时可更新, 持久化到 TOML. extra=forbid, 未知字段须校验失败."""
 
@@ -903,6 +912,7 @@ class HotSettings(BaseModel):
     sr: SrConfig = SrConfig()
     semantic: SemanticConfig = SemanticConfig()
     watermark: WatermarkConfig = WatermarkConfig()
+    organize: OrganizeConfig = OrganizeConfig()
     llm: LLMConfig = LLMConfig()
     r18: R18Config = R18Config()
     watcher: WatcherConfig = WatcherConfig()

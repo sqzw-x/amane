@@ -42,6 +42,9 @@ async def list_libraries(repo: RepoDep) -> LibraryListResponse:
 async def create_library(req: LibraryCreateRequest, repo: RepoDep, runtime: RuntimeDep) -> LibraryResponse:
     # 校验路径: 须存在、是目录、位于 safe_dirs 内
     await validate_directory_path(req.path, runtime.safe_dirs)
+    subtitle_source_dir = req.subtitle_source_dir
+    if subtitle_source_dir:
+        subtitle_source_dir = str(await validate_directory_path(subtitle_source_dir, runtime.safe_dirs))
 
     name = req.name or Path(req.path).name
 
@@ -68,6 +71,7 @@ async def create_library(req: LibraryCreateRequest, repo: RepoDep, runtime: Runt
             nfo_template=req.nfo_template,
             trailer_template=req.trailer_template,
             subtitle_template=req.subtitle_template,
+            subtitle_source_dir=subtitle_source_dir,
             subtitle_extensions=req.subtitle_extensions,
             write_nfo=req.write_nfo,
             copy_resources=req.copy_resources,
@@ -131,6 +135,8 @@ async def update_library(
     # 仅 path 被显式更新时才校验
     if "path" in updates and updates["path"] is not None:
         await validate_directory_path(updates["path"], runtime.safe_dirs)
+    if subtitle_source_dir := updates.get("subtitle_source_dir"):
+        updates["subtitle_source_dir"] = str(await validate_directory_path(subtitle_source_dir, runtime.safe_dirs))
 
     try:
         lib = await repo.update_library(library_id, **updates)

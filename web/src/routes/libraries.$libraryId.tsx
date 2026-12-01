@@ -35,6 +35,7 @@ import { LibraryActionButtons } from "@/components/library/library-actions";
 import {
   LIBRARY_FORM_MODAL_SIZE,
   emptyLibraryForm,
+  isLibraryFormValid,
   LibraryFormFields,
   libraryFormFromResponse,
   libraryFormToUpdateBody,
@@ -344,7 +345,7 @@ function LibraryDetailPage() {
             </Button>
             <Button
               loading={updateMutation.isPending}
-              disabled={!editForm.video_template.trim()}
+              disabled={!isLibraryFormValid(editForm)}
               onClick={submitEdit}
             >
               {updateMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}

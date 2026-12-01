@@ -113,6 +113,13 @@
   "fieldMinFileSize": "Minimum video size",
   "fieldMinFileSizeHint": "Videos smaller than this are treated as unwanted files and listed as cleanup candidates",
   "fieldSubtitleExtensions": "Subtitle extensions",
+  "fieldSubtitleSource": "Subtitle fallback",
+  "fieldSubtitleSourceDir": "Subtitle directory",
+  "subtitleSourceMode": {
+    "inherit": "Use global default",
+    "custom": "Use custom directory",
+    "disabled": "Disable fallback"
+  },
   "fieldSubtitleExtensionsHint": "Comma-separated",
   "fieldMoveMode": "Organize Mode",
   "fieldWriteNfo": "Write NFO",
