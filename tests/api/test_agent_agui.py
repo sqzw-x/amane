@@ -124,6 +124,19 @@ def _thinking_stream(content: str) -> StreamRespond:
     return stream
 
 
+async def _wait_for_text(store: SessionStore, text: str) -> None:
+    """等正文真正落盘.
+
+    `turn_running` 是占位标志, 早于适配器解析与模型首个 token; 据此取消会截在模型产出之前,
+    取消后的历史里只剩一条空的 `ModelResponse`, 被取消的半句根本没进过上下文.
+    """
+    for _ in range(2000):
+        if any(isinstance(row, TextDeltaRow) and row.text == text for row in store.read_events()):
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError(f"正文未落盘: {text!r}")
+
+
 def _install_agent(service: AgentService, stream: StreamRespond, *toolsets: AbstractToolset[AgentDeps]) -> None:
     """把脚本化模型装进运行中的 AgentService (绕开需要 api_key 的 build_agent)."""
     service.agent = Agent[AgentDeps, str | DeferredToolRequests](
@@ -455,11 +468,7 @@ async def test_cancelled_turn_keeps_history_for_next_turn(app: FastAPI, client: 
     _install_agent(service, stream)
 
     run_task = asyncio.create_task(_run(client, session.id, [_user("被取消的问题", "u1")]))
-    for _ in range(200):
-        if service.is_turn_running(session.id):
-            break
-        await asyncio.sleep(0.01)
-    assert service.is_turn_running(session.id), "回合未起来"
+    await _wait_for_text(service.store_for(session.id), "上半")
 
     resp = await client.post(f"/agent/sessions/{session.id}/agui/cancel")
     assert resp.json() == {"cancelled": True}
