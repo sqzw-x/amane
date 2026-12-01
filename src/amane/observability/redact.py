@@ -34,11 +34,16 @@ def needs_secrets_file(hot_dump: dict[str, Any]) -> bool:
                 if site_cfg.get("cookie") or site_cfg.get("api_token"):
                     return True
     llm = hot_dump.get("llm")
-    if isinstance(llm, dict) and llm.get("api_key"):
-        return True
+    if isinstance(llm, dict):
+        endpoint = llm.get("endpoint")
+        # endpoint 可以被替换成引用: 引用本身不含密钥, 密钥只在展开后的具体值里.
+        if isinstance(endpoint, dict) and endpoint.get("api_key"):
+            return True
     agent = hot_dump.get("agent")
-    if isinstance(agent, dict) and agent.get("api_key"):
-        return True
+    if isinstance(agent, dict):
+        endpoint = agent.get("endpoint")
+        if isinstance(endpoint, dict) and endpoint.get("api_key"):
+            return True
     media_server = hot_dump.get("media_server")
     if isinstance(media_server, dict) and media_server.get("api_key"):
         return True
@@ -84,16 +89,20 @@ def redact_hot(data: dict[str, Any]) -> dict[str, Any]:
                     site_cfg["proxy"] = redact_proxy(str(site_cfg["proxy"]))
 
     llm = out.get("llm")
-    if isinstance(llm, dict) and llm.get("api_key"):
-        llm["api_key"] = REDACTION_PLACEHOLDER
+    if isinstance(llm, dict):
+        endpoint = llm.get("endpoint")
+        if isinstance(endpoint, dict) and endpoint.get("api_key"):
+            endpoint["api_key"] = REDACTION_PLACEHOLDER
 
     media_server = out.get("media_server")
     if isinstance(media_server, dict) and media_server.get("api_key"):
         media_server["api_key"] = REDACTION_PLACEHOLDER
 
     agent = out.get("agent")
-    if isinstance(agent, dict) and agent.get("api_key"):
-        agent["api_key"] = REDACTION_PLACEHOLDER
+    if isinstance(agent, dict):
+        endpoint = agent.get("endpoint")
+        if isinstance(endpoint, dict) and endpoint.get("api_key"):
+            endpoint["api_key"] = REDACTION_PLACEHOLDER
 
     network = out.get("network")
     if isinstance(network, dict) and network.get("proxy"):

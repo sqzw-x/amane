@@ -6,10 +6,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, Field
 
 from ..enums import ActorGender
-from .template import Parser, StrmEngine, TemplateContext
+from .template import TEMPLATE_WIDGET, Parser, StrmEngine, TemplateContext
 
 if TYPE_CHECKING:
     from ..db.models import Metadata
@@ -32,7 +32,11 @@ def validate_strm_content_template(value: str) -> str:
     return value
 
 
-StrmContentTemplate = Annotated[str, AfterValidator(validate_strm_content_template)]
+StrmContentTemplate = Annotated[
+    str,
+    AfterValidator(validate_strm_content_template),
+    Field(json_schema_extra={"x-widget": TEMPLATE_WIDGET}),
+]
 
 
 def render_strm_content(

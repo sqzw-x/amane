@@ -1,0 +1,144 @@
+"""/presets 端点测试: 类型注册、内容校验、引用失效与删除阻断."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from httpx2 import AsyncClient
+
+
+async def _create(client: AsyncClient, name: str, content: dict[str, object]) -> dict[str, object]:
+    response = await client.post("presets", json={"kind": "output_templates", "name": name, "content": content})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+class TestPresetCrud:
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_create_list_patch_delete(self, client: AsyncClient):
+        assert (await client.get("presets")).json()["items"] == []
+
+        created = await _create(client, "动漫", {"video": "{studio}/{number}/{number}.mp4"})
+        assert created["id"] == "output_templates.1"
+        assert created["kind"] == "output_templates"
+        assert created["content"] == {"video": "{studio}/{number}/{number}.mp4"}
+
+        renamed = await client.patch(f"presets/{created['id']}", json={"name": "动漫模板"})
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "动漫模板"
+        assert renamed.json()["id"] == created["id"]
+
+        assert (await client.delete(f"presets/{created['id']}")).status_code == 204
+        assert (await client.get("presets")).json()["items"] == []
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_kinds_carry_schema(self, client: AsyncClient):
+        kinds = (await client.get("presets/kinds")).json()
+        assert [kind["key"] for kind in kinds] == ["output_templates", "llm_endpoint"]
+        assert kinds[0]["content_schema"]["properties"]["video"]["type"] == "string"
+        assert kinds[1]["content_schema"]["properties"]["api_key"]["anyOf"] == [
+            {"type": "string"},
+            {"type": "null"},
+        ]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_unknown_kind_rejected(self, client: AsyncClient):
+        response = await client.post("presets", json={"kind": "nope", "name": "x", "content": {}})
+        assert response.status_code == 422
+        assert "未知的预设类型" in response.text
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_invalid_content_rejected(self, client: AsyncClient):
+        response = await client.post(
+            "presets",
+            json={"kind": "output_templates", "name": "x", "content": {"video": "{number}].mp4"}},
+        )
+        assert response.status_code == 422
+        assert (await client.get("presets")).json()["items"] == []
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_patch_missing_preset(self, client: AsyncClient):
+        assert (await client.patch("presets/output_templates.9", json={"name": "x"})).status_code == 404
+
+
+class TestPresetLifecycle:
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_library_round_trips_ref_and_reports_usage(self, client: AsyncClient, repo: object, safe_path: Path):
+        preset = await _create(client, "动漫", {"video": "{studio}/{number}/{number}.mp4"})
+        target = safe_path / "ref-lib"
+        target.mkdir()
+
+        created = await client.post(
+            "libraries",
+            json={
+                "path": str(target),
+                "scan": False,
+                "templates": {"kind": "output_templates", "id": preset["id"]},
+            },
+        )
+        assert created.status_code == 201, created.text
+        body = created.json()
+        # 读取侧: 引用形态给出 ID 与展示名, 不回传展开后的值.
+        assert body["templates"]["preset"] == {"id": preset["id"], "name": "动漫"}
+        assert body["templates"]["templates"] is None
+
+        expected = {"target": "library", "name": "ref-lib", "field": "templates"}
+        usage = (await client.get(f"presets/{preset['id']}/usage")).json()
+        assert usage == [expected]
+
+        # 列表接口一次带回引用方, 前端不需要逐个请求.
+        listed = (await client.get("presets")).json()["items"]
+        assert listed[0]["usage"] == [expected]
+
+        blocked = await client.delete(f"presets/{preset['id']}")
+        assert blocked.status_code == 409
+        assert blocked.json()["detail"]["usages"] == [expected]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_library_rejects_unknown_ref(self, client: AsyncClient, safe_path: Path):
+        target = safe_path / "bad-ref"
+        target.mkdir()
+        response = await client.post(
+            "libraries",
+            json={
+                "path": str(target),
+                "scan": False,
+                "templates": {"kind": "output_templates", "id": "output_templates.99"},
+            },
+        )
+        assert response.status_code == 422
+        assert "不存在" in response.text
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_library_resolves_ref_on_read(self, client: AsyncClient, safe_path: Path):
+        preset = await _create(client, "动漫", {"video": "{studio}/{number}/{number}.mp4"})
+        target = safe_path / "resolved"
+        target.mkdir()
+        created = await client.post(
+            "libraries",
+            json={
+                "path": str(target),
+                "scan": False,
+                "templates": {"kind": "output_templates", "id": preset["id"]},
+            },
+        )
+        assert created.status_code == 201
+
+        # 改预设后, 引用方下次读库即拿到新值; 引用关系本身不变.
+        await client.patch(f"presets/{preset['id']}", json={"content": {"video": "{number}.mp4"}})
+        detail = (await client.get(f"libraries/{created.json()['id']}")).json()
+        assert detail["templates"]["preset"]["id"] == preset["id"]
+
+        # 断开引用后该库持有本地结构体, 不再随预设变化.
+        detached = await client.patch(
+            f"libraries/{created.json()['id']}",
+            json={"templates": {"video": "{number}/{number}.mp4"}},
+        )
+        assert detached.status_code == 200
+        assert detached.json()["templates"]["preset"] is None
+        assert detached.json()["templates"]["templates"]["video"] == "{number}/{number}.mp4"

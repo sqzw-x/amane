@@ -39,7 +39,7 @@ from amane.db.repo_types import (
 from amane.db.repos.facet_helpers import load_all_rules, load_rules_for_names
 from amane.db.repos.metadata import _merge_raw_snapshots
 from amane.enums import ActorField, ActorGender, LibraryAutomation, MetadataField
-from amane.organize.path_templates import VIDEO_TEMPLATE_DEFAULT
+from amane.organize.path_templates import VIDEO_TEMPLATE_DEFAULT, OutputTemplates
 from amane.parsing import ContentType, Mosaic
 from amane.utils.path import resolved_path
 from tests.helpers import assert_exhaustive_enum, finish_task
@@ -2230,18 +2230,21 @@ class TestLibraryRepo:
         """video_template 结构校验: 未闭合可选组在 repo 层拦截."""
         lib = await repo.create_library(name="t", path="/media/t")
         assert lib is not None and lib.id is not None
-        assert lib.video_template == VIDEO_TEMPLATE_DEFAULT
+        assert lib.templates.video == VIDEO_TEMPLATE_DEFAULT
 
-        updated = await repo.update_library(lib.id, video_template="{number}/{number}[-CD{cd?}].{ext}")
+        updated = await repo.update_library(
+            lib.id, templates=OutputTemplates(video="{number}/{number}[-CD{cd?}].{ext}")
+        )
         assert updated is not None
-        assert updated.video_template == "{number}/{number}[-CD{cd?}].{ext}"
+        assert isinstance(updated.templates, OutputTemplates)
+        assert updated.templates.video == "{number}/{number}[-CD{cd?}].{ext}"
 
         with pytest.raises(ValueError, match="未闭合"):
-            await repo.update_library(lib.id, video_template="{number}[-CD{cd?}.{ext}")
+            await repo.update_library(lib.id, templates=OutputTemplates(video="{number}[-CD{cd?}.{ext}"))
         with pytest.raises(ValueError, match="映射键未知"):
-            await repo.update_library(lib.id, video_template="{mosaic?|uncencored=U}.{ext}")
+            await repo.update_library(lib.id, templates=OutputTemplates(video="{mosaic?|uncencored=U}.{ext}"))
         with pytest.raises(ValueError, match="没有匹配"):
-            await repo.create_library(name="bad", path="/media/bad", video_template="{number}].{ext}")
+            await repo.create_library(name="bad", path="/media/bad", templates=OutputTemplates(video="{number}].{ext}"))
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_subtitle_extensions_roundtrip(self, repo: Repository):

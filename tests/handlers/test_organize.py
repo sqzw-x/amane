@@ -20,6 +20,7 @@ from amane.handlers.models import ORGANIZE_CONFLICT_LIMIT
 from amane.library import DeleteOutcome, InventoryStore, LibraryScan, scan_inventory
 from amane.media import apply_cover_watermarks_from_info
 from amane.observability.models import OrganizeConflict, OrganizeConflictReason
+from amane.organize.path_templates import OutputTemplates
 
 if TYPE_CHECKING:
     from amane.db.repository import Repository
@@ -232,7 +233,7 @@ async def test_template_extension_does_not_fake_conflict(
     template_path.write_bytes(b"other")
 
     lib = await repo.create_library(
-        name="t", path=str(lib_root), write_nfo=False, video_template="{studio}/{number}/{number}.mp4"
+        name="t", path=str(lib_root), write_nfo=False, templates=OutputTemplates(video="{studio}/{number}/{number}.mp4")
     )
     assert lib.id is not None
     meta = await repo.upsert_metadata(number="NSFS-041", studio="Studio")
@@ -388,7 +389,7 @@ async def test_organize_custom_cd_suffix(repo: Repository, resource_store: Resou
         name="t",
         path=str(lib_root),
         write_nfo=False,
-        video_template="{studio}/{number}/{number}[-第{cd?}集].{ext}",
+        templates=OutputTemplates(video="{studio}/{number}/{number}[-第{cd?}集].{ext}"),
     )
     assert lib.id is not None
     meta = await repo.upsert_metadata(number="NSFS-039", studio="Studio")
@@ -480,7 +481,7 @@ async def test_organize_writes_subtitle_tag_for_external_subtitle(
         path=str(lib_root),
         write_nfo=False,
         subtitle_extensions=["srt"],
-        video_template="{studio}/{number}/{number}[-{sub?}].{ext}",
+        templates=OutputTemplates(video="{studio}/{number}/{number}[-{sub?}].{ext}"),
     )
     assert lib.id is not None
     meta = await repo.upsert_metadata(number="MIDV-123", studio="Studio", thumb_urls=["https://s/t.jpg"])
@@ -537,7 +538,9 @@ async def test_organize_stamps_uncensored_from_entry_type(
     src = src_dir / f"{number}.mp4"
     src.write_bytes(b"video")
 
-    lib = await repo.create_library(name="t", path=str(lib_root), write_nfo=False, video_template="{number}.{ext}")
+    lib = await repo.create_library(
+        name="t", path=str(lib_root), write_nfo=False, templates=OutputTemplates(video="{number}.{ext}")
+    )
     assert lib.id is not None
     meta = await repo.upsert_metadata(number=number, thumb_urls=["https://s/t.jpg"])
     assert meta.id is not None
@@ -1371,7 +1374,7 @@ async def test_organize_placed_outside_library(
         write_nfo=False,
         copy_resources=[],
         move_mode=mode,
-        video_template=f"{other.as_posix()}/{{studio}}/{{number}}/{{number}}.{{ext}}",
+        templates=OutputTemplates(video=f"{other.as_posix()}/{{studio}}/{{number}}/{{number}}.{{ext}}"),
     )
     assert lib.id is not None
     store_lib = await repo.create_library(name="store", path=str(other), write_nfo=False)

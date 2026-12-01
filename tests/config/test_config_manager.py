@@ -719,10 +719,10 @@ class TestLLMConfig:
 
     def test_api_type_default_and_round_trip(self, mgr: ConfigManager):
         """默认 chat 与原先固定走 Chat Completions 的语义一致; 未知协议拒绝."""
-        assert mgr.hot.llm.api_type is ApiType.CHAT
+        assert mgr.hot.llm.endpoint.api_type is ApiType.CHAT
 
         mgr.update({"llm": {"api_type": "anthropic"}})
-        assert ConfigManager.with_cold(mgr.cold).hot.llm.api_type is ApiType.ANTHROPIC
+        assert ConfigManager.with_cold(mgr.cold).hot.llm.endpoint.api_type is ApiType.ANTHROPIC
 
         with pytest.raises(ValidationError, match=r"Input should be 'chat', 'response' or 'anthropic'"):
             mgr.update({"llm": {"api_type": "bogus"}})

@@ -43,11 +43,13 @@ from .libraries import (
     LibraryCreateRequest,
     LibraryListResponse,
     LibraryResponse,
+    LibraryTemplatesPreset,
+    LibraryTemplatesResponse,
     LibraryUpdateRequest,
-    OptionalPathTemplateDefaults,
     PathTemplatePlaceholder,
     PathTemplateSchemaResponse,
     path_template_schema,
+    to_library_response,
 )
 from .media import (
     MediaBatchDeleteRequest,
@@ -92,6 +94,14 @@ from .playback import (
     PlaybackSubtitleItem,
 )
 from .plugins import PluginConfigUpdate, PluginListResponse, PluginResponse
+from .presets import (
+    PresetCreateRequest,
+    PresetKindResponse,
+    PresetListResponse,
+    PresetResponse,
+    PresetUpdateRequest,
+    PresetUsageResponse,
+)
 from .schedules import ScheduleCreateRequest, ScheduleListResponse, ScheduleResponse, ScheduleUpdateRequest
 from .semantic import SemanticDiagnosticsResponse, SemanticModelCounts, SemanticStatusResponse
 from .system import DesktopResponse, ReleaseResponse
@@ -178,6 +188,8 @@ __all__ = [
     "LibraryCreateRequest",
     "LibraryListResponse",
     "LibraryResponse",
+    "LibraryTemplatesPreset",
+    "LibraryTemplatesResponse",
     "LibraryUpdateRequest",
     "MediaBatchDeleteRequest",
     "MediaBatchDeleteResponse",
@@ -195,7 +207,6 @@ __all__ = [
     "MetadataResponse",
     "MetadataUserTagsRequest",
     "MetadataUserTagsResponse",
-    "OptionalPathTemplateDefaults",
     "OrganizeSubmission",
     "PartialMetadata",
     "PathTemplatePlaceholder",
@@ -207,6 +218,12 @@ __all__ = [
     "PluginConfigUpdate",
     "PluginListResponse",
     "PluginResponse",
+    "PresetCreateRequest",
+    "PresetKindResponse",
+    "PresetListResponse",
+    "PresetResponse",
+    "PresetUpdateRequest",
+    "PresetUsageResponse",
     "R18ImportSubmission",
     "RefreshSubmission",
     "ReleaseResponse",

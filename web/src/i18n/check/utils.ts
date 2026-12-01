@@ -12,8 +12,14 @@ type SchemaByName<N extends string> = `${N}Schema` extends keyof typeof schemas
 
 type Deref<T> = T extends { $ref: infer R extends string } ? SchemaByName<ExtractRefName<R>> : T;
 
+/**
+ * 联合里的具体值分支.
+ *
+ * 排除 null 与预设引用 (`x-preset-ref`): 后者是 `{kind, id}` 的引用形态, 不是表单字段,
+ * 它的属性既不需要文案也不是用户可编辑项.
+ */
 type NonNull<T> = T extends { anyOf: infer Items extends readonly unknown[] }
-  ? Exclude<Items[number], { type: "null" }>
+  ? Exclude<Items[number], { type: "null" } | { "x-preset-ref": true }>
   : T;
 
 type Concrete<T> = Deref<NonNull<T>>;

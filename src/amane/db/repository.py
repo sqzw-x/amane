@@ -25,6 +25,7 @@ class Repository(
     repos.LibrariesRepoMixin,
     repos.MediaRepoMixin,
     repos.MetadataRepoMixin,
+    repos.PresetsRepoMixin,
     repos.SchedulesRepoMixin,
     repos.TasksRepoMixin,
 ):

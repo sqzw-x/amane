@@ -509,28 +509,10 @@ export type AgentCancelResponse = {
  * 与 llm 翻译 section 分离: 凭据/模型/限速各自独立.
  */
 export type AgentConfig = {
-    api_type?: ApiType;
     /**
-     * Api Key
+     * Endpoint
      */
-    api_key?: string | null;
-    /**
-     * Base Url
-     */
-    base_url?: string;
-    /**
-     * Model
-     */
-    model?: string;
-    thinking?: AgentThinkingMode | null;
-    /**
-     * Max Tokens
-     */
-    max_tokens?: number;
-    /**
-     * Rate Limit
-     */
-    rate_limit?: number;
+    endpoint?: LlmEndpoint | PresetRefLlmEndpoint;
     /**
      * Retry Initial S
      */
@@ -2089,14 +2071,29 @@ export type LlmConfig = {
         [key in MetadataField]?: string;
     };
     /**
-     * Api Key
+     * Endpoint
      */
-    api_key?: string | null;
+    endpoint?: LlmEndpoint | PresetRefLlmEndpoint;
+};
+
+/**
+ * LLMEndpoint
+ *
+ * 模型供应商: 翻译与智能体共用同一结构体, 因此同一个预设两边都能引用.
+ *
+ * 字段全是"这个供应商 / 这个模型"的属性, 换供应商时整组一起换. `thinking` 与 `max_tokens`
+ * 跟着模型走 —— 不同模型支持的取值不同; `api_type` 同理, 由预设显式给出.
+ */
+export type LlmEndpoint = {
     api_type?: ApiType;
     /**
      * Base Url
      */
     base_url?: string;
+    /**
+     * Api Key
+     */
+    api_key?: string | null;
     /**
      * Model
      */
@@ -2105,6 +2102,11 @@ export type LlmConfig = {
      * Rate Limit
      */
     rate_limit?: number;
+    thinking?: AgentThinkingMode | null;
+    /**
+     * Max Tokens
+     */
+    max_tokens?: number;
 };
 
 /**
@@ -2151,9 +2153,9 @@ export type LibraryCreateRequest = {
     patterns?: Array<string>;
     move_mode?: MoveMode;
     /**
-     * Video Template
+     * Templates
      */
-    video_template?: string;
+    templates?: OutputTemplates | PresetRefOutputTemplates;
     /**
      * Link Template
      */
@@ -2163,38 +2165,6 @@ export type LibraryCreateRequest = {
      * Strm Content Template
      */
     strm_content_template?: string | null;
-    /**
-     * Thumb Template
-     */
-    thumb_template?: string | null;
-    /**
-     * Poster Template
-     */
-    poster_template?: string | null;
-    /**
-     * Fanart Template
-     */
-    fanart_template?: string | null;
-    /**
-     * Extrafanart Template
-     */
-    extrafanart_template?: string | null;
-    /**
-     * Extrafanart Name Template
-     */
-    extrafanart_name_template?: string | null;
-    /**
-     * Nfo Template
-     */
-    nfo_template?: string | null;
-    /**
-     * Trailer Template
-     */
-    trailer_template?: string | null;
-    /**
-     * Subtitle Template
-     */
-    subtitle_template?: string | null;
     /**
      * Subtitle Extensions
      */
@@ -2277,10 +2247,7 @@ export type LibraryResponse = {
      */
     patterns?: Array<string>;
     move_mode: MoveMode;
-    /**
-     * Video Template
-     */
-    video_template: string;
+    templates?: LibraryTemplatesResponse;
     /**
      * Link Template
      */
@@ -2290,38 +2257,6 @@ export type LibraryResponse = {
      * Strm Content Template
      */
     strm_content_template?: string | null;
-    /**
-     * Thumb Template
-     */
-    thumb_template?: string | null;
-    /**
-     * Poster Template
-     */
-    poster_template?: string | null;
-    /**
-     * Fanart Template
-     */
-    fanart_template?: string | null;
-    /**
-     * Extrafanart Template
-     */
-    extrafanart_template?: string | null;
-    /**
-     * Extrafanart Name Template
-     */
-    extrafanart_name_template?: string | null;
-    /**
-     * Nfo Template
-     */
-    nfo_template?: string | null;
-    /**
-     * Trailer Template
-     */
-    trailer_template?: string | null;
-    /**
-     * Subtitle Template
-     */
-    subtitle_template?: string | null;
     /**
      * Subtitle Extensions
      */
@@ -2346,6 +2281,32 @@ export type LibraryResponse = {
      * Min File Size
      */
     min_file_size: number;
+};
+
+/**
+ * LibraryTemplatesPreset
+ *
+ * 引用形态只给标识与展示名: 前端据此判断只读, 不需要展开后的值.
+ */
+export type LibraryTemplatesPreset = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * LibraryTemplatesResponse
+ *
+ * 读写两侧形态不同: 写入接受字面量与引用, 读取按是否引用分两种呈现.
+ */
+export type LibraryTemplatesResponse = {
+    preset?: LibraryTemplatesPreset | null;
+    templates?: OutputTemplates | null;
 };
 
 /**
@@ -2380,9 +2341,9 @@ export type LibraryUpdateRequest = {
     patterns?: Array<string> | null;
     move_mode?: MoveMode | null;
     /**
-     * Video Template
+     * Templates
      */
-    video_template?: string | null;
+    templates?: OutputTemplates | PresetRefOutputTemplates | null;
     /**
      * Link Template
      */
@@ -2392,38 +2353,6 @@ export type LibraryUpdateRequest = {
      * Strm Content Template
      */
     strm_content_template?: string | null;
-    /**
-     * Thumb Template
-     */
-    thumb_template?: string | null;
-    /**
-     * Poster Template
-     */
-    poster_template?: string | null;
-    /**
-     * Fanart Template
-     */
-    fanart_template?: string | null;
-    /**
-     * Extrafanart Template
-     */
-    extrafanart_template?: string | null;
-    /**
-     * Extrafanart Name Template
-     */
-    extrafanart_name_template?: string | null;
-    /**
-     * Nfo Template
-     */
-    nfo_template?: string | null;
-    /**
-     * Trailer Template
-     */
-    trailer_template?: string | null;
-    /**
-     * Subtitle Template
-     */
-    subtitle_template?: string | null;
     /**
      * Subtitle Extensions
      */
@@ -3350,46 +3279,6 @@ export type NetworkConfig = {
 };
 
 /**
- * OptionalPathTemplateDefaults
- *
- * 附属模板缺省 (Library 对应列为 None 时 ORGANIZE 使用; 剧照文件名在写盘时按张数渲染).
- */
-export type OptionalPathTemplateDefaults = {
-    /**
-     * Thumb Template
-     */
-    thumb_template: string;
-    /**
-     * Poster Template
-     */
-    poster_template: string;
-    /**
-     * Fanart Template
-     */
-    fanart_template: string;
-    /**
-     * Extrafanart Template
-     */
-    extrafanart_template: string;
-    /**
-     * Extrafanart Name Template
-     */
-    extrafanart_name_template: string;
-    /**
-     * Nfo Template
-     */
-    nfo_template: string;
-    /**
-     * Trailer Template
-     */
-    trailer_template: string;
-    /**
-     * Subtitle Template
-     */
-    subtitle_template: string;
-};
-
-/**
  * OrganizeConflict
  *
  * 一条未落盘的整理项: 源路径 + 被占用的目标路径.
@@ -3494,6 +3383,53 @@ export type OrganizeSubmission = {
 };
 
 /**
+ * OutputTemplates
+ *
+ * 整理写出的路径模板组: 一次成套切换的一组值.
+ *
+ * 定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.
+ * 库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.
+ */
+export type OutputTemplates = {
+    /**
+     * Video
+     */
+    video?: string;
+    /**
+     * Thumb
+     */
+    thumb?: string | null;
+    /**
+     * Poster
+     */
+    poster?: string | null;
+    /**
+     * Fanart
+     */
+    fanart?: string | null;
+    /**
+     * Extrafanart
+     */
+    extrafanart?: string | null;
+    /**
+     * Extrafanart Name
+     */
+    extrafanart_name?: string | null;
+    /**
+     * Nfo
+     */
+    nfo?: string | null;
+    /**
+     * Trailer
+     */
+    trailer?: string | null;
+    /**
+     * Subtitle
+     */
+    subtitle?: string | null;
+};
+
+/**
  * PathTemplatePlaceholder
  */
 export type PathTemplatePlaceholder = {
@@ -3515,11 +3451,7 @@ export type PathTemplatePlaceholder = {
  * 与 ORGANIZE 实际使用的默认值同源; 路径模板由 resolve_paths 解析, 剧照文件名模板由写盘阶段渲染.
  */
 export type PathTemplateSchemaResponse = {
-    /**
-     * Video Default
-     */
-    video_default: string;
-    optional_defaults: OptionalPathTemplateDefaults;
+    templates_default: OutputTemplates;
     /**
      * Placeholders
      */
@@ -3718,6 +3650,167 @@ export type PluginResponse = {
      * Path
      */
     path?: string | null;
+};
+
+/**
+ * PresetCreateRequest
+ */
+export type PresetCreateRequest = {
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Content
+     */
+    content: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * PresetKindResponse
+ *
+ * 一个可选的预设类型; 内容结构供预设编辑页渲染表单.
+ *
+ * `key` 即展示名的翻译键: 界面按 `kind.<key>` 取文案, 后端不维护名称.
+ * 字段不叫 `schema`: Pydantic 基类已有同名方法, 覆盖它会让类型检查器报不兼容.
+ */
+export type PresetKindResponse = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Content Schema
+     */
+    content_schema: {
+        [key: string]: unknown;
+    };
+};
+
+/**
+ * PresetListResponse
+ */
+export type PresetListResponse = {
+    /**
+     * Items
+     */
+    items: Array<PresetResponse>;
+};
+
+/**
+ * PresetRef[LLMEndpoint]
+ */
+export type PresetRefLlmEndpoint = {
+    /**
+     * Kind
+     *
+     * 结构体标识, 与 PresetKind.key 对应
+     */
+    kind: string;
+    /**
+     * Id
+     *
+     * 预设 ID, 创建后不可变
+     */
+    id: string;
+};
+
+/**
+ * PresetRef[OutputTemplates]
+ */
+export type PresetRefOutputTemplates = {
+    /**
+     * Kind
+     *
+     * 结构体标识, 与 PresetKind.key 对应
+     */
+    kind: string;
+    /**
+     * Id
+     *
+     * 预设 ID, 创建后不可变
+     */
+    id: string;
+};
+
+/**
+ * PresetResponse
+ */
+export type PresetResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Kind
+     */
+    kind: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Content
+     */
+    content: {
+        [key: string]: unknown;
+    };
+    /**
+     * Usage
+     */
+    usage?: Array<PresetUsageResponse>;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * PresetUpdateRequest
+ */
+export type PresetUpdateRequest = {
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Content
+     */
+    content?: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
+ * PresetUsageResponse
+ *
+ * 一处引用方, 结构化给出"谁在哪".
+ *
+ * 展示文案由前端按 `target` 与 `field` 组装: 后端拼接中文句子会绕开 i18n, 也无法翻译.
+ */
+export type PresetUsageResponse = {
+    /**
+     * Target
+     */
+    target: 'library' | 'config';
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Field
+     */
+    field: string;
 };
 
 /**
@@ -7323,6 +7416,157 @@ export type PlayStreamResponses = {
      */
     200: unknown;
 };
+
+export type ListPresetsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/presets';
+};
+
+export type ListPresetsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PresetListResponse;
+};
+
+export type ListPresetsResponse = ListPresetsResponses[keyof ListPresetsResponses];
+
+export type CreatePresetData = {
+    body: PresetCreateRequest;
+    path?: never;
+    query?: never;
+    url: '/api/presets';
+};
+
+export type CreatePresetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreatePresetError = CreatePresetErrors[keyof CreatePresetErrors];
+
+export type CreatePresetResponses = {
+    /**
+     * Successful Response
+     */
+    201: PresetResponse;
+};
+
+export type CreatePresetResponse = CreatePresetResponses[keyof CreatePresetResponses];
+
+export type ListPresetKindsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/presets/kinds';
+};
+
+export type ListPresetKindsResponses = {
+    /**
+     * Response List Preset Kinds
+     *
+     * Successful Response
+     */
+    200: Array<PresetKindResponse>;
+};
+
+export type ListPresetKindsResponse = ListPresetKindsResponses[keyof ListPresetKindsResponses];
+
+export type DeletePresetData = {
+    body?: never;
+    path: {
+        /**
+         * Preset Id
+         */
+        preset_id: string;
+    };
+    query?: never;
+    url: '/api/presets/{preset_id}';
+};
+
+export type DeletePresetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeletePresetError = DeletePresetErrors[keyof DeletePresetErrors];
+
+export type DeletePresetResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeletePresetResponse = DeletePresetResponses[keyof DeletePresetResponses];
+
+export type UpdatePresetData = {
+    body: PresetUpdateRequest;
+    path: {
+        /**
+         * Preset Id
+         */
+        preset_id: string;
+    };
+    query?: never;
+    url: '/api/presets/{preset_id}';
+};
+
+export type UpdatePresetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdatePresetError = UpdatePresetErrors[keyof UpdatePresetErrors];
+
+export type UpdatePresetResponses = {
+    /**
+     * Successful Response
+     */
+    200: PresetResponse;
+};
+
+export type UpdatePresetResponse = UpdatePresetResponses[keyof UpdatePresetResponses];
+
+export type PresetUsageData = {
+    body?: never;
+    path: {
+        /**
+         * Preset Id
+         */
+        preset_id: string;
+    };
+    query?: never;
+    url: '/api/presets/{preset_id}/usage';
+};
+
+export type PresetUsageErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type PresetUsageError = PresetUsageErrors[keyof PresetUsageErrors];
+
+export type PresetUsageResponses = {
+    /**
+     * Response Preset Usage
+     *
+     * Successful Response
+     */
+    200: Array<PresetUsageResponse>;
+};
+
+export type PresetUsageResponse2 = PresetUsageResponses[keyof PresetUsageResponses];
 
 export type ListPluginsData = {
     body?: never;

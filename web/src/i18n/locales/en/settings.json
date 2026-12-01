@@ -695,28 +695,6 @@
         "label": "Enable LLM Translation",
         "description": "Translate text fields during scrape"
       },
-      "api_key": {
-        "label": "API Key",
-        "description": "Upstream service key; stored in the local config only"
-      },
-      "api_type": {
-        "label": "API Type",
-        "options": {
-          "chat": "Chat",
-          "response": "Responses",
-          "anthropic": "Anthropic"
-        }
-      },
-      "base_url": {
-        "label": "API Endpoint",
-        "description": "OpenAI-compatible API base URL"
-      },
-      "model": {
-        "label": "Model"
-      },
-      "rate_limit": {
-        "label": "Max requests per second"
-      },
       "translate_fields": {
         "label": "Fields to Translate",
         "description": "Currently only title and plot are supported",
@@ -765,47 +743,50 @@
           "extrafanart": "Stills",
           "score": "Score"
         }
+      },
+      "endpoint": {
+        "label": "Model provider",
+        "api_key": {
+          "label": "API Key",
+          "description": "Upstream service key; stored in the local config only"
+        },
+        "api_type": {
+          "label": "API Type",
+          "options": {
+            "chat": "Chat",
+            "response": "Responses",
+            "anthropic": "Anthropic"
+          }
+        },
+        "base_url": {
+          "label": "API Endpoint",
+          "description": "OpenAI-compatible API base URL"
+        },
+        "model": {
+          "label": "Model"
+        },
+        "rate_limit": {
+          "label": "Max requests per second"
+        },
+        "thinking": {
+          "label": "Thinking",
+          "description": "Agent only; unused by translation",
+          "options": {
+            "off": "Off",
+            "minimal": "Minimal",
+            "low": "Low",
+            "medium": "Medium",
+            "high": "High",
+            "xhigh": "Extra high"
+          }
+        },
+        "max_tokens": {
+          "label": "Max output tokens",
+          "description": "Agent reply limit; unused by translation"
+        }
       }
     },
     "agent": {
-      "api_type": {
-        "label": "API Type",
-        "description": "Prefer Responses or Anthropic when the provider supports them",
-        "options": {
-          "chat": "Chat",
-          "response": "Responses",
-          "anthropic": "Anthropic"
-        }
-      },
-      "api_key": {
-        "label": "API Key"
-      },
-      "base_url": {
-        "label": "API Endpoint"
-      },
-      "model": {
-        "label": "Model"
-      },
-      "thinking": {
-        "label": "Default Thinking Level",
-        "description": "Can be changed in chat",
-        "options": {
-          "off": "Off",
-          "minimal": "Minimal",
-          "low": "Low",
-          "medium": "Medium",
-          "high": "High",
-          "xhigh": "Max"
-        }
-      },
-      "max_tokens": {
-        "label": "Max output tokens",
-        "description": "Per-reply output cap. The provider rejects values above the model's limit"
-      },
-      "rate_limit": {
-        "label": "Max requests per second",
-        "description": "See the provider's docs; too high may trigger rate limiting"
-      },
       "retry_initial_s": {
         "label": "Retry backoff start (s)",
         "description": "First wait before resending a failed request; doubles each time up to the cap"
@@ -833,6 +814,47 @@
       "history_max_sessions": {
         "label": "Session History Capacity",
         "description": "Max sessions kept in the history hot cache (LRU)"
+      },
+      "endpoint": {
+        "label": "Model provider",
+        "api_key": {
+          "label": "API Key"
+        },
+        "api_type": {
+          "label": "API Type",
+          "description": "Prefer Responses or Anthropic when the provider supports them",
+          "options": {
+            "chat": "Chat",
+            "response": "Responses",
+            "anthropic": "Anthropic"
+          }
+        },
+        "base_url": {
+          "label": "API Endpoint"
+        },
+        "model": {
+          "label": "Model"
+        },
+        "thinking": {
+          "label": "Default Thinking Level",
+          "description": "Can be changed in chat",
+          "options": {
+            "off": "Off",
+            "minimal": "Minimal",
+            "low": "Low",
+            "medium": "Medium",
+            "high": "High",
+            "xhigh": "Max"
+          }
+        },
+        "max_tokens": {
+          "label": "Max output tokens",
+          "description": "Per-reply output cap. The provider rejects values above the model's limit"
+        },
+        "rate_limit": {
+          "label": "Max requests per second",
+          "description": "See the provider's docs; too high may trigger rate limiting"
+        }
       }
     },
     "r18": {

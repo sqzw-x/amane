@@ -38,6 +38,7 @@ import {
   LibraryFormFields,
   libraryFormFromResponse,
   libraryFormToUpdateBody,
+  templatesReady,
   type LibraryFormState,
 } from "@/components/library/library-form";
 import { LibraryMediaTable } from "@/components/library/library-media-table";
@@ -344,7 +345,7 @@ function LibraryDetailPage() {
             </Button>
             <Button
               loading={updateMutation.isPending}
-              disabled={!editForm.video_template.trim()}
+              disabled={!templatesReady(editForm)}
               onClick={submitEdit}
             >
               {updateMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}

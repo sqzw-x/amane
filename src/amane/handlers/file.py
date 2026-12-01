@@ -36,6 +36,7 @@ from ..organize import (
 )
 from ..organize.link import create_video_link
 from ..parsing import ContentType, FileInfo, parse_file_info
+from ..presets import require_resolved
 from ..utils.path import existing_disk_path as existing_disk_path_sync
 from ..utils.path import is_descendant, nfc_path, path_is_under
 from ..utils.threads import existing_disk_path, in_thread, path_is_dir
@@ -441,7 +442,8 @@ async def _download_images_via_store(
     # 名字与源文件成对落地: 文件名模板只能在这里渲染, 宽度取决于本轮张数.
     extrafanart_targets: list[tuple[str, Path]] = []
     if extrafanart:
-        template = library.extrafanart_name_template if library is not None else None
+        templates = require_resolved(library.templates, location="library.templates") if library is not None else None
+        template = templates.extrafanart_name if templates is not None else None
         names = render_extrafanart_names(template or EXTRAFANART_NAME_TEMPLATE_DEFAULT, paths.context, len(extrafanart))
         extrafanart_targets = list(zip(names, extrafanart, strict=True))
 

@@ -20,6 +20,7 @@ import { Route as ManualRouteImport } from './routes/manual'
 import { Route as MetaRouteImport } from './routes/meta'
 import { Route as NetworkRouteImport } from './routes/network'
 import { Route as PluginsRouteImport } from './routes/plugins'
+import { Route as PresetsRouteImport } from './routes/presets'
 import { Route as SavedQueriesRouteImport } from './routes/saved-queries'
 import { Route as SchedulesRouteImport } from './routes/schedules'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -91,6 +92,11 @@ const NetworkRoute = NetworkRouteImport.update({
 const PluginsRoute = PluginsRouteImport.update({
   id: '/plugins',
   path: '/plugins',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PresetsRoute = PresetsRouteImport.update({
+  id: '/presets',
+  path: '/presets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SavedQueriesRoute = SavedQueriesRouteImport.update({
@@ -191,6 +197,7 @@ export interface FileRoutesByFullPath {
   '/meta': typeof MetaRouteWithChildren
   '/network': typeof NetworkRoute
   '/plugins': typeof PluginsRoute
+  '/presets': typeof PresetsRoute
   '/saved-queries': typeof SavedQueriesRouteWithChildren
   '/schedules': typeof SchedulesRoute
   '/settings': typeof SettingsRoute
@@ -216,6 +223,7 @@ export interface FileRoutesByTo {
   '/manual': typeof ManualRoute
   '/network': typeof NetworkRoute
   '/plugins': typeof PluginsRoute
+  '/presets': typeof PresetsRoute
   '/schedules': typeof SchedulesRoute
   '/settings': typeof SettingsRoute
   '/tasks': typeof TasksRoute
@@ -246,6 +254,7 @@ export interface FileRoutesById {
   '/meta': typeof MetaRouteWithChildren
   '/network': typeof NetworkRoute
   '/plugins': typeof PluginsRoute
+  '/presets': typeof PresetsRoute
   '/saved-queries': typeof SavedQueriesRouteWithChildren
   '/schedules': typeof SchedulesRoute
   '/settings': typeof SettingsRoute
@@ -278,6 +287,7 @@ export interface FileRouteTypes {
     | '/meta'
     | '/network'
     | '/plugins'
+    | '/presets'
     | '/saved-queries'
     | '/schedules'
     | '/settings'
@@ -303,6 +313,7 @@ export interface FileRouteTypes {
     | '/manual'
     | '/network'
     | '/plugins'
+    | '/presets'
     | '/schedules'
     | '/settings'
     | '/tasks'
@@ -332,6 +343,7 @@ export interface FileRouteTypes {
     | '/meta'
     | '/network'
     | '/plugins'
+    | '/presets'
     | '/saved-queries'
     | '/schedules'
     | '/settings'
@@ -363,6 +375,7 @@ export interface RootRouteChildren {
   MetaRoute: typeof MetaRouteWithChildren
   NetworkRoute: typeof NetworkRoute
   PluginsRoute: typeof PluginsRoute
+  PresetsRoute: typeof PresetsRoute
   SavedQueriesRoute: typeof SavedQueriesRouteWithChildren
   SchedulesRoute: typeof SchedulesRoute
   SettingsRoute: typeof SettingsRoute
@@ -446,6 +459,13 @@ declare module '@tanstack/react-router' {
       path: '/plugins'
       fullPath: '/plugins'
       preLoaderRoute: typeof PluginsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/presets': {
+      id: '/presets'
+      path: '/presets'
+      fullPath: '/presets'
+      preLoaderRoute: typeof PresetsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/saved-queries': {
@@ -662,6 +682,7 @@ const rootRouteChildren: RootRouteChildren = {
   MetaRoute: MetaRouteWithChildren,
   NetworkRoute: NetworkRoute,
   PluginsRoute: PluginsRoute,
+  PresetsRoute: PresetsRoute,
   SavedQueriesRoute: SavedQueriesRouteWithChildren,
   SchedulesRoute: SchedulesRoute,
   SettingsRoute: SettingsRoute,

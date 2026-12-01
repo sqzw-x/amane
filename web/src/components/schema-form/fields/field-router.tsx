@@ -24,7 +24,9 @@ import { LibraryField } from "./library-field";
 import { NumericField } from "./numeric-field";
 import { ObjectArrayField } from "./object-array-field";
 import { PathField } from "./path-field";
+import { isPresetField, PresetField } from "./preset-field";
 import { SimpleArrayField } from "./simple-array-field";
+import { isTemplateField, TemplateField } from "./template-field";
 import { TextField } from "./text-field";
 
 const TAG = "FieldRouter";
@@ -77,6 +79,18 @@ export function FieldRouter({
   if (isHidden(schema)) {
     devLog.debug(TAG, `Skip hidden field: ${name}`);
     return null;
+  }
+
+  // 引用优先于类型分发: 联合里有预设引用时, 字段由预设选择器接管.
+  if (isPresetField(schema)) {
+    devLog.info(TAG, `→ PresetField: ${name}`);
+    return <PresetField schema={schema} {...basic} />;
+  }
+
+  // 模板文本要在 isText 之前: 它同样 type=string, 但控件不同.
+  if (isTemplateField(schema)) {
+    devLog.info(TAG, `→ TemplateField: ${name}`);
+    return <TemplateField schema={schema} {...basic} />;
   }
 
   if (isText(schema)) {

@@ -79,7 +79,7 @@ def ws_app(*, token: str | None, trusted_origins: list[str] | None = None) -> Fa
     app.state.runtime = SimpleNamespace(
         api_token=token,
         event_bus=EventBus(),
-        config=ConfigManager(cold=ColdSettings(trusted_origins=trusted_origins or []), hot=HotSettings()),
+        config=ConfigManager(cold=ColdSettings(trusted_origins=trusted_origins or []), raw=HotSettings()),
     )
     return app
 

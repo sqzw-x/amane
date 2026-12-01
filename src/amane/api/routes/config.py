@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from ...config import HotSettings
 from ...events import Event, EventType
+from ...presets.schema import annotate_preset_refs
 from ..deps import ConfigDep, PluginManagerDep, RuntimeDep
 
 logger = structlog.get_logger()
@@ -15,7 +16,8 @@ router = APIRouter(prefix="/config", tags=["config"])
 
 @router.get("")
 async def get_config(config: ConfigDep) -> HotSettings:
-    return config.hot
+    """返回含引用的形态: 展开值无法表达引用本身, 界面据此渲染预设选择器."""
+    return config.raw
 
 
 @router.patch("")
@@ -38,9 +40,10 @@ async def update_config(req: dict[str, Any], config: ConfigDep, runtime: Runtime
 
     await runtime.event_bus.broadcast(Event(type=EventType.LOG, data={"type": "config.updated"}))
 
-    return config.hot
+    return config.raw
 
 
 @router.get("/schema")
 async def get_config_schema(plugin_manager: PluginManagerDep) -> dict:
-    return plugin_manager.augment_config_schema(HotSettings.model_json_schema())
+    """引用字段在 schema 上带 `x-preset-kind`, 界面据此渲染预设选择器."""
+    return annotate_preset_refs(plugin_manager.augment_config_schema(HotSettings.model_json_schema()))

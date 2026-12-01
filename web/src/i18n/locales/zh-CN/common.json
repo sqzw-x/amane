@@ -38,6 +38,7 @@
   "nav": {
     "library": "媒体库",
     "plugins": "插件",
+    "presets": "预设",
     "tasks": "任务",
     "schedules": "定时任务",
     "settings": "设置",

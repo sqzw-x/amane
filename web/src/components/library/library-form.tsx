@@ -28,10 +28,12 @@ import type {
   LibraryIngest,
   LibraryResponse,
   LibraryUpdateRequest,
-  OptionalPathTemplateDefaults,
+  OutputTemplates,
   PathTemplateSchemaResponse,
 } from "@/client/types.gen";
 import { PathPicker } from "@/components/path-picker";
+import { PresetSelect } from "@/components/presets/preset-select";
+import { usePresets } from "@/hooks/use-presets";
 import { encodeFormBody } from "@/components/schema-form/encode";
 import { EnumToggle } from "@/components/common/enum-toggle";
 import { FieldChrome } from "@/components/schema-form/fields/field-chrome";
@@ -57,15 +59,15 @@ function parseCopyResources(values: string[]): DownloadableResource[] {
 }
 
 const OPTIONAL_TEMPLATE_KEYS = [
-  "thumb_template",
-  "poster_template",
-  "fanart_template",
-  "extrafanart_template",
-  "extrafanart_name_template",
-  "nfo_template",
-  "trailer_template",
-  "subtitle_template",
-] as const satisfies readonly (keyof OptionalPathTemplateDefaults)[];
+  "thumb",
+  "poster",
+  "fanart",
+  "extrafanart",
+  "extrafanart_name",
+  "nfo",
+  "trailer",
+  "subtitle",
+] as const satisfies readonly (keyof OutputTemplates)[];
 
 const MOVE_MODES: readonly LibraryResponse["move_mode"][] = ["move", "copy", "hardlink", "symlink"];
 
@@ -100,15 +102,10 @@ export interface LibraryFormState {
   blacklist_patterns: string;
   min_file_size: number;
   subtitle_extensions: string;
-  video_template: string;
-  thumb_template: string;
-  poster_template: string;
-  fanart_template: string;
-  extrafanart_template: string;
-  extrafanart_name_template: string;
-  nfo_template: string;
-  trailer_template: string;
-  subtitle_template: string;
+  /** 模板组的字面量取值; `templates_preset` 非空时只读. */
+  templates: OutputTemplatesForm;
+  /** 引用的预设 ID; 非空表示该库跟随预设, 本地取值不参与提交. */
+  templates_preset: string | null;
   automation: LibraryAutomation;
   auto_organize: boolean;
   ingest: LibraryIngest;
@@ -116,8 +113,34 @@ export interface LibraryFormState {
   scan: boolean;
 }
 
+export interface OutputTemplatesForm {
+  video: string;
+  thumb: string;
+  poster: string;
+  fanart: string;
+  extrafanart: string;
+  extrafanart_name: string;
+  nfo: string;
+  trailer: string;
+  subtitle: string;
+}
+
+function templatesFormFrom(defaults: OutputTemplates | undefined): OutputTemplatesForm {
+  return {
+    video: defaults?.video ?? "{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}",
+    thumb: defaults?.thumb ?? "",
+    poster: defaults?.poster ?? "",
+    fanart: defaults?.fanart ?? "",
+    extrafanart: defaults?.extrafanart ?? "",
+    extrafanart_name: defaults?.extrafanart_name ?? "",
+    nfo: defaults?.nfo ?? "",
+    trailer: defaults?.trailer ?? "",
+    subtitle: defaults?.subtitle ?? "",
+  };
+}
+
 export function emptyLibraryForm(schema?: PathTemplateSchemaResponse | null): LibraryFormState {
-  const defaults = schema?.optional_defaults;
+  const defaults = schema?.templates_default;
   return {
     name: "",
     path: "",
@@ -135,15 +158,8 @@ export function emptyLibraryForm(schema?: PathTemplateSchemaResponse | null): Li
     subtitle_extensions: (
       schema?.subtitle_extensions_default ?? [".srt", ".ass", ".ssa", ".vtt", ".sub"]
     ).join(", "),
-    video_template: schema?.video_default ?? "{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}",
-    thumb_template: defaults?.thumb_template ?? "",
-    poster_template: defaults?.poster_template ?? "",
-    fanart_template: defaults?.fanart_template ?? "",
-    extrafanart_template: defaults?.extrafanart_template ?? "",
-    extrafanart_name_template: defaults?.extrafanart_name_template ?? "",
-    nfo_template: defaults?.nfo_template ?? "",
-    trailer_template: defaults?.trailer_template ?? "",
-    subtitle_template: defaults?.subtitle_template ?? "",
+    templates: templatesFormFrom(defaults),
+    templates_preset: null,
     automation: "scrape",
     auto_organize: false,
     ingest: "native",
@@ -168,15 +184,9 @@ export function libraryFormFromResponse(lib: LibraryResponse): LibraryFormState 
     blacklist_patterns: lib.blacklist_patterns?.join("\n") ?? "",
     min_file_size: lib.min_file_size ?? 0,
     subtitle_extensions: lib.subtitle_extensions?.join(", ") ?? "",
-    video_template: lib.video_template,
-    thumb_template: lib.thumb_template ?? "",
-    poster_template: lib.poster_template ?? "",
-    fanart_template: lib.fanart_template ?? "",
-    extrafanart_template: lib.extrafanart_template ?? "",
-    extrafanart_name_template: lib.extrafanart_name_template ?? "",
-    nfo_template: lib.nfo_template ?? "",
-    trailer_template: lib.trailer_template ?? "",
-    subtitle_template: lib.subtitle_template ?? "",
+    // 引用形态只保留 ID; 字面量形态才填充本地取值, 两者互斥.
+    templates: templatesFormFrom(lib.templates?.templates ?? undefined),
+    templates_preset: lib.templates?.preset?.id ?? null,
     automation: lib.automation,
     auto_organize: lib.auto_organize,
     ingest: lib.ingest,
@@ -200,6 +210,55 @@ export function parseBlacklistPatterns(s: string): string[] {
     .filter(Boolean);
 }
 
+/** 模板组已就绪: 引用预设时不需要本地视频模板. */
+export function templatesReady(form: LibraryFormState): boolean {
+  return form.templates_preset !== null || form.templates.video.trim() !== "";
+}
+
+/** 预设内容只有显式写过的字段; 其余留给默认值, 与库列为 None 时的语义一致. */
+function contentToTemplates(content: Record<string, unknown>): OutputTemplates {
+  const out: OutputTemplates = { video: "" };
+  for (const key of Object.keys(content)) {
+    const value = content[key];
+    if (typeof value === "string") {
+      Object.assign(out, { [key]: value });
+    }
+  }
+  return out;
+}
+
+/**
+ * 模板组字段的展示值: 引用预设时整组都取预设的值, 否则取本地草稿.
+ *
+ * 引用与本地取值互斥, 因此不存在"部分字段来自预设、部分来自本地"的中间态;
+ * 表单只需按 `templates_preset` 决定显示哪一份与是否只读.
+ */
+export function templatesValue(
+  form: LibraryFormState,
+  presetTemplates: OutputTemplates | null,
+  key: keyof OutputTemplates,
+): string {
+  const source =
+    form.templates_preset === null ? form.templates : (presetTemplates ?? form.templates);
+  const value = source[key];
+  return typeof value === "string" ? value : "";
+}
+
+/** 引用状态下提交引用对象; 字面量状态下提交结构体. 两者的判别交给后端. */
+export function templatesFormToBody(
+  form: LibraryFormState,
+): OutputTemplates | { kind: "output_templates"; id: string } {
+  if (form.templates_preset !== null) {
+    return { kind: "output_templates", id: form.templates_preset };
+  }
+  const filled = Object.fromEntries(
+    Object.entries(form.templates)
+      .map(([key, value]) => [key, value.trim()])
+      .filter(([, value]) => value !== ""),
+  );
+  return filled as unknown as OutputTemplates;
+}
+
 function libraryFormValues(form: LibraryFormState): Record<string, unknown> {
   return {
     name: form.name.trim(),
@@ -216,15 +275,7 @@ function libraryFormValues(form: LibraryFormState): Record<string, unknown> {
     blacklist_patterns: parseBlacklistPatterns(form.blacklist_patterns),
     min_file_size: form.min_file_size,
     subtitle_extensions: parseLibraryPatterns(form.subtitle_extensions),
-    video_template: form.video_template.trim(),
-    thumb_template: form.thumb_template.trim(),
-    poster_template: form.poster_template.trim(),
-    fanart_template: form.fanart_template.trim(),
-    extrafanart_template: form.extrafanart_template.trim(),
-    extrafanart_name_template: form.extrafanart_name_template.trim(),
-    nfo_template: form.nfo_template.trim(),
-    trailer_template: form.trailer_template.trim(),
-    subtitle_template: form.subtitle_template.trim(),
+    templates: templatesFormToBody(form),
     automation: form.automation,
     auto_organize: form.auto_organize,
     ingest: form.ingest,
@@ -248,15 +299,16 @@ export function libraryFormToUpdateBody(form: LibraryFormState): LibraryUpdateRe
 }
 
 const TPL_I18N = {
-  thumb_template: "tpl.thumb",
-  poster_template: "tpl.poster",
-  fanart_template: "tpl.fanart",
-  extrafanart_template: "tpl.extrafanart",
-  extrafanart_name_template: "tpl.extrafanartName",
-  nfo_template: "tpl.nfo",
-  trailer_template: "tpl.trailer",
-  subtitle_template: "tpl.subtitle",
-} as const satisfies Record<keyof OptionalPathTemplateDefaults, string>;
+  video: "tpl.video",
+  thumb: "tpl.thumb",
+  poster: "tpl.poster",
+  fanart: "tpl.fanart",
+  extrafanart: "tpl.extrafanart",
+  extrafanart_name: "tpl.extrafanartName",
+  nfo: "tpl.nfo",
+  trailer: "tpl.trailer",
+  subtitle: "tpl.subtitle",
+} as const satisfies Record<keyof OutputTemplates, string>;
 
 interface LibraryFormFieldsProps {
   value: LibraryFormState;
@@ -275,7 +327,12 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
     () => templateCatalogFromPlaceholders(schema?.placeholders ?? []),
     [schema?.placeholders],
   );
-  const optionalDefaults = schema?.optional_defaults;
+  const templatesDefault = schema?.templates_default;
+  const presetsQuery = usePresets();
+  const presetTemplates = useMemo(() => {
+    const selected = presetsQuery.data?.items.find((item) => item.id === value.templates_preset);
+    return selected ? contentToTemplates(selected.content) : null;
+  }, [presetsQuery.data, value.templates_preset]);
 
   const copyPlaceholder = async (name: string) => {
     const text = `{${name}}`;
@@ -431,12 +488,22 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
           ))}
         </Group>
       </Checkbox.Group>
+      <PresetSelect
+        kind="output_templates"
+        label={t("templatesPreset.label")}
+        description={t("templatesPreset.hint")}
+        value={value.templates_preset}
+        onChange={(presetId) => onChange({ ...value, templates_preset: presetId })}
+      />
       <TemplateInput
         label={t("fieldVideoTemplate")}
         description={t("fieldVideoTemplateHint")}
         catalog={catalog}
-        value={value.video_template}
-        onChange={(e) => onChange({ ...value, video_template: e.currentTarget.value })}
+        value={templatesValue(value, presetTemplates, "video")}
+        readOnly={value.templates_preset !== null}
+        onChange={(e) =>
+          onChange({ ...value, templates: { ...value.templates, video: e.currentTarget.value } })
+        }
       />
       <TemplateInput
         label={t("fieldLinkTemplate")}
@@ -534,14 +601,20 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
                     key={key}
                     label={t(TPL_I18N[key])}
                     description={
-                      optionalDefaults?.[key]
-                        ? t("optionalTemplateDefault", { default: optionalDefaults[key] })
+                      templatesDefault?.[key]
+                        ? t("optionalTemplateDefault", { default: templatesDefault[key] })
                         : undefined
                     }
-                    placeholder={optionalDefaults?.[key]}
+                    placeholder={templatesDefault?.[key] ?? undefined}
                     catalog={catalog}
-                    value={value[key]}
-                    onChange={(e) => onChange({ ...value, [key]: e.currentTarget.value })}
+                    value={templatesValue(value, presetTemplates, key)}
+                    readOnly={value.templates_preset !== null}
+                    onChange={(e) =>
+                      onChange({
+                        ...value,
+                        templates: { ...value.templates, [key]: e.currentTarget.value },
+                      })
+                    }
                   />
                 ))}
               </SimpleGrid>

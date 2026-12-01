@@ -21,6 +21,7 @@ import {
   LibraryFormFields,
   libraryFormToCreateBody,
   libraryFormToUpdateBody,
+  templatesReady,
   type LibraryFormState,
 } from "@/components/library/library-form";
 import { extractErrorMessage } from "@/lib/api-error";
@@ -167,7 +168,7 @@ function LibrariesPage() {
             </Button>
             <Button
               loading={createMutation.isPending}
-              disabled={!createForm.path.trim() || !createForm.video_template.trim()}
+              disabled={!createForm.path.trim() || !templatesReady(createForm)}
               onClick={submitCreate}
             >
               {createMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}
@@ -191,7 +192,7 @@ function LibrariesPage() {
             </Button>
             <Button
               loading={updateMutation.isPending}
-              disabled={!editForm.video_template.trim()}
+              disabled={!templatesReady(editForm)}
               onClick={submitEdit}
             >
               {updateMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}

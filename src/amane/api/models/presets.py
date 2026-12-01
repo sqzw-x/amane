@@ -1,0 +1,75 @@
+"""预设接口的请求与响应模型."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from ...presets import Preset
+
+PresetUsageTarget = Literal["library", "config"]
+"""引用所在的位置类别; 新增位置时在此追加, 前端按类别取文案."""
+
+
+class PresetUsageResponse(BaseModel):
+    """一处引用方, 结构化给出"谁在哪".
+
+    展示文案由前端按 `target` 与 `field` 组装: 后端拼接中文句子会绕开 i18n, 也无法翻译.
+    """
+
+    target: PresetUsageTarget
+    name: str | None = None
+    """引用方的用户命名 (如媒体库名); 该位置没有可读名称时为空."""
+    field: str
+    """被引用字段的路径, 供前端定位与说明."""
+
+
+class PresetResponse(BaseModel):
+    id: str
+    kind: str
+    name: str
+    content: dict[str, Any]
+    usage: list[PresetUsageResponse] = []
+    """引用方. 由读取时现算, 只用于展示, 不落库."""
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, preset: Preset, *, usages: list[PresetUsageResponse] | None = None) -> PresetResponse:
+        return cls(
+            id=preset.id,
+            kind=preset.kind,
+            name=preset.name,
+            content=preset.content,
+            usage=usages or [],
+            created_at=preset.created_at,
+            updated_at=preset.updated_at,
+        )
+
+
+class PresetListResponse(BaseModel):
+    items: list[PresetResponse]
+
+
+class PresetKindResponse(BaseModel):
+    """一个可选的预设类型; 内容结构供预设编辑页渲染表单.
+
+    `key` 即展示名的翻译键: 界面按 `kind.<key>` 取文案, 后端不维护名称.
+    字段不叫 `schema`: Pydantic 基类已有同名方法, 覆盖它会让类型检查器报不兼容.
+    """
+
+    key: str
+    content_schema: dict[str, Any]
+
+
+class PresetCreateRequest(BaseModel):
+    kind: str
+    name: str
+    content: dict[str, Any]
+
+
+class PresetUpdateRequest(BaseModel):
+    name: str | None = None
+    content: dict[str, Any] | None = None

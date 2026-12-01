@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..config import AgentConfig, AgentThinkingMode
+from ..config import AgentConfig, AgentThinkingMode, LLMEndpoint
 from ..db.models import DEFAULT_SESSION_TITLE, AgentSession, AgentSessionStatus
 from .bridge import AgentRuntimeBridge
 from .cache import ResultCache
@@ -33,6 +33,7 @@ class AgentService:
     repo: Repository
     cache: ResultCache
     config: AgentConfig
+    endpoint: LLMEndpoint
     sandbox: ReadonlySqlSandbox = field(init=False)
     executor: QueryExecutor = field(init=False)
     agent: Agent[AgentDeps, str | DeferredToolRequests] | None = field(init=False, default=None)
@@ -49,13 +50,18 @@ class AgentService:
         self.sandbox = ReadonlySqlSandbox(self.db_path)
         self.executor = QueryExecutor(self.sandbox, self.cache)
         self.tool_registry = build_registry()
-        self.rebuild(self.config)
+        self.rebuild(self.config, self.endpoint)
 
-    def rebuild(self, config: AgentConfig) -> None:
+    def rebuild(self, config: AgentConfig, endpoint: LLMEndpoint) -> None:
+        """接入点与本地策略分开传: 前者可来自预设, 后者只属本地配置."""
         self.config = config
         self.cache.configure(ttl_s=config.result_cache_ttl_s, max_entries=config.result_cache_max_entries)
-        self.agent = build_agent(config)
-        self.naming_model = build_model(config) if config.api_key else None
+        self.agent = build_agent(endpoint, retry_initial_s=config.retry_initial_s, retry_max_s=config.retry_max_s)
+        self.naming_model = (
+            build_model(endpoint, retry_initial_s=config.retry_initial_s, retry_max_s=config.retry_max_s)
+            if endpoint.api_key
+            else None
+        )
 
     def store_for(self, session_id: int) -> SessionStore:
         store = self._stores.get(session_id)

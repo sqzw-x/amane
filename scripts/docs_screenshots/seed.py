@@ -45,6 +45,7 @@ from amane.db.repo_types import WriteMode
 from amane.db.repository import Repository
 from amane.enums import ActorGender, LibraryAutomation
 from amane.media.resource_store import RESOURCE_URL_PREFIX, ResourceStore
+from amane.organize.path_templates import OutputTemplates
 from amane.parsing.file_info import ContentType
 
 logger = logging.getLogger("docs_screenshots.seed")
@@ -494,8 +495,8 @@ async def _seed_library(repo: Repository, ids: dict[str, int]) -> int:
         path=str(MEDIA_ROOT),
         automation=LibraryAutomation.NONE,
         patterns=["*.mp4", "*.mkv"],
-        video_template="{studio}/{year}/{number} {title}/{number}[-CD{cd?}][-{sub?}].{ext}",
         min_file_size=500 * 1024 * 1024,
+        templates=OutputTemplates(video="{studio}/{year}/{number} {title}/{number}[-CD{cd?}][-{sub?}].{ext}"),
     )
     assert library.id is not None
     for number, filename, status in LIBRARY_FILES:
@@ -517,8 +518,8 @@ async def _seed_second_library(repo: Repository, ids: dict[str, int]) -> None:
         path=str(root),
         automation=LibraryAutomation.NONE,
         patterns=["*.mp4"],
-        video_template="{number}/{number}[-{sub?}].{ext}",
         min_file_size=500 * 1024 * 1024,
+        templates=OutputTemplates(video="{number}/{number}[-{sub?}].{ext}"),
     )
     assert library.id is not None
     for number, filename, status in SECOND_LIBRARY_FILES:

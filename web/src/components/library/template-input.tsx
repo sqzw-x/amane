@@ -48,6 +48,8 @@ interface TemplateInputProps {
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
   catalog?: TemplateCatalog;
   id?: string;
+  /** 只读: 值由预设提供时仍然显示着色结果, 但不接收输入. */
+  readOnly?: boolean;
 }
 
 /** 路径 / STRM 模板输入: 透明字叠着色层, 外观与 TextInput 相同. */
@@ -59,6 +61,7 @@ export function TemplateInput({
   onChange,
   catalog,
   id,
+  readOnly = false,
 }: TemplateInputProps) {
   const uid = useId(id);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -113,6 +116,7 @@ export function TemplateInput({
           ref={inputRef}
           value={value}
           placeholder={placeholder}
+          readOnly={readOnly}
           spellCheck={false}
           autoComplete="off"
           classNames={{

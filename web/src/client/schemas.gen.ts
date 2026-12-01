@@ -854,53 +854,19 @@ export const AgentCancelResponseSchema = {
 
 export const AgentConfigSchema = {
     properties: {
-        api_type: {
-            $ref: '#/components/schemas/ApiType',
-            default: 'response'
-        },
-        api_key: {
+        endpoint: {
             anyOf: [
                 {
-                    type: 'string'
+                    $ref: '#/components/schemas/LLMEndpoint'
                 },
                 {
-                    type: 'null'
+                    $ref: '#/components/schemas/PresetRef_LLMEndpoint_',
+                    'x-preset-ref': true
                 }
             ],
-            title: 'Api Key'
-        },
-        base_url: {
-            type: 'string',
-            title: 'Base Url',
-            default: 'https://api.openai.com/v1'
-        },
-        model: {
-            type: 'string',
-            title: 'Model',
-            default: 'gpt-4o-mini'
-        },
-        thinking: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/AgentThinkingMode'
-                },
-                {
-                    type: 'null'
-                }
-            ]
-        },
-        max_tokens: {
-            type: 'integer',
-            minimum: 1,
-            title: 'Max Tokens',
-            default: 128000
-        },
-        rate_limit: {
-            type: 'number',
-            maximum: 100,
-            minimum: 0.1,
-            title: 'Rate Limit',
-            default: 2
+            title: 'Endpoint',
+            'x-preset-only': true,
+            'x-preset-kind': 'llm_endpoint'
         },
         retry_initial_s: {
             type: 'number',
@@ -3697,11 +3663,13 @@ export const HotSettingsSchema = {
         agent: {
             $ref: '#/components/schemas/AgentConfig',
             default: {
-                api_type: 'response',
-                base_url: 'https://api.openai.com/v1',
-                model: 'gpt-4o-mini',
-                max_tokens: 128000,
-                rate_limit: 2,
+                endpoint: {
+                    api_type: 'response',
+                    base_url: 'https://api.openai.com/v1',
+                    max_tokens: 128000,
+                    model: 'gpt-4o-mini',
+                    rate_limit: 2
+                },
                 retry_initial_s: 1,
                 retry_max_s: 60,
                 sql_timeout_ms: 5000,
@@ -3769,10 +3737,13 @@ export const HotSettingsSchema = {
                     'plot'
                 ],
                 field_prompts: {},
-                api_type: 'chat',
-                base_url: 'https://api.openai.com/v1',
-                model: '',
-                rate_limit: 2
+                endpoint: {
+                    api_type: 'chat',
+                    base_url: 'https://api.openai.com/v1',
+                    max_tokens: 128000,
+                    model: '',
+                    rate_limit: 2
+                }
             }
         },
         r18: {
@@ -4212,6 +4183,37 @@ export const LLMConfigSchema = {
             type: 'object',
             title: 'Field Prompts'
         },
+        endpoint: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/LLMEndpoint'
+                },
+                {
+                    $ref: '#/components/schemas/PresetRef_LLMEndpoint_',
+                    'x-preset-ref': true
+                }
+            ],
+            title: 'Endpoint',
+            'x-preset-only': true,
+            'x-preset-kind': 'llm_endpoint'
+        }
+    },
+    type: 'object',
+    title: 'LLMConfig',
+    description: '凭据放 Hot, 可在 UI 修改并热生效. 与 agent section 隔离.'
+} as const;
+
+export const LLMEndpointSchema = {
+    properties: {
+        api_type: {
+            $ref: '#/components/schemas/ApiType',
+            default: 'chat'
+        },
+        base_url: {
+            type: 'string',
+            title: 'Base Url',
+            default: 'https://api.openai.com/v1'
+        },
         api_key: {
             anyOf: [
                 {
@@ -4222,15 +4224,6 @@ export const LLMConfigSchema = {
                 }
             ],
             title: 'Api Key'
-        },
-        api_type: {
-            $ref: '#/components/schemas/ApiType',
-            default: 'chat'
-        },
-        base_url: {
-            type: 'string',
-            title: 'Base Url',
-            default: 'https://api.openai.com/v1'
         },
         model: {
             type: 'string',
@@ -4243,11 +4236,27 @@ export const LLMConfigSchema = {
             minimum: 0.1,
             title: 'Rate Limit',
             default: 2
+        },
+        thinking: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AgentThinkingMode'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        max_tokens: {
+            type: 'integer',
+            minimum: 1,
+            title: 'Max Tokens',
+            default: 128000
         }
     },
     type: 'object',
-    title: 'LLMConfig',
-    description: '凭据放 Hot, 可在 UI 修改并热生效. 与 agent section 隔离.'
+    title: 'LLMEndpoint',
+    description: '模型供应商: 翻译与智能体共用同一结构体, 因此同一个预设两边都能引用.\n\n字段全是"这个供应商 / 这个模型"的属性, 换供应商时整组一起换. `thinking` 与 `max_tokens`\n跟着模型走 —— 不同模型支持的取值不同; `api_type` 同理, 由预设显式给出.'
 } as const;
 
 export const LanguageSchema = {
@@ -4330,15 +4339,24 @@ export const LibraryCreateRequestSchema = {
             $ref: '#/components/schemas/MoveMode',
             default: 'move'
         },
-        video_template: {
-            type: 'string',
-            title: 'Video Template',
-            default: '{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}'
+        templates: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OutputTemplates'
+                },
+                {
+                    $ref: '#/components/schemas/PresetRef_OutputTemplates_',
+                    'x-preset-ref': true
+                }
+            ],
+            title: 'Templates',
+            'x-preset-kind': 'output_templates'
         },
         link_template: {
             anyOf: [
                 {
-                    type: 'string'
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
                 },
                 {
                     type: 'null'
@@ -4353,101 +4371,14 @@ export const LibraryCreateRequestSchema = {
         strm_content_template: {
             anyOf: [
                 {
-                    type: 'string'
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
                 },
                 {
                     type: 'null'
                 }
             ],
             title: 'Strm Content Template'
-        },
-        thumb_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Thumb Template'
-        },
-        poster_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Poster Template'
-        },
-        fanart_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Fanart Template'
-        },
-        extrafanart_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Extrafanart Template'
-        },
-        extrafanart_name_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Extrafanart Name Template'
-        },
-        nfo_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Nfo Template'
-        },
-        trailer_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Trailer Template'
-        },
-        subtitle_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Subtitle Template'
         },
         subtitle_extensions: {
             items: {
@@ -4576,9 +4507,8 @@ export const LibraryResponseSchema = {
         move_mode: {
             $ref: '#/components/schemas/MoveMode'
         },
-        video_template: {
-            type: 'string',
-            title: 'Video Template'
+        templates: {
+            $ref: '#/components/schemas/LibraryTemplatesResponse'
         },
         link_template: {
             anyOf: [
@@ -4604,94 +4534,6 @@ export const LibraryResponseSchema = {
                 }
             ],
             title: 'Strm Content Template'
-        },
-        thumb_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Thumb Template'
-        },
-        poster_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Poster Template'
-        },
-        fanart_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Fanart Template'
-        },
-        extrafanart_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Extrafanart Template'
-        },
-        extrafanart_name_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Extrafanart Name Template'
-        },
-        nfo_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Nfo Template'
-        },
-        trailer_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Trailer Template'
-        },
-        subtitle_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Subtitle Template'
         },
         subtitle_extensions: {
             items: {
@@ -4737,7 +4579,6 @@ export const LibraryResponseSchema = {
         'ingest',
         'recursive',
         'move_mode',
-        'video_template',
         'link_mode',
         'subtitle_extensions',
         'write_nfo',
@@ -4747,6 +4588,54 @@ export const LibraryResponseSchema = {
         'min_file_size'
     ],
     title: 'LibraryResponse'
+} as const;
+
+export const LibraryTemplatesPresetSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        name: {
+            type: 'string',
+            title: 'Name'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'name'
+    ],
+    title: 'LibraryTemplatesPreset',
+    description: '引用形态只给标识与展示名: 前端据此判断只读, 不需要展开后的值.'
+} as const;
+
+export const LibraryTemplatesResponseSchema = {
+    properties: {
+        preset: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/LibraryTemplatesPreset'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        templates: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/OutputTemplates'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    type: 'object',
+    title: 'LibraryTemplatesResponse',
+    description: '读写两侧形态不同: 写入接受字面量与引用, 读取按是否引用分两种呈现.'
 } as const;
 
 export const LibraryUpdateRequestSchema = {
@@ -4850,21 +4739,27 @@ export const LibraryUpdateRequestSchema = {
                 }
             ]
         },
-        video_template: {
+        templates: {
             anyOf: [
                 {
-                    type: 'string'
+                    $ref: '#/components/schemas/OutputTemplates'
+                },
+                {
+                    $ref: '#/components/schemas/PresetRef_OutputTemplates_',
+                    'x-preset-ref': true
                 },
                 {
                     type: 'null'
                 }
             ],
-            title: 'Video Template'
+            title: 'Templates',
+            'x-preset-kind': 'output_templates'
         },
         link_template: {
             anyOf: [
                 {
-                    type: 'string'
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
                 },
                 {
                     type: 'null'
@@ -4885,101 +4780,14 @@ export const LibraryUpdateRequestSchema = {
         strm_content_template: {
             anyOf: [
                 {
-                    type: 'string'
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
                 },
                 {
                     type: 'null'
                 }
             ],
             title: 'Strm Content Template'
-        },
-        thumb_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Thumb Template'
-        },
-        poster_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Poster Template'
-        },
-        fanart_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Fanart Template'
-        },
-        extrafanart_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Extrafanart Template'
-        },
-        extrafanart_name_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Extrafanart Name Template'
-        },
-        nfo_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Nfo Template'
-        },
-        trailer_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Trailer Template'
-        },
-        subtitle_template: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Subtitle Template'
         },
         subtitle_extensions: {
             anyOf: [
@@ -6792,56 +6600,6 @@ export const NetworkConfigSchema = {
     title: 'NetworkConfig'
 } as const;
 
-export const OptionalPathTemplateDefaultsSchema = {
-    properties: {
-        thumb_template: {
-            type: 'string',
-            title: 'Thumb Template'
-        },
-        poster_template: {
-            type: 'string',
-            title: 'Poster Template'
-        },
-        fanart_template: {
-            type: 'string',
-            title: 'Fanart Template'
-        },
-        extrafanart_template: {
-            type: 'string',
-            title: 'Extrafanart Template'
-        },
-        extrafanart_name_template: {
-            type: 'string',
-            title: 'Extrafanart Name Template'
-        },
-        nfo_template: {
-            type: 'string',
-            title: 'Nfo Template'
-        },
-        trailer_template: {
-            type: 'string',
-            title: 'Trailer Template'
-        },
-        subtitle_template: {
-            type: 'string',
-            title: 'Subtitle Template'
-        }
-    },
-    type: 'object',
-    required: [
-        'thumb_template',
-        'poster_template',
-        'fanart_template',
-        'extrafanart_template',
-        'extrafanart_name_template',
-        'nfo_template',
-        'trailer_template',
-        'subtitle_template'
-    ],
-    title: 'OptionalPathTemplateDefaults',
-    description: '附属模板缺省 (Library 对应列为 None 时 ORGANIZE 使用; 剧照文件名在写盘时按张数渲染).'
-} as const;
-
 export const OrganizeConflictSchema = {
     properties: {
         path: {
@@ -7002,6 +6760,117 @@ export const OrganizeSubmissionSchema = {
     title: 'OrganizeSubmission'
 } as const;
 
+export const OutputTemplatesSchema = {
+    properties: {
+        video: {
+            type: 'string',
+            title: 'Video',
+            default: '{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}',
+            'x-widget': 'TemplateInput'
+        },
+        thumb: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Thumb'
+        },
+        poster: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Poster'
+        },
+        fanart: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Fanart'
+        },
+        extrafanart: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Extrafanart'
+        },
+        extrafanart_name: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Extrafanart Name'
+        },
+        nfo: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Nfo'
+        },
+        trailer: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Trailer'
+        },
+        subtitle: {
+            anyOf: [
+                {
+                    type: 'string',
+                    'x-widget': 'TemplateInput'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Subtitle'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    title: 'OutputTemplates',
+    description: '整理写出的路径模板组: 一次成套切换的一组值.\n\n定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.\n库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.'
+} as const;
+
 export const PathTemplatePlaceholderSchema = {
     properties: {
         name: {
@@ -7026,12 +6895,8 @@ export const PathTemplatePlaceholderSchema = {
 
 export const PathTemplateSchemaResponseSchema = {
     properties: {
-        video_default: {
-            type: 'string',
-            title: 'Video Default'
-        },
-        optional_defaults: {
-            $ref: '#/components/schemas/OptionalPathTemplateDefaults'
+        templates_default: {
+            $ref: '#/components/schemas/OutputTemplates'
         },
         placeholders: {
             items: {
@@ -7050,8 +6915,7 @@ export const PathTemplateSchemaResponseSchema = {
     },
     type: 'object',
     required: [
-        'video_default',
-        'optional_defaults',
+        'templates_default',
         'placeholders',
         'subtitle_extensions_default'
     ],
@@ -7339,6 +7203,228 @@ export const PluginResponseSchema = {
         'config_schema'
     ],
     title: 'PluginResponse'
+} as const;
+
+export const PresetCreateRequestSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            title: 'Kind'
+        },
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        content: {
+            additionalProperties: true,
+            type: 'object',
+            title: 'Content'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind',
+        'name',
+        'content'
+    ],
+    title: 'PresetCreateRequest'
+} as const;
+
+export const PresetKindResponseSchema = {
+    properties: {
+        key: {
+            type: 'string',
+            title: 'Key'
+        },
+        content_schema: {
+            additionalProperties: true,
+            type: 'object',
+            title: 'Content Schema'
+        }
+    },
+    type: 'object',
+    required: [
+        'key',
+        'content_schema'
+    ],
+    title: 'PresetKindResponse',
+    description: '一个可选的预设类型; 内容结构供预设编辑页渲染表单.\n\n`key` 即展示名的翻译键: 界面按 `kind.<key>` 取文案, 后端不维护名称.\n字段不叫 `schema`: Pydantic 基类已有同名方法, 覆盖它会让类型检查器报不兼容.'
+} as const;
+
+export const PresetListResponseSchema = {
+    properties: {
+        items: {
+            items: {
+                $ref: '#/components/schemas/PresetResponse'
+            },
+            type: 'array',
+            title: 'Items'
+        }
+    },
+    type: 'object',
+    required: [
+        'items'
+    ],
+    title: 'PresetListResponse'
+} as const;
+
+export const PresetRef_LLMEndpoint_Schema = {
+    properties: {
+        kind: {
+            type: 'string',
+            title: 'Kind',
+            description: '结构体标识, 与 PresetKind.key 对应'
+        },
+        id: {
+            type: 'string',
+            title: 'Id',
+            description: '预设 ID, 创建后不可变'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: [
+        'kind',
+        'id'
+    ],
+    title: 'PresetRef[LLMEndpoint]'
+} as const;
+
+export const PresetRef_OutputTemplates_Schema = {
+    properties: {
+        kind: {
+            type: 'string',
+            title: 'Kind',
+            description: '结构体标识, 与 PresetKind.key 对应'
+        },
+        id: {
+            type: 'string',
+            title: 'Id',
+            description: '预设 ID, 创建后不可变'
+        }
+    },
+    additionalProperties: false,
+    type: 'object',
+    required: [
+        'kind',
+        'id'
+    ],
+    title: 'PresetRef[OutputTemplates]'
+} as const;
+
+export const PresetResponseSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        kind: {
+            type: 'string',
+            title: 'Kind'
+        },
+        name: {
+            type: 'string',
+            title: 'Name'
+        },
+        content: {
+            additionalProperties: true,
+            type: 'object',
+            title: 'Content'
+        },
+        usage: {
+            items: {
+                $ref: '#/components/schemas/PresetUsageResponse'
+            },
+            type: 'array',
+            title: 'Usage',
+            default: []
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        updated_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Updated At'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'kind',
+        'name',
+        'content',
+        'created_at',
+        'updated_at'
+    ],
+    title: 'PresetResponse'
+} as const;
+
+export const PresetUpdateRequestSchema = {
+    properties: {
+        name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Name'
+        },
+        content: {
+            anyOf: [
+                {
+                    additionalProperties: true,
+                    type: 'object'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Content'
+        }
+    },
+    type: 'object',
+    title: 'PresetUpdateRequest'
+} as const;
+
+export const PresetUsageResponseSchema = {
+    properties: {
+        target: {
+            type: 'string',
+            enum: [
+                'library',
+                'config'
+            ],
+            title: 'Target'
+        },
+        name: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Name'
+        },
+        field: {
+            type: 'string',
+            title: 'Field'
+        }
+    },
+    type: 'object',
+    required: [
+        'target',
+        'field'
+    ],
+    title: 'PresetUsageResponse',
+    description: '一处引用方, 结构化给出"谁在哪".\n\n展示文案由前端按 `target` 与 `field` 组装: 后端拼接中文句子会绕开 i18n, 也无法翻译.'
 } as const;
 
 export const R18ConfigSchema = {

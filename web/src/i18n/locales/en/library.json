@@ -186,7 +186,12 @@
       "index_padded": "Zero-padded still index; width is the digit count of the stills count. Only available in the stills filename template"
     }
   },
+  "templatesPreset": {
+    "label": "Template preset",
+    "hint": "The whole template group comes from the preset; detach to edit locally"
+  },
   "tpl": {
+    "video": "Video path template",
     "thumb": "Cover Template",
     "poster": "Poster Template",
     "fanart": "Fanart Template",
