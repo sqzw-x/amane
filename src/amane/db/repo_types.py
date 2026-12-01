@@ -1,3 +1,4 @@
+import hashlib
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
@@ -109,35 +110,33 @@ def _metadata_primary_order(
 
 
 _RANDOM_KEY_SPACE = 1000003
-"""排序键函数的周期. 片库条目数逼近它时 id 取模开始重复, 超出后重复的条目按 id 次序挨在一起."""
+"""排序键的周期. 条目数超过它时 id 取模开始重复, 重复的条目按 id 次序相邻."""
 
 _RANDOM_MIX = 0x9E3779B1
-"""乘散列常数 2^32/φ. 只负责把 id 铺开到键空间, 随机性来自种子."""
-
-_MASK_32 = 0xFFFFFFFF
+"""乘法散列常数 2^32/φ, 用于把 id 铺开到键空间."""
 
 
 def _random_seed_fraction(seed: int) -> float:
-    """把种子打散成 (0, 1) 的小数: 相邻种子不能给出相近的顺位, 否则「换一批」看起来没换."""
-    value = seed & _MASK_32
-    for multiplier, shift in ((_RANDOM_MIX, 16), (0x85EBCA6B, 13)):
-        product = (value * multiplier) & _MASK_32
-        value = (product + (product >> shift)) & _MASK_32
-    # 落在 (0, 1) 开区间, 避免乘积为整数时小数部分恒为 0.
-    return (value + 0.5) / (_MASK_32 + 1)
+    """把种子映射成 (0, 1) 的小数.
+
+    用摘要而非 random.Random: 整数播种不在 Python 的稳定性承诺内, 版本升级后一旦改变,
+    同一地址的种子会给出不同顺序, 翻页稳定随之失效.
+    """
+    digest = hashlib.blake2b(seed.to_bytes(4, "big"), digest_size=8).digest()
+    return int.from_bytes(digest, "big") / 2**64
 
 
 def _metadata_random_order(seed: int) -> ColumnElement[Any]:
-    """按种子给每条固定一个伪随机键: 同一 URL 翻页稳定, 换种子即换顺序.
+    """按种子给每条固定一个伪随机键: 同一地址翻页稳定, 换种子即换顺序.
 
-    键是 f(id) 与种子小数之积的小数部分; f 先把 id 压进固定键空间再做乘散列与平方,
-    因此键的精度与 id 量级无关, 片库增长不会让排序退化.
+    键取 f(id) 与种子小数之积的小数部分. f 先把 id 压进固定键空间再散列, 键的精度不随 id
+    增长, 片库变大不会让排序退化.
 
-    这是伪随机置换而非均匀抽样: 键空间是周期的, 条目数超过 _RANDOM_KEY_SPACE 后
-    取模开始碰撞, 碰撞的条目退化成按 id 次序相邻.
+    键是周期函数, 条目数超过 _RANDOM_KEY_SPACE 后开始碰撞; 这是置换而非均匀抽样,
+    需要无偏抽样的场景不能依赖它. 同键的行由调用方追加的 id 次序兜底.
 
-    同键的行由调用方追加的 id 次序兜底. 深页代价随 offset 线性增长: 计算列上没有索引,
-    ORDER BY 每次都全表扫描, 见 docs/dev/api.md.
+    键没有索引, 每次都要算出全表再排序, offset 越大跳过越多, 深页因此明显变慢,
+    见 docs/dev/api.md.
     """
     spread = (col(Metadata.id).op("%")(literal(_RANDOM_KEY_SPACE)) * literal(_RANDOM_MIX)).op("%")(
         literal(_RANDOM_KEY_SPACE)
