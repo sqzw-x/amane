@@ -15,7 +15,7 @@ import {
 } from "react";
 import { proxyImageUrl } from "@/lib/utils";
 import { useQueuedImageUrl } from "@/lib/image-loader";
-import { ProxyImage } from "@/components/media/proxy-image";
+import { BlurFrame } from "@/components/media/blur-frame";
 
 /** 触屏切换的判定: 水平位移超过它, 且明显偏水平 (纵向留给页面滚动). */
 const SWIPE_MIN_DISTANCE_PX = 48;
@@ -280,7 +280,7 @@ export function FanartStrip({
   const shown = images.slice(0, limit);
   const rest = images.length - shown.length;
   // 格子尺寸由调用方给; 默认 144x81, 与剧照普遍 16:9 的比例一致 —— 用 4:3 会上下空一截,
-  // 白占纵向空间. 比例吻合时 cover 不会截掉画面, 也就不需要模糊底兜底.
+  // 白占纵向空间. 横版图正好填满格子 (模糊底看不见), 竖版图靠模糊底 + contain 不丢画面.
   const width = typeof thumbStyle?.width === "number" ? thumbStyle.width : 144;
   const height = typeof thumbStyle?.height === "number" ? thumbStyle.height : 81;
   const radius = "var(--mantine-radius-sm)";
@@ -316,12 +316,13 @@ export function FanartStrip({
               e.currentTarget.style.borderColor = "transparent";
             }}
           >
-            <ProxyImage
+            <BlurFrame
               src={proxyImageUrl(url) ?? url}
               alt={`thumb-${i}`}
-              referrerPolicy="no-referrer"
-              style={{ width, height, objectFit: "cover", borderRadius: radius, display: "block" }}
-              placeholder={<span style={{ width, height, display: "block" }} aria-hidden />}
+              width={width}
+              height={height}
+              radius={radius}
+              blur={10}
             />
           </Box>
         ))}

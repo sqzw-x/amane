@@ -62,7 +62,7 @@ import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { LockChip, LockToggle, type LockProps } from "@/components/media/field-lock";
 import { UserTagActions } from "@/components/media/user-tag-add";
 import { VrBadge } from "@/components/media/vr-badge";
-import { BlurFrame } from "@/components/media/blur-frame";
+import { MediaCarousel } from "@/components/media/media-carousel";
 import { FanartLightbox, FanartStrip } from "@/components/media/fanart-lightbox";
 import { FilePhaseBadges, FilePhaseOverlay } from "@/components/media/file-phase-badges";
 import { PosterCropDialog } from "@/components/media/poster-crop-dialog";
@@ -494,152 +494,178 @@ function TitleDetailPage() {
     // 下沿留出的空白比其余三边大得多: 滚到底时末尾的卡片不贴视口底边, 还能再滚一截.
     <Stack gap="md" pb="calc(var(--amane-vh) * 0.1)">
       <Group align="flex-start" wrap="wrap" gap="lg" style={{ flexDirection: "row-reverse" }}>
-        <Stack gap="xs" style={{ flex: "1 1 380px", minWidth: 300, maxWidth: 600 }}>
-          {posterUrl && posterSrc !== coverSrc && (
-            // 封面按 16:9 铺满栏宽, 海报高度取它的 1.5 倍: 盒子宽高比 = 16 : (16/9*1.5) = 16 : 13.5.
-            <BlurFrame
-              src={posterUrl}
-              alt={`${item.number} 海报`}
-              height="auto"
-              style={{ width: "100%", aspectRatio: "16 / 13.5" }}
-              blur={20}
-            />
-          )}
-          <div
-            style={{
-              position: "relative",
-              width: "100%",
-              borderRadius: "var(--mantine-radius-md)",
-              overflow: "hidden",
-              background: playingTrailer ? "#000" : "var(--mantine-color-default-hover)",
-              // 无可展示封面时用 16:9 占位; 有封面则由 img 撑住尺寸, 播放不跳变.
-              ...(!coverUrl ? { aspectRatio: "16 / 9" as const } : {}),
-            }}
-          >
-            {coverUrl && (
-              <ProxyImage
-                key={coverUrl}
-                src={coverUrl}
-                alt={playingTrailer ? "" : item.number}
-                referrerPolicy="no-referrer"
-                aria-hidden={playingTrailer}
-                onError={handleCoverError}
-                style={{
-                  width: "100%",
-                  height: "auto",
-                  display: "block",
-                  // 播放时保留原图占位, 避免切换到 video 后比例跳变.
-                  visibility: playingTrailer ? "hidden" : "visible",
-                }}
-                placeholder={<div style={{ aspectRatio: "16 / 9" }} aria-hidden />}
-              />
-            )}
-            {!playingTrailer && <FilePhaseOverlay phase={item.file_phase} />}
+        <Stack gap="xs" style={{ flex: "3 1 360px", minWidth: 280 }}>
+          <MediaCarousel
+            slides={[
+              ...(trailerUrl != null || coverUrl
+                ? [
+                    {
+                      key: "trailer",
+                      label: t("detail.playTrailer"),
+                      children: (
+                        <div
+                          style={{
+                            position: "relative",
+                            width: "100%",
+                            borderRadius: "var(--mantine-radius-md)",
+                            overflow: "hidden",
+                            background: playingTrailer
+                              ? "#000"
+                              : "var(--mantine-color-default-hover)",
+                            // 无可展示封面时用 16:9 占位; 有封面则由 img 撑住尺寸, 播放不跳变.
+                            ...(!coverUrl ? { aspectRatio: "16 / 9" as const } : {}),
+                          }}
+                        >
+                          {coverUrl && (
+                            <ProxyImage
+                              key={coverUrl}
+                              src={coverUrl}
+                              alt={playingTrailer ? "" : item.number}
+                              referrerPolicy="no-referrer"
+                              aria-hidden={playingTrailer}
+                              onError={handleCoverError}
+                              style={{
+                                width: "100%",
+                                height: "auto",
+                                display: "block",
+                                // 播放时保留原图占位, 避免切换到 video 后比例跳变.
+                                visibility: playingTrailer ? "hidden" : "visible",
+                              }}
+                              placeholder={<div style={{ aspectRatio: "16 / 9" }} aria-hidden />}
+                            />
+                          )}
+                          {!playingTrailer && <FilePhaseOverlay phase={item.file_phase} />}
 
-            {playingTrailer && trailerUrl != null ? (
-              <>
-                {/* 绝对定位铺满封面所在的盒子: 盒子的高度由封面撑住, 播放器不能改写它.
-                    失败提示与点播面板同形: 播放器不渲染, 黑底给出说明. */}
-                <div style={{ position: "absolute", inset: 0, background: "#000" }}>
-                  {failedTrailerUrl === trailerUrl ? (
-                    <div
-                      style={{
-                        height: "100%",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        padding: 16,
-                      }}
-                    >
-                      <Alert color="red" variant="light" maw={520}>
-                        <Text size="sm">{t("detail.trailerFailed")}</Text>
-                      </Alert>
-                    </div>
-                  ) : (
-                    <Suspense fallback={<Skeleton height="100%" />}>
-                      <LazyPlaybackPlayer
-                        key={trailerUrl}
-                        href={trailerUrl}
-                        kind={trailerKind(trailerUrl)}
-                        seekable
-                        autoPlay
-                        onFailed={() => setFailedTrailerUrl(trailerUrl)}
-                      />
-                    </Suspense>
-                  )}
-                </div>
-                <ActionIcon
-                  variant="filled"
-                  color="dark"
-                  radius="xl"
-                  size="sm"
-                  aria-label={t("detail.closeTrailer")}
-                  onClick={() => setPlayingTrailer(false)}
-                  style={{ position: "absolute", top: 8, right: 8, zIndex: 1 }}
-                >
-                  <IconX size={14} />
-                </ActionIcon>
-              </>
-            ) : coverUrl ? (
-              <>
-                <button
-                  type="button"
-                  onClick={coverLightbox.open}
-                  aria-label={item.number}
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    padding: 0,
-                    border: "none",
-                    background: "none",
-                    cursor: "zoom-in",
-                  }}
-                />
-                {trailerPlayButton}
-              </>
-            ) : (
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 10,
-                  padding: 16,
-                }}
-              >
-                <IconPhotoOff
-                  size={36}
-                  stroke={1.25}
-                  color="var(--mantine-color-dimmed)"
-                  aria-hidden
-                />
-                <Text size="sm" ff="monospace" c="dimmed" ta="center">
-                  {item.number}
-                </Text>
-                {coverFailed && (
-                  <Text size="xs" c="dimmed" ta="center">
-                    {t("detail.coverUnavailable")}
-                  </Text>
-                )}
-                {trailerUrl != null && (
-                  <ActionIcon
-                    variant="filled"
-                    color="dark"
-                    radius="xl"
-                    size={48}
-                    aria-label={t("detail.playTrailer")}
-                    onClick={openTrailer}
-                    style={{ opacity: 0.88 }}
-                  >
-                    <IconPlayerPlay size={24} />
-                  </ActionIcon>
-                )}
-              </div>
-            )}
-          </div>
+                          {playingTrailer && trailerUrl != null ? (
+                            <>
+                              {/* 绝对定位铺满封面所在的盒子: 盒子的高度由封面撑住, 播放器不能改写它.
+                        失败提示与点播面板同形: 播放器不渲染, 黑底给出说明. */}
+                              <div style={{ position: "absolute", inset: 0, background: "#000" }}>
+                                {failedTrailerUrl === trailerUrl ? (
+                                  <div
+                                    style={{
+                                      height: "100%",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      padding: 16,
+                                    }}
+                                  >
+                                    <Alert color="red" variant="light" maw={520}>
+                                      <Text size="sm">{t("detail.trailerFailed")}</Text>
+                                    </Alert>
+                                  </div>
+                                ) : (
+                                  <Suspense fallback={<Skeleton height="100%" />}>
+                                    <LazyPlaybackPlayer
+                                      key={trailerUrl}
+                                      href={trailerUrl}
+                                      kind={trailerKind(trailerUrl)}
+                                      seekable
+                                      autoPlay
+                                      onFailed={() => setFailedTrailerUrl(trailerUrl)}
+                                    />
+                                  </Suspense>
+                                )}
+                              </div>
+                              <ActionIcon
+                                variant="filled"
+                                color="dark"
+                                radius="xl"
+                                size="sm"
+                                aria-label={t("detail.closeTrailer")}
+                                onClick={() => setPlayingTrailer(false)}
+                                style={{ position: "absolute", top: 8, right: 8, zIndex: 1 }}
+                              >
+                                <IconX size={14} />
+                              </ActionIcon>
+                            </>
+                          ) : coverUrl ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={coverLightbox.open}
+                                aria-label={item.number}
+                                style={{
+                                  position: "absolute",
+                                  inset: 0,
+                                  padding: 0,
+                                  border: "none",
+                                  background: "none",
+                                  cursor: "zoom-in",
+                                }}
+                              />
+                              {trailerPlayButton}
+                            </>
+                          ) : (
+                            <div
+                              style={{
+                                position: "absolute",
+                                inset: 0,
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: 10,
+                                padding: 16,
+                              }}
+                            >
+                              <IconPhotoOff
+                                size={36}
+                                stroke={1.25}
+                                color="var(--mantine-color-dimmed)"
+                                aria-hidden
+                              />
+                              <Text size="sm" ff="monospace" c="dimmed" ta="center">
+                                {item.number}
+                              </Text>
+                              {coverFailed && (
+                                <Text size="xs" c="dimmed" ta="center">
+                                  {t("detail.coverUnavailable")}
+                                </Text>
+                              )}
+                              {trailerUrl != null && (
+                                <ActionIcon
+                                  variant="filled"
+                                  color="dark"
+                                  radius="xl"
+                                  size={48}
+                                  aria-label={t("detail.playTrailer")}
+                                  onClick={openTrailer}
+                                  style={{ opacity: 0.88 }}
+                                >
+                                  <IconPlayerPlay size={24} />
+                                </ActionIcon>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ),
+                    },
+                  ]
+                : []),
+              ...(posterUrl && posterSrc !== coverSrc
+                ? [
+                    {
+                      key: "poster",
+                      src: posterUrl,
+                      lightboxSrc: posterSrc ?? undefined,
+                      label: `${item.number} 海报`,
+                    },
+                  ]
+                : []),
+              ...(coverUrl
+                ? [
+                    {
+                      key: "cover",
+                      src: coverUrl,
+                      lightboxSrc: coverSrc ?? undefined,
+                      label: `${item.number} 封面`,
+                    },
+                  ]
+                : []),
+            ]}
+          />
           <Group gap="xs" wrap="wrap">
             <Tooltip label={t("detail.cropPoster.noThumb")} disabled={thumbSrc != null}>
               <Box display="inline-block">
@@ -660,7 +686,7 @@ function TitleDetailPage() {
           </Group>
         </Stack>
 
-        <Stack gap="sm" style={{ flex: "1 1 520px", minWidth: 360 }}>
+        <Stack gap="sm" style={{ flex: "2 1 280px", minWidth: 260 }}>
           <div>
             <Group gap="xs" align="center" wrap="nowrap">
               <Title order={2} ff="monospace">
