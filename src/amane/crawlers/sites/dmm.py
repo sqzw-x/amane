@@ -191,7 +191,12 @@ class DmmCrawler(Crawler):
             self.logger.debug("variant stills failed", cid=cid, error=str(e))
             return []
         data = parsed.data.ppvContent
-        return _digital_extrafanart(data.sampleImages) if data is not None else []
+        if data is None:
+            return []
+        # 旁支的 pl 是整张跨页封面, 用它领这一组, 观看时能看出分卷的边界.
+        cover = data.packageImage.largeUrl if data.packageImage else None
+        stills = _digital_extrafanart(data.sampleImages)
+        return ([cover] if cover else []) + stills
 
     async def _search_with_siblings(
         self, query: SearchQuery, options: FetchOptions | None = None

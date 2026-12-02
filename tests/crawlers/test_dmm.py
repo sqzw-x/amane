@@ -331,7 +331,8 @@ async def test_variant_stills_merge_when_enabled(monkeypatch: pytest.MonkeyPatch
         return MediaMetadata(number="SGKI-013", title="t", extrafanart=["https://x/main-1.jpg"])
 
     async def fake_stills(cid):
-        return ["https://x/main-1.jpg", f"https://x/{cid}.jpg"]
+        # 旁支返回 pl + 剧照; 与正片重复的图不再追加.
+        return [f"https://x/{cid}-pl.jpg", f"https://x/{cid}.jpg", "https://x/main-1.jpg"]
 
     crawler = DmmCrawler(AsyncMock(spec=HttpClient), config=SiteConfig(merge_variant_stills=True))
     monkeypatch.setattr(crawler, "_search_with_siblings", fake_search)
@@ -342,7 +343,9 @@ async def test_variant_stills_merge_when_enabled(monkeypatch: pytest.MonkeyPatch
     assert result is not None
     assert result.extrafanart == [
         "https://x/main-1.jpg",
+        "https://x/1sgki00013a-pl.jpg",
         "https://x/1sgki00013a.jpg",
+        "https://x/1sgki00013b-pl.jpg",
         "https://x/1sgki00013b.jpg",
     ]
 
