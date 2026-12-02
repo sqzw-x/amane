@@ -1,14 +1,12 @@
 name: Docs
 
+# 只在打 tag 时发布, 与其它发布工作流同构: 用户文档描述的是已发布版本的行为, 在 main 上随功能合并
+# 即时部署会让未发版的功能提前出现在线上文档里.
+# 手动触发用于发版后的文档修正: 它不锁定 tag, 按 UI 选中的分支或 tag 构建, 修正提交不必再发一次版.
 on:
   push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - "mkdocs.yml"
-      - "pyproject.toml"
-      - "uv.lock"
-      - ".github/workflows/docs.yaml"
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
