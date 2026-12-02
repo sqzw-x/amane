@@ -58,8 +58,6 @@ class FileInfo:
     number: str | None
     content_type: ContentType
     prefix: str
-    name: str = ""
-    """参与解析的文件名 (仅文件名段). 关联字幕判定按它与番号比对."""
     cd: int | None = None
     has_subtitle_in_name: bool = False
     has_external_subtitle: bool = False
@@ -331,7 +329,6 @@ def parse_file_info(
         number=number,
         content_type=content_type,
         prefix=_prefix(number) if number else "",
-        name=Path(path).name if path is not None else Path(text or "").name,
         cd=cd,
         has_subtitle_in_name=_detect_subtitle(basename),
         has_external_subtitle=has_external_subtitle,
@@ -346,71 +343,117 @@ def parse_file_info(
 
 _BRACKET_TAIL = re.compile(r"[\[\(【（][^\[\]\(\)【】（）]*[\]\)】）]$")
 _TAG_TAIL = re.compile(r"[ ._-](?=[A-Za-z])[A-Za-z][A-Za-z0-9_-]*$")
+_HEAD_TAG = re.compile(r"^[\[\(【（][^\[\]\(\)【】（）]*[\]\)】）]")
 
 
 def subtitle_stem(name: str) -> str:
-    """文件名的主名, 去掉尾部标签段后的小写形式; 只用于同名比对, 不解析番号.
+    """文件名的主名, 去掉首尾标签段后的小写形式; 只用于同名比对, 不解析番号.
 
-    ``MIDV-123.chs.srt`` / ``MIDV-123.zh-CN.srt`` / ``[字幕组] MIDV-123 [中字].srt`` 与
-    ``MIDV-123.mp4`` 同名. 只剥一段且标签不含分隔符: 继续剥会把番号本身吃掉
-    (``FC2-PPV-1234567`` → ``fc2``, ``foo.bar.baz`` → ``foo``), 同主名的不同影片因此错配.
+    ``MIDV-123.chs.srt`` / ``[字幕组] MIDV-123 [中字].srt`` 与 ``MIDV-123.mp4`` 同名.
+    只剥一段且标签不含分隔符: 继续剥会把番号本身吃掉 (``FC2-PPV-1234567`` → ``fc2``);
+    首部标签同理, 不剥则 ``[Group] abc`` 与 ``[Group] xyz`` 都只剩组名.
     主名剥空时不参与同名比对.
     """
     stem = Path(name).stem
+    head = _HEAD_TAG.search(stem)
+    if head is not None:
+        stem = stem[head.end() :].strip()
     tag = _BRACKET_TAIL.search(stem) or _TAG_TAIL.search(stem)
     if tag is not None:
         stem = stem[: tag.start()].strip()
     return stem.casefold()
 
 
-def cd_belongs(video: FileInfo, sub: FileInfo) -> bool:
-    """字幕的分集必须与视频同号; 视频是 CD1 时无分集标记的字幕同样归属它."""
-    if sub.cd == video.cd:
-        return True
-    return video.cd == 1 and sub.cd is None
+@dataclass(frozen=True, slots=True)
+class _SubtitleKey:
+    """一个候选字幕的比对键: 番号、主名与分集, 各自只解析一次."""
+
+    name: str
+    number: str | None
+    stem: str
+    cd: int | None
+
+
+def _subtitle_key(name: str) -> _SubtitleKey:
+    info = parse_file_info(text=name)
+    return _SubtitleKey(
+        name=name, number=info.number.casefold() if info.number else None, stem=subtitle_stem(name), cd=info.cd
+    )
+
+
+def _matched(video: FileInfo, video_stem: str, sub: _SubtitleKey) -> bool:
+    """番号对上, 或两侧都没有番号且主名相同; 任一成立后还要分集对得上.
+
+    一侧有番号而另一侧没有时不比对主名: 弱番号的名字 (只有数字或汉字) 会与任意字幕错配.
+    """
+    if video.number is not None and sub.number is not None:
+        matched = video.number.casefold() == sub.number.casefold()
+    elif video.number is None and sub.number is None:
+        matched = bool(video_stem) and video_stem == sub.stem
+    else:
+        return False
+    if not matched:
+        return False
+    return sub.cd == video.cd or (video.cd == 1 and sub.cd is None)
 
 
 def is_subtitle_of(video_name: str, subtitle_name: str) -> bool:
-    """``subtitle_name`` 是否是 ``video_name`` 的关联字幕; 只看文件名.
-
-    两侧番号相同, 或两侧都没有番号且主名相同; 任一成立后还要分集对得上. 一侧有番号而另一侧没有
-    时不比对主名: 弱番号的名字 (只有数字或汉字) 会与任意字幕错配.
+    """``subtitle_name`` 是否是 ``video_name`` 的关联字幕; 只看文件名, 不看语言与内容.
 
     番号只取自文件名: 父目录补出的番号不是这一份文件能对上的.
     """
     video = parse_file_info(text=video_name)
-    sub = parse_file_info(text=subtitle_name)
-    if video.number is not None and sub.number is not None:
-        matched = video.number.casefold() == sub.number.casefold()
-    elif video.number is None and sub.number is None:
-        stem = subtitle_stem(video_name)
-        matched = bool(stem) and stem == subtitle_stem(subtitle_name)
-    else:
-        matched = False
-    return matched and cd_belongs(video, sub)
+    return _matched(video, subtitle_stem(video_name), _subtitle_key(subtitle_name))
 
 
-def has_subtitle_in_dir(
-    video_name: str,
-    sibling_names: Iterable[str],
-    subtitle_extensions: Collection[str],
-) -> bool:
-    """同层子项 ``sibling_names`` 中是否有 ``video_name`` 的关联字幕; 不看语言与内容.
+class SubtitleIndex:
+    """同层子项的索引: 一次解析后可供同层多个视频判定.
 
-    中字标记与整理时的字幕配对共用本函数, 两处因此同口径. 与视频同名的子项先排除 —
-    它就是这个文件本身. 扩展名只认字幕: 同名的正片是另一部影片, 不是这个视频的字幕.
+    逐视频各扫一遍同层子项是 O(视频数 × 子项数) 次解析, 平铺目录下退化为二次; 建索引后每个视频
+    只解析自己. 扩展名必须只传字幕: 同名比对会剥掉尾段, 传入媒体扩展名会把同名的 ``1080p`` 正片
+    当成字幕.
     """
-    candidates = {f".{ext.lower().lstrip('.')}" for ext in subtitle_extensions}
-    if not candidates:
-        return False
-    for name in sibling_names:
-        if name.casefold() == video_name.casefold():
-            continue
-        if f".{name.rsplit('.', 1)[-1].casefold()}" not in candidates:
-            continue
-        if is_subtitle_of(video_name, name):
-            return True
-    return False
+
+    def __init__(self, sibling_names: Iterable[str], subtitle_extensions: Collection[str]) -> None:
+        candidates = {f".{ext.lower().lstrip('.')}" for ext in subtitle_extensions}
+        self._by_number: dict[str, list[_SubtitleKey]] = {}
+        self._unnumbered: list[_SubtitleKey] = []
+        if not candidates:
+            return
+        for name in sibling_names:
+            if f".{name.rsplit('.', 1)[-1].casefold()}" not in candidates:
+                continue
+            key = _subtitle_key(name)
+            if key.number is None:
+                self._unnumbered.append(key)
+            else:
+                self._by_number.setdefault(key.number, []).append(key)
+
+    def find(self, video_name: str) -> list[str]:
+        """与 ``video_name`` 关联的字幕名, 保持建索引时的顺序. 与视频同名的子项不算."""
+        video = parse_file_info(text=video_name)
+        pool = self._by_number.get(video.number.casefold(), []) if video.number is not None else self._unnumbered
+        video_stem = subtitle_stem(video_name)
+        return [
+            key.name
+            for key in pool
+            if key.name.casefold() != video_name.casefold() and _matched(video, video_stem, key)
+        ]
+
+
+def companion_subtitles(
+    video_name: str, sibling_names: Iterable[str], subtitle_extensions: Collection[str]
+) -> list[str]:
+    """``sibling_names`` 中与 ``video_name`` 关联的字幕名, 供单个视频判定用."""
+    return SubtitleIndex(sibling_names, subtitle_extensions).find(video_name)
+
+
+def has_subtitle_in_dir(video_name: str, sibling_names: Iterable[str], subtitle_extensions: Collection[str]) -> bool:
+    """``sibling_names`` 中是否有 ``video_name`` 的关联字幕.
+
+    中字标记与整理时的字幕配对共用同一套判定, 后者用 ``SubtitleIndex`` 复用同一次解析.
+    """
+    return bool(companion_subtitles(video_name, sibling_names, subtitle_extensions))
 
 
 def extract_number(text: str, escape_strings: list[str] | None = None) -> str | None:

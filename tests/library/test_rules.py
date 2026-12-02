@@ -231,7 +231,9 @@ SUBTITLE_ASSOCIATION_CASES = [
     ("FC2-PPV-1234567.mp4", "FC2-PPV-7654321.srt", False),
     ("foo.bar.baz.mkv", "foo.xyz.srt", False),
     ("[Group] abc.mp4", "[Other] xyz.srt", False),
+    ("[Group] abc.mp4", "[Group] xyz.srt", False),
     ("foo.mp4", "foo MIDV-123.srt", False),
+    ("MIDV-123.mp4", "MIDV-123.1080p.mp4", True),
 ]
 
 
@@ -239,6 +241,6 @@ SUBTITLE_ASSOCIATION_CASES = [
 def test_subtitle_association(video: str, subtitle: str, associated: bool):
     """番号对上, 或两侧都解析不出番号时同名, 且分集对得上.
 
-    主名只剥一段标签, 同前缀的不同影片因此不因剥空或剥剩而错配.
+    主名只剥首尾各一段标签: 多剥会把番号或组名本身吃掉, 不同影片因此错配.
     """
     assert is_subtitle_of(video, subtitle) is associated

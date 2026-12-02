@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
-from ...parsing import has_subtitle_in_dir
+from ...parsing.file_info import SubtitleIndex
 from ...utils.path import is_name_surrogate, path_key
 from ...utils.threads import in_thread
 from ..rules import TRASH_DIRNAME
@@ -480,15 +480,12 @@ def _walk(
             companions.append((path, child_stat))
             continue
         explainable = False
-
-    # 字幕文件命中在枚举顺序上可能晚于媒体, 因此遍历结束后逐条按番号 / 同名判定关联.
+    # 字幕文件命中在枚举顺序上可能晚于媒体, 因此遍历结束后统一判定关联. 本层只建一次索引:
+    # 逐视频各扫一遍子项是 O(视频数 × 子项数) 次解析, 平铺目录下退化为二次.
     if level_siblings and state.media[media_start:]:
+        index = SubtitleIndex(level_siblings, scan.subtitle_extensions)
         state.media[media_start:] = [
-            replace(
-                hit,
-                has_companion_subtitle=has_subtitle_in_dir(hit.path.name, level_siblings, scan.subtitle_extensions),
-            )
-            for hit in state.media[media_start:]
+            replace(hit, has_companion_subtitle=bool(index.find(hit.path.name))) for hit in state.media[media_start:]
         ]
 
     level = _LevelFacts(
