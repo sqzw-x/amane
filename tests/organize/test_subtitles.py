@@ -8,6 +8,7 @@ import pytest
 from amane.library import DEFAULT_SUBTITLE_EXTENSIONS
 from amane.organize import discover_subtitles
 from amane.organize.subtitles import SubtitleSource, find_source_subtitles
+from amane.parsing import parse_file_info
 
 
 def _touch(path: Path) -> Path:
@@ -244,6 +245,7 @@ def test_discover_subtitles(case: _Case, tmp_path: Path) -> None:
     ("video", "expected"),
     [
         ("CD2/ABC-123.mp4", ["ABC-123-CD2.srt"]),
+        ("ABC-123/CD2/video.mp4", ["ABC-123-CD2.srt"]),
         ("ABC-123.mp4", ["ABC-123.srt"]),
         ("subtitle.mp4", []),
     ],
@@ -255,6 +257,6 @@ def test_find_source_subtitles(video: str, expected: list[str], tmp_path: Path) 
     _touch(subtitle_dir / "subtitle.srt")
     source = SubtitleSource(str(subtitle_dir), DEFAULT_SUBTITLE_EXTENSIONS, [tmp_path])
 
-    found = find_source_subtitles.sync(source, tmp_path / "videos" / video)
+    found = find_source_subtitles.sync(source, parse_file_info(path=tmp_path / "videos" / video))
 
     assert [path.name for path in found] == expected

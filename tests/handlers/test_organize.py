@@ -913,15 +913,24 @@ async def test_organize_moves_same_dir_subtitles(
 @pytest.mark.asyncio(loop_scope="function")
 @pytest.mark.parametrize(
     ("mode", "expected"),
-    [("inherit", "global"), ("custom", "custom"), ("custom_miss", None), ("disabled", None), ("local", "local")],
+    [
+        ("inherit", "global"),
+        ("parent_number", "global"),
+        ("custom", "custom"),
+        ("custom_miss", None),
+        ("disabled", None),
+        ("local", "local"),
+    ],
 )
 async def test_organize_subtitle_source_directory(
     repo: Repository, resource_store: ResourceStore, tmp_path: Path, mode: str, expected: str | None
 ) -> None:
     lib_root = tmp_path / "library"
     src_dir = lib_root / "incoming"
+    if mode == "parent_number":
+        src_dir /= "NSFS-039"
     src_dir.mkdir(parents=True)
-    video = src_dir / "NSFS-039.mp4"
+    video = src_dir / ("video.mp4" if mode == "parent_number" else "NSFS-039.mp4")
     video.write_bytes(b"video")
     global_dir = tmp_path / "subtitles"
     nested = global_dir / "nested"

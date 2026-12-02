@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..enums import ActorGender, MoveMode
-from ..parsing import FileInfo, SubtitleIndex, parse_file_info
+from ..parsing import FileInfo, SubtitleIndex
 from ..utils.path import is_any_descendant, is_name_surrogate_dir, resolved_path
 from ..utils.threads import in_thread
 from .file import PlaceOutcome, execute_organize
@@ -75,11 +75,10 @@ class SubtitleSource:
 
 
 @in_thread
-def find_source_subtitles(source: SubtitleSource, video_path: Path) -> list[Path]:
-    # 补齐目录只按番号关联; SubtitleIndex 对有番号的视频只查同番号字幕.
-    if not source.extensions or parse_file_info(text=video_path.name).number is None:
+def find_source_subtitles(source: SubtitleSource, video: FileInfo) -> list[Path]:
+    if not source.extensions or video.number is None:
         return []
-    found = [path for name in source.index.find(video_path) for path in source.paths_by_name[name]]
+    found = [path for name in source.index.find_numbered(video.number, video.cd) for path in source.paths_by_name[name]]
     return sorted(found, key=lambda path: (path.name.casefold(), str(path)))
 
 

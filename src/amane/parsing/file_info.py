@@ -394,7 +394,11 @@ def _matched(video: FileInfo, video_stem: str, video_cd: int | None, sub: _Subti
         return False
     if not matched:
         return False
-    return sub.cd == video_cd or (video_cd == 1 and sub.cd is None)
+    return _matches_subtitle_cd(video_cd, sub.cd)
+
+
+def _matches_subtitle_cd(video_cd: int | None, subtitle_cd: int | None) -> bool:
+    return subtitle_cd == video_cd or (video_cd == 1 and subtitle_cd is None)
 
 
 def _video_cd(video: str | Path) -> int | None:
@@ -445,6 +449,10 @@ class SubtitleIndex:
         stem = subtitle_stem(name)
         cd = _video_cd(video)
         return [key.name for key in pool if key.name.casefold() != name.casefold() and _matched(info, stem, cd, key)]
+
+    def find_numbered(self, number: str, cd: int | None) -> list[str]:
+        """按已识别的番号和分集查找; 用于补齐目录."""
+        return [key.name for key in self._by_number.get(number.casefold(), []) if _matches_subtitle_cd(cd, key.cd)]
 
 
 def has_subtitle_in_dir(video: str | Path, sibling_names: Iterable[str], subtitle_extensions: Collection[str]) -> bool:
