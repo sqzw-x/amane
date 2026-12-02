@@ -494,9 +494,16 @@ function TitleDetailPage() {
     // 下沿留出的空白比其余三边大得多: 滚到底时末尾的卡片不贴视口底边, 还能再滚一截.
     <Stack gap="md" pb="calc(var(--amane-vh) * 0.1)">
       <Group align="flex-start" wrap="wrap" gap="lg" style={{ flexDirection: "row-reverse" }}>
-        <Stack gap="xs" style={{ flex: "3 1 360px", minWidth: 280 }}>
+        <Stack gap="xs" style={{ flex: "1 1 300px", minWidth: 260, maxWidth: 380 }}>
           {posterUrl && posterSrc !== coverSrc && (
-            <BlurFrame src={posterUrl} alt={`${item.number} 海报`} height={340} blur={20} />
+            // 封面按 16:9 铺满栏宽, 海报高度取它的 1.5 倍: 盒子宽高比 = 16 : (16/9*1.5) = 16 : 13.5.
+            <BlurFrame
+              src={posterUrl}
+              alt={`${item.number} 海报`}
+              height="auto"
+              style={{ width: "100%", aspectRatio: "16 / 13.5" }}
+              blur={20}
+            />
           )}
           <div
             style={{
@@ -653,7 +660,7 @@ function TitleDetailPage() {
           </Group>
         </Stack>
 
-        <Stack gap="sm" style={{ flex: "2 1 280px", minWidth: 260 }}>
+        <Stack gap="sm" style={{ flex: "2 1 560px", minWidth: 320 }}>
           <div>
             <Group gap="xs" align="center" wrap="nowrap">
               <Title order={2} ff="monospace">
