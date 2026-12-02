@@ -114,6 +114,7 @@
   "fieldMinFileSizeHint": "Videos smaller than this are treated as unwanted files and listed as cleanup candidates",
   "fieldSubtitleExtensions": "Subtitle extensions",
   "fieldSubtitleSource": "Subtitle fallback",
+  "fieldSubtitleSourceHint": "If organization renames a video or STRM file, adjust this library’s subtitle template so Emby or Jellyfin can match the subtitle to that file.",
   "fieldSubtitleSourceDir": "Subtitle directory",
   "subtitleSourceMode": {
     "inherit": "Use global default",

@@ -447,6 +447,7 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
         </div>
         <Stack gap="xs">
           <Input.Label>{t("fieldSubtitleSource")}</Input.Label>
+          <Input.Description>{t("fieldSubtitleSourceHint")}</Input.Description>
           <EnumToggle
             options={SUBTITLE_SOURCE_MODES}
             value={value.subtitle_source_mode}
