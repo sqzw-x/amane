@@ -441,6 +441,7 @@ export function ActorTable({
     listQueryKey: listActorsQueryKey(),
     mergeNotice: actorMergeNotice,
     onMerged: clear,
+    onDeleted: clear,
   });
 
   const [batchScraping, setBatchScraping] = useState(false);
@@ -665,7 +666,7 @@ export function ActorTable({
   );
   const deleteActor = useCallback(
     (actor: ActorResponse) =>
-      void identityRef.current.openDelete({ id: actor.id, name: actor.name }),
+      void identityRef.current.openDelete([{ id: actor.id, name: actor.name }]),
     [identityRef],
   );
   const mergeActor = useCallback(
@@ -819,9 +820,33 @@ export function ActorTable({
             >
               {t("actors.batchClearPerson")}
             </Button>
+            <Button
+              size="xs"
+              variant="light"
+              color="red"
+              leftSection={<IconTrash size={14} />}
+              loading={identity.deletePending}
+              disabled={selected.size === 0}
+              onClick={() =>
+                void identity.openDelete(
+                  items
+                    .filter((actor) => selected.has(actor.id))
+                    .map(({ id, name }) => ({ id, name })),
+                )
+              }
+            >
+              {t("common:actions.delete")}
+            </Button>
           </SelectionBar>
         }
-        trailing={<FacetRulesPanel kind={kind} onDeleteRule={identity.deleteRule} />}
+        trailing={
+          <FacetRulesPanel
+            kind={kind}
+            onDeleteRules={identity.deleteRules}
+            deleting={identity.deleteRulePending}
+            deletedTick={identity.rulesDeletedTick}
+          />
+        }
       >
         <Table
           stickyHeader

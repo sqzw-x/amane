@@ -189,6 +189,7 @@ export function CatalogFacetTable({
     kind,
     listQueryKey: listFacetsQueryKey({ path: { kind } }),
     onMerged: clear,
+    onDeleted: clear,
   });
   const { isUserTag } = identity;
   // 收藏只在支持该分类的 kind 上渲染; 窄屏动作列只容得下一个按钮, 收藏改在详情页标题行.
@@ -248,7 +249,7 @@ export function CatalogFacetTable({
   );
   const deleteFacet = useCallback(
     (facet: FacetResponse) =>
-      void identityRef.current.openDelete({ id: facet.id, name: facet.name }),
+      void identityRef.current.openDelete([{ id: facet.id, name: facet.name }]),
     [identityRef],
   );
   const mergeFacet = useCallback(
@@ -295,6 +296,23 @@ export function CatalogFacetTable({
               </Group>
             )}
             <SelectionBar count={selected.size} hint={t("manage.mergeGuide")}>
+              <Button
+                size="xs"
+                variant="light"
+                color="red"
+                leftSection={<IconTrash size={14} />}
+                loading={identity.deletePending}
+                disabled={selected.size === 0}
+                onClick={() =>
+                  void identity.openDelete(
+                    items
+                      .filter((facet) => selected.has(facet.id))
+                      .map(({ id, name }) => ({ id, name })),
+                  )
+                }
+              >
+                {t("common:actions.delete")}
+              </Button>
               {/* 不支持收藏的 kind 不渲染这两个动作: 端点对它们一律返回 400. */}
               {isFavoriteKind && (
                 <>
@@ -335,7 +353,12 @@ export function CatalogFacetTable({
         }
         trailing={
           !isUserTag ? (
-            <FacetRulesPanel kind={kind} onDeleteRule={identity.deleteRule} />
+            <FacetRulesPanel
+              kind={kind}
+              onDeleteRules={identity.deleteRules}
+              deleting={identity.deleteRulePending}
+              deletedTick={identity.rulesDeletedTick}
+            />
           ) : undefined
         }
       >

@@ -52,7 +52,7 @@ from ..repo_types import (
     _utcnow,
 )
 from .actor_browse import browse_actors
-from .base import RepositoryMixinBase, acquire_write_lock
+from .base import RepositoryMixinBase, acquire_write_lock, chunks
 from .facet_helpers import (
     LINK_FACETS,
     SCALAR_FACETS,
@@ -60,8 +60,8 @@ from .facet_helpers import (
     any_entity_exists,
     apply_user_tags_to_actors,
     apply_user_tags_to_metadata,
-    delete_link_facet,
-    delete_scalar_facet,
+    delete_link_facets,
+    delete_scalar_facets,
     get_facet,
     list_facets,
     list_user_tag_marked_ids,
@@ -523,29 +523,38 @@ class FacetsRepoMixin(RepositoryMixinBase):
             await session.commit()
             return item
 
-    async def delete_facet(self, kind: FacetKind, facet_id: int, *, add_rule: bool = False) -> bool:
-        """删除分类实体. ``add_rule`` 为真时另写剔除规则; 否则只删实体并在下次刮削时复活, 由用户显式选择.
+    async def batch_delete_facets(
+        self, kind: FacetKind, facet_ids: Sequence[int], *, add_rule: bool = False
+    ) -> tuple[int, int]:
+        """批量删除分类, 整个批次一次写事务; ``add_rule`` 对整批统一成立.
 
-        user_tag 硬删挂载与实体, 不进规则表. 不存在返回 False.
+        返回 ``(删除数, 不存在的 id 数)``. 一次 ``IN`` 取回实体, 真值剔除合并为一次重写;
+        user_tag 硬删挂载与实体, 不进规则表.
         """
+        # kind 校验先于空列表: 空请求不该把未知 kind 变成静默的成功.
+        if kind not in LINK_FACETS and kind not in SCALAR_FACETS and kind != FacetKind.USER_TAG:
+            raise ValueError(f"unknown facet kind: {kind}")
+        ids = unique_ids(facet_ids)
+        if not ids:
+            return 0, 0
         async with self._session() as session:
             await acquire_write_lock(session)
             if kind == FacetKind.USER_TAG:
-                tag = await session.get(UserTag, facet_id)
-                if tag is None:
-                    return False
-                await purge_user_tag_links(session, facet_id)
-                await session.delete(tag)
-                ok = True
+                tags = list((await session.exec(select(UserTag).where(col(UserTag.id).in_(ids)))).all())
+                removed = {int(tag.id) for tag in tags if tag.id is not None}
+                if removed:
+                    await purge_user_tag_links(session, list(removed))
+                    for tag in tags:
+                        await session.delete(tag)
             elif kind in LINK_FACETS:
-                ok = await delete_link_facet(session, LINK_FACETS[kind], facet_id, add_rule=add_rule)
+                removed, _missing = await delete_link_facets(session, LINK_FACETS[kind], ids, add_rule=add_rule)
             elif kind in SCALAR_FACETS:
-                ok = await delete_scalar_facet(session, SCALAR_FACETS[kind], facet_id, add_rule=add_rule)
+                removed, _missing = await delete_scalar_facets(session, SCALAR_FACETS[kind], ids, add_rule=add_rule)
             else:
                 raise ValueError(f"unknown facet kind: {kind}")
-            if ok:
-                await session.commit()
-            return ok
+            await session.commit()
+        deleted = len(removed)
+        return deleted, len(ids) - deleted
 
     async def list_facet_rules(self, kind: FacetKind) -> list[FacetRule]:
         if kind not in SCRAPE_FACET_KINDS:
@@ -554,17 +563,29 @@ class FacetsRepoMixin(RepositoryMixinBase):
             stmt = select(FacetRule).where(col(FacetRule.kind) == kind).order_by(asc(col(FacetRule.source_name)))
             return list((await session.exec(stmt)).all())
 
-    async def delete_facet_rule(self, kind: FacetKind, rule_id: int) -> bool:
-        """删除单条规则; 不回填历史 Metadata. 不存在或 kind 不匹配返回 False."""
+    async def batch_delete_facet_rules(self, kind: FacetKind, rule_ids: Sequence[int]) -> tuple[int, int]:
+        """批量删除规则, 单次事务; 不回填历史 Metadata.
+
+        不属于该 kind 的 id 与不存在同样计入 missing, 避免跨分类误删.
+        """
         if kind not in SCRAPE_FACET_KINDS:
             raise ValueError(f"facet kind {kind} 不支持规则")
+        ids = unique_ids(rule_ids)
+        if not ids:
+            return 0, 0
+        deleted = 0
         async with self._session() as session:
-            rule = await session.get(FacetRule, rule_id)
-            if rule is None or rule.kind != kind:
-                return False
-            await session.delete(rule)
+            for chunk in chunks(ids):
+                rows = (
+                    await session.exec(
+                        select(FacetRule).where(col(FacetRule.id).in_(chunk), col(FacetRule.kind) == kind)
+                    )
+                ).all()
+                for rule in rows:
+                    await session.delete(rule)
+                    deleted += 1
             await session.commit()
-            return True
+        return deleted, len(ids) - deleted
 
     async def list_user_tags(self) -> list[UserTag]:
         async with self._session() as session:
@@ -604,17 +625,6 @@ class FacetsRepoMixin(RepositoryMixinBase):
             await session.commit()
             await session.refresh(tag)
             return tag
-
-    async def delete_user_tag(self, user_tag_id: int) -> bool:
-        async with self._session() as session:
-            tag = await session.get(UserTag, user_tag_id)
-            if tag is None:
-                return False
-            # 显式删除挂载, 不依赖 SQLite FK pragma
-            await purge_user_tag_links(session, user_tag_id)
-            await session.delete(tag)
-            await session.commit()
-            return True
 
     async def list_metadata_user_tags(self, metadata_id: int) -> list[UserTag]:
         async with self._session() as session:

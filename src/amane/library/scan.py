@@ -31,8 +31,8 @@ class UnwantedKind(StrEnum):
 class LibraryHit:
     """一次遍历命中的文件.
 
-    ``has_companion_subtitle`` 由同层子项的扩展名判定, 不额外读取磁盘; 与
-    `rules.has_companion_subtitle` 同口径, 区别只在悬空链接按文件计. 不经遍历构造命中
+    ``has_companion_subtitle`` 在本次遍历里按 ``parsing.file_info.has_subtitle_in_dir`` 判定,
+    与 `rules.has_companion_subtitle` 同口径, 区别只在悬空链接按文件计. 不经遍历构造命中
     (云盘事件) 的调用方保持假值.
     """
 
