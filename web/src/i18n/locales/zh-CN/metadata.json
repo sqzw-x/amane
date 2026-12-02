@@ -169,8 +169,11 @@
     },
     "playbackCopyTimestamp": "复制时间戳",
     "playbackCopyLink": "复制当前时间的链接",
+    "playbackCommentTimestamp": "发送时间戳评论",
     "playbackCopied": "已复制到剪贴板",
-    "playbackCopyFailed": "复制失败"
+    "playbackCopyFailed": "复制失败",
+    "playbackCommentPosted": "已发送时间戳评论",
+    "playbackCommentFailed": "发送评论失败"
   },
   "browse": {
     "title": "分类浏览",

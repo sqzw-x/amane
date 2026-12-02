@@ -5,6 +5,7 @@ import {
   IconChevronRight,
   IconClock,
   IconLink,
+  IconMessagePlus,
   IconPlayerPauseFilled,
   IconPlayerPlayFilled,
   IconSun,
@@ -55,6 +56,8 @@ import { useTranslation } from "react-i18next";
 import type { PlaybackSubtitleItem } from "@/client/types.gen";
 import { useLatestRef } from "@/hooks/use-latest-ref";
 import i18n from "@/i18n";
+import { copyText } from "@/lib/clipboard";
+import { formatPlaybackTimestamp } from "@/lib/media/playback-timestamp";
 import { shellSystemLevels } from "@/lib/shell";
 
 import classes from "./playback-player.module.css";
@@ -120,24 +123,12 @@ function writeStoredVolume(volume: number): void {
   }
 }
 
-/**
- * 秒数格式化为时间戳, 与评论中可点击的时间戳同形 (`mm:ss`, 满一小时才带小时).
- * 向下取整: 复制或跳转回到当前正在播放的这一秒.
- */
-function formatClock(seconds: number): string {
-  const total = Math.max(Math.floor(seconds), 0);
-  const mm = String(Math.floor(total / 60) % 60).padStart(2, "0");
-  const ss = String(total % 60).padStart(2, "0");
-  const hours = Math.floor(total / 3600);
-  return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-
 /** 跳转提示的文案: `目标时间 (偏移) / 总长度`. 偏移相对手势起手位置; 总长度未知时省略后半. */
 function formatSeekPreview(preview: SeekPreview): string {
   const offset = Math.round(preview.delta);
   const signed = `${offset >= 0 ? "+" : "-"}${Math.abs(offset)}`;
-  const target = `${formatClock(preview.target)} (${signed})`;
-  return preview.total == null ? target : `${target} / ${formatClock(preview.total)}`;
+  const target = `${formatPlaybackTimestamp(preview.target)} (${signed})`;
+  return preview.total == null ? target : `${target} / ${formatPlaybackTimestamp(preview.total)}`;
 }
 
 /**
@@ -253,7 +244,7 @@ function contextMenuAnchor(
 }
 
 /**
- * 画面上的右键菜单: 复制当前时间戳与带时间参数的分享地址.
+ * 画面上的右键菜单: 复制当前时间戳、复制带时间参数的分享地址, 以及把当前时间戳直接发成一条评论.
  *
  * 菜单必须位于控制器内部: 控制器的容器带 `overflow: hidden`, 移至控制器外会被裁剪; 全屏时也只有控制器
  * 的子树可见 (Mantine 的 Portal 目标为 `document.body`, 全屏下不可见).
@@ -264,7 +255,10 @@ function contextMenuAnchor(
  * 不会切换播放/暂停 (画面点击只依据视频与控制器自身), 控制条也不会被误触. 收起判断因此只依据点击目标
  * 是否位于菜单内, 不依赖事件传播次序.
  *
- * 不可寻址的流没有可复制的跳转目标, 两项均禁用.
+ * 不可寻址的流没有可复制的跳转目标, 复制项与发表评论均禁用.
+ *
+ * 发表评论在播放器内完成, 不经由评论区: 播放器不渲染评论区, 两者可能不在同一屏; 发出去的内容就是当前
+ * 播放进度的时间戳, 与复制项取同一个值.
  *
  * 菜单与遮罩的显隐只由状态决定, 不随控制条的自动隐藏消失 (画面内浮层的统一约定见 docs/dev/frontend.md).
  */
@@ -272,12 +266,26 @@ function ContextMenu({
   anchor,
   seekable,
   readSeconds,
+  onComment,
+  longPressReleaseAt,
   onClose,
 }: {
   anchor: ContextMenuAnchor;
   seekable: boolean;
   /** 读取当前播放位置, 在点按条目时调用. */
   readSeconds: () => number;
+  /** 把当前时间戳发成一条评论; 没有评论入口的场合 (预告片) 为 null, 该条目不渲染. */
+  onComment: ((seconds: number) => void) | null;
+  /**
+   * 吞掉属于展开菜单那次长按的点击.
+   *
+   * 触屏暂停时的长按在按住期间展开菜单, 松手后浏览器仍会为这次触摸派发一次 click. 它属于按下那一刻的落点
+   * (可能是画面、居中大按钮或控制条), 放行会立刻收起刚展开的菜单, 或在收起的同时改变播放状态.
+   *
+   * 只吞这一次: 该 click 若始终没有出现 (触摸被系统撤销), 用户随后的第一次单击仍要照常收起菜单, 因此不设
+   * 「一直等到被消耗」的标志, 而是由播放器给出这次触摸的结束时刻.
+   */
+  longPressReleaseAt: RefObject<number | null>;
   /** 收起菜单; 参数为真时将焦点交还播放器 (复制之后焦点位于菜单项上). */
   onClose: (restoreFocus: boolean) => void;
 }) {
@@ -291,6 +299,16 @@ function ContextMenu({
       // 菜单内部点击由条目自行收起; 其余任何点击 (包含画面、控制条与页面其它位置) 均收起菜单.
       // 该点击照常生效, 因此点击画面同时会切换播放/暂停.
       if (target instanceof Node && menuRef.current?.contains(target)) {
+        return;
+      }
+      // 展开菜单的那次长按在按住期间就展开了菜单, 松手后浏览器仍会为同一次触摸补发一个 click. 它距触摸
+      // 结束只有几毫秒, 而用户另起一次点击至少要等到下一次按下, 按间隔判断即可. 记录读一次即清空: 同一次
+      // 长按最多吞掉一个 click; 触摸被系统撤销时根本没有 click, 下一次点击落在窗口之外, 照常收起菜单.
+      const releasedAt = longPressReleaseAt.current;
+      longPressReleaseAt.current = null;
+      if (releasedAt != null && performance.now() - releasedAt <= LONG_PRESS_CLICK_MS) {
+        event.preventDefault();
+        event.stopPropagation();
         return;
       }
       onClose(false);
@@ -309,15 +327,14 @@ function ContextMenu({
       document.removeEventListener("click", handleClick);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [onClose]);
+  }, [onClose, longPressReleaseAt]);
 
   const copy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      notifications.show({ message: t("detail.playbackCopied"), color: "blue" });
-    } catch {
-      notifications.show({ message: t("detail.playbackCopyFailed"), color: "red" });
-    }
+    const copied = await copyText(text);
+    notifications.show({
+      message: copied ? t("detail.playbackCopied") : t("detail.playbackCopyFailed"),
+      color: copied ? "blue" : "red",
+    });
     onClose(true);
   };
 
@@ -344,7 +361,7 @@ function ContextMenu({
           role="menuitem"
           className={classes.contextMenuItem}
           disabled={!seekable}
-          onClick={() => void copy(formatClock(readSeconds()))}
+          onClick={() => void copy(formatPlaybackTimestamp(readSeconds()))}
         >
           <IconClock size={16} aria-hidden />
           {t("detail.playbackCopyTimestamp")}
@@ -359,6 +376,22 @@ function ContextMenu({
           <IconLink size={16} aria-hidden />
           {t("detail.playbackCopyLink")}
         </button>
+        {onComment == null ? null : (
+          <button
+            type="button"
+            role="menuitem"
+            className={classes.contextMenuItem}
+            disabled={!seekable}
+            onClick={() => {
+              onComment(readSeconds());
+              // 与复制项同形: 条目自己收起菜单 (菜单内的点击不经过外层的收起逻辑).
+              onClose(true);
+            }}
+          >
+            <IconMessagePlus size={16} aria-hidden />
+            {t("detail.playbackCommentTimestamp")}
+          </button>
+        )}
       </div>
     </>
   );
@@ -490,6 +523,7 @@ const USER_INACTIVE_ATTRIBUTE = "userinactive";
 const MEDIA_PAUSED_ATTRIBUTE = "mediapaused";
 /** 本次触摸只用于呼出控制条: 由样式表据此屏蔽控件的指针事件. */
 const REVEAL_ATTRIBUTE = "data-amane-reveal";
+
 /** 最近的交互来自指针: 样式表据此不对聚焦的控件绘制焦点环 (键盘交互移除该属性). */
 const POINTER_FOCUS_ATTRIBUTE = "data-amane-pointer";
 /**
@@ -500,6 +534,11 @@ const POINTER_FOCUS_ATTRIBUTE = "data-amane-pointer";
 const GESTURE_ATTRIBUTE = "data-amane-gesture";
 /** 双击的判定窗口 (毫秒). 单击的动作须等过整个窗口, 才能确定没有第二次点击. */
 const DOUBLE_CLICK_MS = 250;
+/**
+ * 暂停态长按展开菜单后, 松开手指到浏览器派发 click 之间的最大间隔 (毫秒).
+ * 该 click 属于同一次触摸, 需要吞掉; 用户另起一次点击不会落在这个窗口内.
+ */
+const LONG_PRESS_CLICK_MS = 400;
 /**
  * 触屏长按判断为"按住加速"的时长 (毫秒); 与键盘 `HOLD_SEEK_DELAY_MS` 属于同一条动作.
  * 取值需高于一次点按的时长, 同时避免按住加速的等待过长.
@@ -732,13 +771,17 @@ function focusPlayer(controllerRef: RefObject<MediaControllerElement | null>): v
 /**
  * 触屏手势, 只处理 `pointerType === "touch"`: 鼠标的单击 / 双击 / 右键保持原样.
  *
- * 长按加速; 横滑拖进度; 双击播放 / 暂停; 竖直滑动调亮度或音量 — 按起手的半屏分派, 左半屏亮度, 右半屏音量.
- * 视频区域因此不把纵向手势留给页面滚动. 作用对象由调用方决定: 浏览器内是媒体元素音量与画面叠加层, 壳内是
- * 系统媒体音量与窗口亮度 (见 `readLevel` 与 `handleLevelChange`).
+ * 长按在播放中加速, 在暂停时呼出右键菜单 — 触屏没有右键, 暂停态的长按是它的替代入口. 横滑拖进度; 双击
+ * 播放 / 暂停; 竖直滑动调亮度或音量 — 按起手的半屏分派, 左半屏亮度, 右半屏音量. 视频区域因此不把纵向手势
+ * 留给页面滚动. 作用对象由调用方决定: 浏览器内是媒体元素音量与画面叠加层, 壳内是系统媒体音量与窗口亮度
+ * (见 `readLevel` 与 `handleLevelChange`).
  *
- * 长按在 Chromium 里同时会派发 `contextmenu`, 这里在捕获阶段拦截该次事件, 不打开右键菜单.
+ * 暂停态的长按由本层直接展开右键菜单, 不依赖浏览器派生的 `contextmenu`: 该事件是否出现、何时出现由具体内核
+ * 决定, 因此仍在捕获阶段一律拦截, 否则同一次长按会再开一次菜单.
  *
- * 三个回调与 `readLevel` 必须都是稳定引用: 引用变化会重建监听, 正在进行的手势会中断.
+ * 「三个回调」之外 `onOpenMenu` 同样是稳定引用.
+ *
+ * 各回调与 `readLevel` 必须都是稳定引用: 引用变化会重建监听, 正在进行的手势会中断.
  */
 function useTouchGestures(
   controllerRef: RefObject<MediaControllerElement | null>,
@@ -748,6 +791,8 @@ function useTouchGestures(
   onSeekPreview: (preview: SeekPreview | null) => void,
   onLevelChange: (kind: HudKind, value: number) => void,
   readLevel: (kind: HudKind) => number,
+  onOpenMenu: (clientX: number, clientY: number) => void,
+  onMenuTouchEnd: () => void,
 ) {
   useEffect(() => {
     const controller = controllerRef.current;
@@ -761,7 +806,7 @@ function useTouchGestures(
     let baseSeconds = 0;
     let deltaSeconds = 0;
     let rateBeforeHold = 1;
-    let mode: "idle" | "seek" | "speed" | "level" = "idle";
+    let mode: "idle" | "seek" | "speed" | "level" | "menu" = "idle";
     let levelKind: HudKind = "volume";
     let baseLevel = 0;
     let longPressTimer: number | null = null;
@@ -834,8 +879,16 @@ function useTouchGestures(
           return;
         }
         const current = videoRef.current;
-        // 暂停时没有加速动作: 起手时可能仍在播放, 按住期间才暂停.
-        if (current == null || current.paused) {
+        if (current == null) {
+          return;
+        }
+        // 暂停态的长按呼出右键菜单, 加速留给播放态.
+        //
+        // 菜单在此刻直接展开, 不等浏览器派发 `contextmenu`: 该事件是否出现、何时出现由具体内核决定,
+        // 本层已在捕获阶段拦下它, 不能作为入口.
+        if (current.paused) {
+          mode = "menu";
+          onOpenMenu(startX, startY);
           return;
         }
         mode = "speed";
@@ -850,7 +903,8 @@ function useTouchGestures(
     };
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (event.pointerId !== pointerId || mode === "speed") {
+      // 加速与已展开的菜单都不再响应移动: 后者展开后本次触摸继续滑动, 不应再出现跳转提示.
+      if (event.pointerId !== pointerId || mode === "speed" || mode === "menu") {
         return;
       }
       if (gesturesDisabled()) {
@@ -965,7 +1019,13 @@ function useTouchGestures(
         onSeekPreview(null);
         return;
       }
-      // 点按: 两次落在双击窗口内就切换播放状态; 单击仍由 media-chrome 切换控件显隐.
+      // 这次触摸只用于展开菜单: 不参与双击判定. 松手后的 click 由菜单按这个时刻吞掉, 见 ContextMenu.
+      if (ended === "menu") {
+        lastTapAt = 0;
+        onMenuTouchEnd();
+        return;
+      }
+      // 两次落在双击窗口内就切换播放状态; 单击仍由 media-chrome 切换控件显隐.
       const now = event.timeStamp;
       if (now - lastTapAt < DOUBLE_CLICK_MS) {
         lastTapAt = 0;
@@ -998,7 +1058,17 @@ function useTouchGestures(
       controller.removeEventListener("pointercancel", handlePointerEnd, true);
       controller.removeEventListener("contextmenu", handleContextMenu, true);
     };
-  }, [controllerRef, onLevelChange, onSeekPreview, onSpeedHold, readLevel, seekable, videoRef]);
+  }, [
+    controllerRef,
+    onLevelChange,
+    onMenuTouchEnd,
+    onOpenMenu,
+    onSeekPreview,
+    onSpeedHold,
+    readLevel,
+    seekable,
+    videoRef,
+  ]);
 }
 
 /**
@@ -1181,6 +1251,8 @@ export type PlaybackPlayerProps = {
   seek?: PlaybackSeek;
   /** 挂载后立即开始播放, 用于由点击挂载播放器的场合. */
   autoPlay?: boolean;
+  /** 把播放位置发成一条评论; 没有评论入口的场合 (预告片) 略过, 右键菜单相应少一项. */
+  onComment?: (seconds: number) => void;
   onFailed: (failure: HlsFailure | null) => void;
 };
 
@@ -1207,6 +1279,7 @@ export function PlaybackPlayer({
   tracks = [],
   seek,
   autoPlay = false,
+  onComment,
   onFailed,
 }: PlaybackPlayerProps) {
   const { t } = useTranslation("metadata");
@@ -1256,6 +1329,9 @@ export function PlaybackPlayer({
   // 画面的单击、双击与它们的排队状态: 菜单开合都要能取消排队中的那次单击.
   const cancelPendingClickRef = useClickGestures(controllerRef, videoRef, fullscreenButtonRef);
 
+  // 触屏暂停时长按已展开菜单: 记录触摸松手的时刻, 供菜单判断紧随其后的 click 属于这次长按 (见 ContextMenu).
+  const longPressReleaseAtRef = useRef<number | null>(null);
+
   // 触屏手势的提示: 长按加速与横滑拖进度, 与音量提示同形 (渲染位置见下方提示层).
   const [speedHold, setSpeedHold] = useState(false);
   const [seekPreview, setSeekPreview] = useState<SeekPreview | null>(null);
@@ -1271,6 +1347,25 @@ export function PlaybackPlayer({
   useVideoContextMenu(controllerRef, videoRef, openContextMenu);
 
   const readSeconds = useCallback(() => videoRef.current?.currentTime ?? 0, [videoRef]);
+
+  // 触摸松开时记录时刻: 菜单据此吞掉紧随其后的那次 click (它属于展开菜单的长按).
+  const markMenuTouchEnd = useCallback(() => {
+    longPressReleaseAtRef.current = performance.now();
+  }, []);
+
+  // 触屏暂停时长按的菜单入口: 位置与鼠标右键一致, 同样按点按处展开.
+  const openContextMenuAt = useCallback(
+    (clientX: number, clientY: number) => {
+      const controller = controllerRef.current;
+      if (controller == null) {
+        return;
+      }
+      openContextMenu(
+        contextMenuAnchor(controller, new MouseEvent("contextmenu", { clientX, clientY })),
+      );
+    },
+    [controllerRef, openContextMenu],
+  );
 
   // 收起菜单的那一次点击只用于收起: 取消它排队中的单击, 否则画面会同时切换播放/暂停.
   // 交还焦点只发生在点按菜单条目之后 (此时焦点位于菜单项上), 点击其它位置收起时不收回焦点.
@@ -1653,6 +1748,8 @@ export function PlaybackPlayer({
     setSeekPreview,
     handleLevelChange,
     readLevel,
+    openContextMenuAt,
+    markMenuTouchEnd,
   );
 
   // 指针点按不留下焦点环: 壳内的 WebView 会给聚焦的元素绘制一圈方框; 键盘交互时移除该标志, 反馈照旧.
@@ -1916,6 +2013,8 @@ export function PlaybackPlayer({
             anchor={contextMenu}
             seekable={seekable}
             readSeconds={readSeconds}
+            onComment={onComment ?? null}
+            longPressReleaseAt={longPressReleaseAtRef}
             onClose={closeContextMenu}
           />
         ) : null}

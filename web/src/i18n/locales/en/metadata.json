@@ -172,8 +172,11 @@
     },
     "playbackCopyTimestamp": "Copy timestamp",
     "playbackCopyLink": "Copy link to current time",
+    "playbackCommentTimestamp": "Post timestamp comment",
     "playbackCopied": "Copied to clipboard",
-    "playbackCopyFailed": "Copy failed"
+    "playbackCopyFailed": "Copy failed",
+    "playbackCommentPosted": "Timestamp comment posted",
+    "playbackCommentFailed": "Failed to post comment"
   },
   "browse": {
     "title": "Browse",

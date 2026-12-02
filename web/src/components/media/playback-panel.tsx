@@ -13,13 +13,24 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import { IconChevronDown, IconRefresh } from "@tabler/icons-react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { Suspense, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  createCommentMutation,
+  getMetadataQueryKey,
   listPlaybackSourcesOptions,
   listPlaybackStreamsOptions,
 } from "@/client/@tanstack/react-query.gen";
@@ -33,6 +44,7 @@ import type { HlsFailure, SeekRequest } from "@/components/media/playback-player
 import { LazyPlaybackPlayer } from "@/components/media/playback-player-lazy";
 import { extractErrorMessage } from "@/lib/api-error";
 import { apiFetch } from "@/lib/api-token";
+import { formatPlaybackTimestamp } from "@/lib/media/playback-timestamp";
 import { orderPlaybackSources } from "@/lib/media/source-order";
 import { useUIStore } from "@/stores/ui";
 
@@ -388,6 +400,38 @@ export function PlaybackPanel({
     onCanSeekChange(canSeek);
   }, [canSeek, onCanSeekChange]);
 
+  /**
+   * 右键菜单里的发表评论.
+   *
+   * 评论挂在影片详情响应上, 因此改动后失效该详情查询. 每次点按都对应一条评论, 这里不做去重.
+   */
+  const queryClient = useQueryClient();
+  const createComment = useMutation({
+    ...createCommentMutation(),
+    onSuccess: () => {
+      notifications.show({ message: t("detail.playbackCommentPosted"), color: "blue" });
+      void queryClient.invalidateQueries({
+        queryKey: getMetadataQueryKey({ path: { metadata_id: metadataId } }),
+      });
+    },
+    onError: (error) => {
+      notifications.show({
+        message: extractErrorMessage(error, t("detail.playbackCommentFailed")),
+        color: "red",
+      });
+    },
+  });
+
+  const commentTimestamp = useCallback(
+    (seconds: number) => {
+      createComment.mutate({
+        path: { metadata_id: metadataId },
+        body: { body: formatPlaybackTimestamp(seconds) },
+      });
+    },
+    [createComment, metadataId],
+  );
+
   // 评论位于播放窗口下方, 点按时间戳通常不必移动页面: 窗口还有一部分在视野内时不滚动, 完全滑出视野时
   // 才将它滚动回视口, 并对齐上沿 — 居中会把刚点的那条评论一并移出视野.
   // 依赖流的选择: 流列表到位之前播放窗口尚未渲染, 带 `t` 的地址要在窗口渲染后于此补做一次滚动.
@@ -505,6 +549,7 @@ export function PlaybackPanel({
                     ? undefined
                     : { request: seekRequest, onHandled: onSeekHandled }
                 }
+                onComment={commentTimestamp}
                 onFailed={(failure) => {
                   void readPlaybackDetail(
                     selected.href,
