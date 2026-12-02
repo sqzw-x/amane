@@ -16,6 +16,8 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 
+from amane.organize.path_templates import VIDEO_TEMPLATE_DEFAULT
+
 # revision identifiers, used by Alembic.
 revision: str = "87c208372b40"
 down_revision: str | None = "5b9335c09f86"
@@ -70,8 +72,14 @@ def downgrade() -> None:
     rows = conn.execute(sa.text("SELECT id, templates FROM libraries")).all()
     for row in rows:
         content: dict[str, Any] = row[1] if isinstance(row[1], dict) else json.loads(row[1] or "{}")
-        # 空值是"未设置"的规范形态, 但 video_template 非空: 还原成空串而不是 NULL.
-        assignments = {column: content.get(key) or "" for key, column in _TEMPLATE_COLUMNS}
+        # 键存在而值为空串是用户显式保存的, 原样还原; 键不存在说明用的是默认值, 补回默认.
+        # video_template 非空列不能留 NULL, 且旧版读空串会直接报"模板解析为库根目录", 因此这条必须回填.
+        assignments = {
+            column: (content[key] or "")
+            if key in content
+            else (VIDEO_TEMPLATE_DEFAULT if column == "video_template" else "")
+            for key, column in _TEMPLATE_COLUMNS
+        }
         sets = ", ".join(f"{column} = :{column}" for column in assignments)
         conn.execute(sa.text(f"UPDATE libraries SET {sets} WHERE id = :id"), {**assignments, "id": row[0]})
 

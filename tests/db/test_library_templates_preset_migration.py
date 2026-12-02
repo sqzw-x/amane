@@ -10,6 +10,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, create_engine, text
 
+from amane.organize.path_templates import VIDEO_TEMPLATE_DEFAULT
 from tests.helpers import alembic_config
 
 _PREVIOUS = "5b9335c09f86"
@@ -98,8 +99,23 @@ class TestMergeTemplates:
         assert row[0] == "{n}"
         assert row[1] == "{link}.nfo"
 
-    def test_downgrade_with_empty_templates(self, alembic_cfg: Config) -> None:
-        """templates 为空时回滚同样不能失败."""
+    @pytest.mark.parametrize(
+        ("templates", "expected"),
+        [
+            # 键不存在 = 用默认值: 新版本建库、或保持默认模板的库长这样. 旧版读空串会报
+            # "视频模板解析为库根目录", 因此回滚必须补回默认值.
+            ({}, VIDEO_TEMPLATE_DEFAULT),
+            # 用户显式保存的空串原样保留: 语义是他的选择, 不由迁移改写.
+            ({"video": ""}, ""),
+            # 有值当然照搬.
+            ({"video": "{number}/{number}.{ext}"}, "{number}/{number}.{ext}"),
+        ],
+        ids=["键缺失补默认", "显式空串保留", "有值照搬"],
+    )
+    def test_downgrade_restores_default_video_but_keeps_explicit_blank(
+        self, alembic_cfg: Config, templates: dict[str, str], expected: str
+    ) -> None:
+        """回滚后旧版必须能直接整理: video_template 不能是空串的默认形态."""
         command.upgrade(alembic_cfg, _TARGET)
         url = alembic_cfg.get_main_option("sqlalchemy.url")
         assert url is not None
@@ -112,13 +128,13 @@ class TestMergeTemplates:
                     "trailer_pattern, min_file_size, link_mode, write_nfo, patterns, "
                     "subtitle_extensions, blacklist_patterns, copy_resources, templates) "
                     "VALUES ('L', '/tmp/x', 'scrape', 1, 'move', 'native', 'x', 0, 'strm', 1, "
-                    "'[]', '[]', '[]', '[]', '{}')"
-                )
+                    "'[]', '[]', '[]', '[]', :templates)"
+                ),
+                {"templates": json.dumps(templates)},
             )
 
         command.downgrade(alembic_cfg, _PREVIOUS)
 
         with engine.connect() as conn:
             stored = conn.execute(text("SELECT video_template FROM libraries")).scalar()
-        # 回填空串; 旧版本里空串等价于未设置.
-        assert stored == ""
+        assert stored == expected
