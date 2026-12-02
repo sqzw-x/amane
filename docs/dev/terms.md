@@ -67,6 +67,7 @@
 | 入库 | `MediaFile` 登记 | 写入数据库 (写落库) |
 | 库 | `Library` (媒体库) | 数据库 (写 DB 或数据库) |
 | 中字 | `has_subtitle` (影片带中文字幕) | 字幕文件 (`subtitle`) |
+| 关联字幕 | 与该视频配对的外挂字幕 (`is_subtitle_of`) | 同目录任意字幕 |
 | 元数据 | `Metadata` 携带的数据本身 (元数据缓存) | 片库页 (`meta`, 用户层写「片库」) |
 | 简介 | 演员档案文本 (`overview`) | 影片剧情 (`plot`) |
 | 关联文件 | `connections` / `has_files` / `file_count` 三处同词 | 其它列表 |

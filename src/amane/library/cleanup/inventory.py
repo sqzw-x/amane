@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from ...parsing.file_info import SubtitleIndex
 from ...utils.path import is_name_surrogate, path_key
 from ...utils.threads import in_thread
 from ..rules import TRASH_DIRNAME
@@ -391,7 +392,7 @@ def _walk(
     entries = 0
     level_media = False
     level_veto = False
-    level_has_subtitle = False
+    level_siblings: list[str] = []
     level_newest_mtime = 0.0
     subtree_media = False
     explainable = True
@@ -428,7 +429,7 @@ def _walk(
         newest_mtime = max(newest_mtime, child_stat.st_mtime)
         is_dir = stat.S_ISDIR(child_stat.st_mode)
         if not is_dir and path.suffix.lower() in scan.subtitle_extensions:
-            level_has_subtitle = True
+            level_siblings.append(path.name)
         # 判定顺序是契约的一部分: 系统产物先于媒体判据 (._x.mp4 是伴生文件, 不是视频),
         # 媒体先于白名单 (用户可以把 .mp4 写进 subtitle_extensions).
         junk = classify_junk(path, is_dir=is_dir)
@@ -479,10 +480,13 @@ def _walk(
             companions.append((path, child_stat))
             continue
         explainable = False
-
-    # 字幕文件命中在枚举顺序上可能晚于媒体, 因此遍历结束后统一标记本层媒体命中.
-    if level_has_subtitle:
-        state.media[media_start:] = [replace(hit, has_companion_subtitle=True) for hit in state.media[media_start:]]
+    # 字幕文件命中在枚举顺序上可能晚于媒体, 因此遍历结束后统一判定关联. 本层只建一次索引:
+    # 逐视频各扫一遍子项是 O(视频数 × 子项数) 次解析, 平铺目录下退化为二次.
+    if level_siblings and state.media[media_start:]:
+        index = SubtitleIndex(level_siblings, scan.subtitle_extensions)
+        state.media[media_start:] = [
+            replace(hit, has_companion_subtitle=bool(index.find(hit.path))) for hit in state.media[media_start:]
+        ]
 
     level = _LevelFacts(
         has_media=level_media,
