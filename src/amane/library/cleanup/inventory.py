@@ -485,7 +485,7 @@ def _walk(
     if level_siblings and state.media[media_start:]:
         index = SubtitleIndex(level_siblings, scan.subtitle_extensions)
         state.media[media_start:] = [
-            replace(hit, has_companion_subtitle=bool(index.find(hit.path.name))) for hit in state.media[media_start:]
+            replace(hit, has_companion_subtitle=bool(index.find(hit.path))) for hit in state.media[media_start:]
         ]
 
     level = _LevelFacts(

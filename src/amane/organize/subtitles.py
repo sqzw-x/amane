@@ -32,7 +32,7 @@ def discover_subtitles(video_path: Path, extensions: Sequence[str]) -> list[Path
         return []
 
     siblings = [child for child in parent.iterdir() if child.is_file()]
-    matched = SubtitleIndex([child.name for child in siblings], exts).find(video_path.name)
+    matched = SubtitleIndex([child.name for child in siblings], exts).find(video_path)
     found = [parent / name for name in matched]
     found.sort(key=lambda p: p.name.casefold())
     return found

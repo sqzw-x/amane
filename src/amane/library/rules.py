@@ -169,4 +169,4 @@ def has_companion_subtitle(video_path: Path, subtitle_extensions: Sequence[str])
         names = [entry.name for entry in os.scandir(video_path.parent) if entry.is_file()]
     except OSError:
         return False
-    return has_subtitle_in_dir(video_path.name, names, extensions)
+    return has_subtitle_in_dir(video_path, names, extensions)
