@@ -9,9 +9,11 @@ import unicodedata
 from typing import override
 from urllib.parse import urlencode
 
+from pydantic import ValidationError
+
 from ...enums import ActorGender, SiteName
 from ...net.connectivity import ConnectivityOutcome, SkipReason
-from ...net.errors import FailureReason, RequestError
+from ...net.errors import FailureReason, RequestError, parse_detail
 from ...parsing.file_info import ContentType
 from ...plugins.models import SourceTrait
 from ..base import Crawler, CrawlerProfile
@@ -30,8 +32,9 @@ _PERFORMER_GENDER: dict[str, ActorGender] = {
 _KIN8_STUDIO = fold_studio("Kin8tengoku")
 
 #: 条目所在池 → 检索端点. 同一条目只存在于一个池, 因此按类型只发判定得了的端点.
-#: censored / amateur / uncensored 已用真实番号核对过池归属; hentai / chinese / fc2 没有可用的
-#: 样本, 沿用它们此前在 GraphQL `?type=` 上的归属 (前两者 JAV, fc2 在 scene 池).
+#: censored / uncensored 已用真实番号核对过池归属; amateur 沿用 REST 之前 `?type=Scene` 的归属 (同时是
+#: 六型里唯一从 scene 改到 jav 的一型), hentai 沿用 `?type=JAV`, fc2 沿用 `?type=Scene`; chinese 此前
+#: 没有 filter, 无从沿用. 这四型都没有真实样本, 归属待验.
 _ENDPOINTS: dict[ContentType, tuple[str, ...]] = {
     ContentType.CENSORED: ("jav",),
     ContentType.AMATEUR: ("jav",),
@@ -76,7 +79,7 @@ class ThePornDBCrawler(Crawler):
         if query.file_hash:
             record = await self._fingerprint(query.file_hash, headers)
             if record is not None:
-                return self._to_metadata(record)
+                return self._to_metadata(record, query.number)
 
         # 两池的候选先合并再判定: 同厂同日两边各有一条 (DP Diva 就是这种), 逐池短路会认领先查到的那条.
         endpoints = _ENDPOINTS.get(query.content_type, ("scenes",))
@@ -85,7 +88,7 @@ class ThePornDBCrawler(Crawler):
             records.extend(await self._search_records(endpoint, query.number, headers))
 
         hit = pick_record(records, query.number, query.file_path)
-        return self._to_metadata(hit) if hit is not None else None
+        return self._to_metadata(hit, query.number) if hit is not None else None
 
     async def _search(self, query: SearchQuery, options: FetchOptions | None = None) -> str | None:
         raise NotImplementedError("ThePornDBCrawler overrides fetch()")
@@ -102,10 +105,14 @@ class ThePornDBCrawler(Crawler):
         return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
     async def _search_records(self, endpoint: str, number: str, headers: dict[str, str]) -> list[SceneRecord]:
-        """检索应答已含详情字段; 结构不符按未命中处理."""
+        """检索应答已含详情字段; 结构不符按未命中处理, 但把丢弃原因记下来."""
         query = urlencode({"parse": number, "per_page": _PER_PAGE})
         payload = await self.client.get_json(f"{self.base_url}/{endpoint}?{query}", headers=headers)
-        return parse_records(payload)
+        records, dropped = parse_records(payload)
+        if dropped:
+            # 整表 schema 变更与「池里真没这条」同形, 不记日志就只能靠猜.
+            self.logger.warning("search response items dropped", endpoint=endpoint, number=number, detail=dropped)
+        return records
 
     async def _fingerprint(self, file_hash: str, headers: dict[str, str]) -> SceneRecord | None:
         """指纹只覆盖 scene 池; Movie 与 JAV 条目的 hash 端点回 404, 此时继续按番号检索.
@@ -120,14 +127,20 @@ class ThePornDBCrawler(Crawler):
                 return None
             raise
         data = payload.get("data") if isinstance(payload, dict) else None
-        return SceneRecord.model_validate(data) if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        try:
+            return SceneRecord.model_validate(data)
+        except ValidationError as exc:
+            self.logger.warning("hash response does not match the read model", detail=parse_detail(exc))
+            return None
 
     @staticmethod
-    def _to_metadata(record: SceneRecord) -> MediaMetadata:
-        """条目 → 元数据. `number` 取站点 external_id: 它才是这部片在站上的键."""
+    def _to_metadata(record: SceneRecord, number: str) -> MediaMetadata:
+        """条目 → 元数据. `number` 用检索时的番号, 站内键另放 `external_id`, 两者不得分叉."""
         actors = [FilmActor(name=perf.name, gender=_gender_of(perf)) for perf in record.performers if perf.name]
         return MediaMetadata(
-            number=record.external_id or record.title,
+            number=number,
             title=record.title or None,
             actors=actors,
             studio=record.site.name if record.site else None,
@@ -217,8 +230,17 @@ def _runtime_minutes(duration: int | None) -> int | None:
 
 
 def _poster_urls(record: SceneRecord) -> list[str]:
-    """竖版海报优先, 退回横版封面."""
-    for candidate in (_media_url(record.posters), record.poster, record.image):
+    """竖版海报优先, 退回横版封面.
+
+    movie 池的 `posters` / `poster` 与 `background` 是同一组横版图, 真正的竖版封面只在 `image`
+    (外站渲染图). 三者同源时全部跳过, 否则 `image` 永远轮不到.
+    """
+    background = record.background
+    is_alias = background is not None and record.posters == background
+    poster = record.poster
+    if is_alias and _media_url(background) == poster:
+        poster = ""
+    for candidate in (None if is_alias else _media_url(record.posters), poster, record.image):
         if candidate:
             return [candidate]
     return []
@@ -251,15 +273,21 @@ def _tokens(text: str) -> set[str]:
     """比对用的词元: 折叠大小写与重音, 丢弃单字符噪声.
 
     纯数字词元要保留: 欧美合集大量带番次, 丢掉 2 与 3 会让续集互相认领.
+    撇号先剔除再切分: 标题常写 `BFF's`, 文件名常写 `BFFs`, 两者必须同形.
     """
     folded = unicodedata.normalize("NFKD", text).casefold()
     stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
-    return {token for token in re.split(r"[^a-z0-9]+", stripped) if token.isdigit() or len(token) > 1}
+    return {
+        token
+        for token in re.split(r"[^a-z0-9]+", stripped.replace("'", "").replace("\u2019", ""))
+        if token.isdigit() or len(token) > 1
+    }
 
 
 _PAGE_SEGMENT: dict[str, str] = {"movie": "movies", "scene": "scenes", "jav": "jav"}
 
-#: REST 搜索端点的 per_page 上限是 25, 单页足够: 精确番号恒在第 1 页首条, 日期号落在同页前十条.
+#: REST 搜索端点的 per_page 上限是 25, 只取第 1 页. `parse` 是服务端模糊分词 (`Blacked.26.03.29` 会带回
+#: 16 条无关结果), 命中超过 25 条时后面的页拿不到; 现有样本的 `meta.total` 均小于 25, 越界行为未验证.
 _PER_PAGE = 25
 
 #: 评分满分. 接口不声明量表, 规格里的示例值也互相矛盾; 实采非零值 (3 / 4 / 4.5 / 5) 与站点详情页对上后确认为 5 分制.

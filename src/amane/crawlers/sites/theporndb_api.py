@@ -6,6 +6,7 @@
 
 from pydantic import Field, ValidationError
 
+from ...net.errors import parse_detail
 from ..models import ResponseModel
 
 
@@ -66,22 +67,25 @@ class SceneRecord(ResponseModel):
     posters: _Media | None = None
 
 
-def parse_records(payload: object) -> list[SceneRecord]:
-    """应答 → 条目列表; 结构不符给空表, 由调用方按未命中处理.
+def parse_records(payload: object) -> tuple[list[SceneRecord], str]:
+    """应答 → (条目列表, 丢弃原因); 原因非空时由调用方记日志.
 
-    单条校验失败只跳过该条: 检索池里一条脏数据不该毁掉整次检索, 而候选本来就要逐条判定.
+    单条校验失败只跳过该条: 检索池里一条脏数据不该毁掉整次检索. 但整表 schema 变更与
+    「池里真没这条」同形, 因此把被跳过条目的字段路径交出去, 让上游能把这个断点记下来.
     """
     if not isinstance(payload, dict):
-        return []
+        return [], "payload is not an object"
     data = payload.get("data")
     if not isinstance(data, list):
-        return []
+        return [], "data is not an array"
     records: list[SceneRecord] = []
+    dropped: list[str] = []
     for item in data:
         if not isinstance(item, dict):
+            dropped.append(f"non-object item ({type(item).__name__})")
             continue
         try:
             records.append(SceneRecord.model_validate(item))
-        except ValidationError:
-            continue
-    return records
+        except ValidationError as exc:
+            dropped.append(parse_detail(exc))
+    return records, f"dropped {len(dropped)}: {', '.join(dict.fromkeys(dropped))}" if dropped else ""
