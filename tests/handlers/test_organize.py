@@ -983,6 +983,45 @@ async def test_organize_subtitle_source_directory(
 
 
 @pytest.mark.asyncio(loop_scope="function")
+@pytest.mark.parametrize("original_name", ["MIDV-999.mp4", "video.mp4"])
+async def test_organize_subtitle_source_uses_scraped_number(
+    repo: Repository, resource_store: ResourceStore, tmp_path: Path, original_name: str
+) -> None:
+    library_path = tmp_path / "library"
+    library_path.mkdir()
+    video = library_path / original_name
+    video.write_bytes(b"video")
+    subtitles = tmp_path / "subtitles"
+    subtitles.mkdir()
+    (subtitles / "MIDV-123.srt").write_text("correct")
+    (subtitles / "MIDV-999.srt").write_text("wrong")
+
+    library = await repo.create_library(
+        name="library",
+        path=str(library_path),
+        video_template="{number}/{number}.{ext}",
+        subtitle_template="{link_dir}/{link_name}.{ext}",
+        subtitle_source_dir=str(subtitles),
+        write_nfo=False,
+    )
+    assert library.id is not None
+    metadata = await repo.upsert_metadata(number="MIDV-123")
+    assert metadata.id is not None
+    await repo.create_media_file(
+        library.id, path=str(video), number="MIDV-123", status=MediaFileStatus.SCRAPED, metadata_id=metadata.id
+    )
+
+    handler = OrganizeHandler(repo, HotSettings(), resource_store, safe_dirs=[tmp_path])
+    result = await handler.handle(OrganizePayload(library_id=library.id, path=str(library_path)))
+
+    assert result.success is True
+    destination = library_path / "MIDV-123"
+    assert (destination / "MIDV-123.mp4").is_file()
+    assert (destination / "MIDV-123.srt").read_text() == "correct"
+    assert (subtitles / "MIDV-123.srt").read_text() == "correct"
+
+
+@pytest.mark.asyncio(loop_scope="function")
 async def test_organize_subtitles_follow_cd(repo: Repository, resource_store: ResourceStore, tmp_path: Path) -> None:
     """多分集: 每集只认番号相同且分集对得上的字幕."""
     lib_root = tmp_path / "lib"

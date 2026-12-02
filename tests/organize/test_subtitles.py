@@ -242,21 +242,21 @@ def test_discover_subtitles(case: _Case, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("video", "expected"),
+    ("video", "number", "expected"),
     [
-        ("CD2/ABC-123.mp4", ["ABC-123-CD2.srt"]),
-        ("ABC-123/CD2/video.mp4", ["ABC-123-CD2.srt"]),
-        ("ABC-123.mp4", ["ABC-123.srt"]),
-        ("subtitle.mp4", []),
+        ("CD2/ABC-123.mp4", "ABC-123", ["ABC-123-CD2.srt"]),
+        ("ABC-123/CD2/video.mp4", "ABC-123", ["ABC-123-CD2.srt"]),
+        ("ABC-123.mp4", "abc123", ["ABC-123.srt"]),
+        ("subtitle.mp4", "subtitle", []),
     ],
 )
-def test_find_source_subtitles(video: str, expected: list[str], tmp_path: Path) -> None:
+def test_find_source_subtitles(video: str, number: str, expected: list[str], tmp_path: Path) -> None:
     subtitle_dir = tmp_path / "subtitles"
     _touch(subtitle_dir / "nested" / "ABC-123-CD2.srt")
     _touch(subtitle_dir / "ABC-123.srt")
     _touch(subtitle_dir / "subtitle.srt")
     source = SubtitleSource(str(subtitle_dir), DEFAULT_SUBTITLE_EXTENSIONS, [tmp_path])
 
-    found = find_source_subtitles.sync(source, parse_file_info(path=tmp_path / "videos" / video))
+    found = find_source_subtitles.sync(source, number, parse_file_info(path=tmp_path / "videos" / video).cd)
 
     assert [path.name for path in found] == expected
