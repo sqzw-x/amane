@@ -372,7 +372,8 @@ function ActorsIndexPage() {
 
       {isList ? (
         <ActorTable
-          key={listLimit}
+          // 由列表请求本身派生: 可见集合的判定源有 18 个参数, 手写枚举会漏.
+          key={`${listLimit}:${JSON.stringify(actorListQueryFromSearch(search))}`}
           items={listItems}
           isLoading={listQuery.isLoading}
           total={listTotal}

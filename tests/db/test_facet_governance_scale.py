@@ -140,7 +140,26 @@ class TestLargeFacetGovernance:
         hot_id, _shared_id = await _seed_shared_tag(repo)
 
         with _capture_statements(repo) as delete_statements:
-            assert await repo.delete_facet(FacetKind.TAG, hot_id) is True
+            assert (await repo.batch_delete_facets(FacetKind.TAG, [hot_id]))[0] == 1
         assert len(delete_statements.items) < MAX_GOVERNANCE_STATEMENTS
+
+        await _assert_projection_matches_truth(repo)
+
+    async def test_batch_delete_many_facets_keeps_statement_count_flat(self, repo: Repository) -> None:
+        """批量删除: 语句数不随 id 数线性增长 (真值剔除合并为一次, 而非逐条)."""
+        hot_id, shared_id = await _seed_shared_tag(repo)
+        # 每部影片都挂的 50 个 tN 里挑 20 个, 与 hot/shared 一起构成一次多 id 删除.
+        many_ids = [hot_id, shared_id]
+        async with repo._session() as session:
+            rows = (await session.exec(select(Tag.id).where(col(Tag.name).in_([f"t{i}" for i in range(20)])))).all()
+            many_ids += [int(tag_id) for tag_id in rows if tag_id is not None]
+        assert len(many_ids) == 22
+
+        with _capture_statements(repo) as many:
+            deleted, missing = await repo.batch_delete_facets(FacetKind.TAG, many_ids)
+        assert (deleted, missing) == (len(many_ids), 0)
+        assert len(many.items) < MAX_GOVERNANCE_STATEMENTS
+        # 逐条剥离会逼近 FILMS 量级; 批量后只由 id 分块决定, 与命中影片数无关
+        assert len(many.items) < FILMS // 10
 
         await _assert_projection_matches_truth(repo)

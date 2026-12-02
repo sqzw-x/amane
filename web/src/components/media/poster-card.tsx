@@ -85,33 +85,34 @@ export const PosterCard = memo(function PosterCard({
                 </OverlayChip>
               ) : undefined
             }
-          />
-          {/* 与评分同角成组: 左上角被相位水印 (马赛克标记) 占用, 单独放会与它重叠. */}
-          {(item.vr || item.score != null) && (
-            <Group pos="absolute" top={6} right={6} gap={4} wrap="nowrap">
-              {item.vr && <VrOverlayChip />}
-              {item.score != null && (
+            topRight={
+              item.vr || item.score != null ? (
+                <>
+                  {item.vr && <VrOverlayChip />}
+                  {item.score != null && (
+                    <OverlayChip>
+                      <IconStar
+                        size={11}
+                        color="var(--mantine-color-yellow-4)"
+                        fill="var(--mantine-color-yellow-4)"
+                      />
+                      <OverlayChipLabel>{item.score.toFixed(2)}</OverlayChipLabel>
+                    </OverlayChip>
+                  )}
+                </>
+              ) : undefined
+            }
+            bottomRight={
+              releaseLabel ? (
                 <OverlayChip>
-                  <IconStar
-                    size={11}
-                    color="var(--mantine-color-yellow-4)"
-                    fill="var(--mantine-color-yellow-4)"
-                  />
-                  <OverlayChipLabel>{item.score.toFixed(2)}</OverlayChipLabel>
+                  <IconCalendar size={12} color="var(--mantine-color-cyan-3)" />
+                  <OverlayChipLabel ff="monospace" lts={0.3}>
+                    {releaseLabel}
+                  </OverlayChipLabel>
                 </OverlayChip>
-              )}
-            </Group>
-          )}
-          {releaseLabel && (
-            <Box pos="absolute" bottom={6} right={6}>
-              <OverlayChip>
-                <IconCalendar size={12} color="var(--mantine-color-cyan-3)" />
-                <OverlayChipLabel ff="monospace" lts={0.3}>
-                  {releaseLabel}
-                </OverlayChipLabel>
-              </OverlayChip>
-            </Box>
-          )}
+              ) : undefined
+            }
+          />
         </Box>
         <Stack gap={4} p="xs">
           <Text size="sm" fw={600} ff="monospace" lineClamp={1}>

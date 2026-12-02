@@ -70,12 +70,27 @@ async def test_facet_http_actor_rename_merge_delete(client: AsyncClient, repo: R
     doomed = next(
         i["id"] for i in (await client.get("facets/actor?search=Carol")).json()["items"] if i["name"] == "Carol"
     )
-    assert (await client.delete(f"facets/actor/{doomed}", params={"add_rule": "true"})).status_code == 204
+    deleted = await client.post(
+        "facets/actor/batch", json={"facet_ids": [doomed], "action": "delete", "add_rule": True}
+    )
+    assert deleted.status_code == 200
+    assert deleted.json() == {"changed": 1, "unchanged": 0, "missing": 0}
     rules = (await client.get("facets/actor/rules")).json()["items"]
     assert any(r["source_name"] == "Carol" and r["action"] == "block" for r in rules)
     rule = next(r for r in rules if r["source_name"] == "Carol")
-    assert (await client.delete(f"facets/actor/rules/{rule['id']}")).status_code == 204
-    assert (await client.delete("facets/actor/9999")).status_code == 404
+    removed = await client.post("facets/actor/rules/batch/delete", json={"rule_ids": [rule["id"]]})
+    assert removed.status_code == 200
+    assert removed.json() == {"deleted": 1, "missing": 0}
+
+    # 单条删除端点已移除: 删除只经批量入口 (该路径只剩 PATCH 改名, 规则路径整体消失)
+    assert (await client.delete(f"facets/actor/{doomed}")).status_code == 405
+    assert (await client.delete(f"facets/actor/rules/{rule['id']}")).status_code == 404
+    # 不存在的 id 计入 missing 而不是 404
+    assert (await client.post("facets/actor/batch", json={"facet_ids": [9999], "action": "delete"})).json() == {
+        "changed": 0,
+        "unchanged": 0,
+        "missing": 1,
+    }
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -111,8 +126,14 @@ async def test_facet_http_user_tag_and_validation(client: AsyncClient, repo: Rep
 
     doomed = await _tag(repo, "doomed")
     assert doomed.id is not None
-    assert (await client.delete(f"facets/user_tag/{doomed.id}")).status_code == 204
+    assert (await client.post("facets/user_tag/batch", json={"facet_ids": [doomed.id], "action": "delete"})).json() == {
+        "changed": 1,
+        "unchanged": 0,
+        "missing": 0,
+    }
+    # user_tag 无规则, 批量规则端点同样 400
     assert (await client.get("facets/user_tag/rules")).status_code == 400
+    assert (await client.post("facets/user_tag/rules/batch/delete", json={"rule_ids": [1]})).status_code == 400
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -143,7 +164,11 @@ async def test_actor_merge_via_http_carries_user_tags(client: AsyncClient, repo:
     created = await client.post("facets/user_tag", json={"names": ["收藏", "稍后看"]})
     tag_id, later_id = [tag["id"] for tag in created.json()["items"]]
     await repo.apply_actor_user_tags([target, source], [tag_id, later_id], action="attach")
-    assert (await client.delete(f"facets/user_tag/{later_id}")).status_code == 204
+    assert (await client.post("facets/user_tag/batch", json={"facet_ids": [later_id], "action": "delete"})).json() == {
+        "changed": 1,
+        "unchanged": 0,
+        "missing": 0,
+    }
 
     merged = await client.post("facets/actor/merge", json={"target_id": target, "source_ids": [source]})
     assert merged.status_code == 200
@@ -228,6 +253,14 @@ async def test_facet_favorite_http(client: AsyncClient, repo: Repository) -> Non
     # 链接分类 (tag) 与标量分类的列表都带该字段
     assert (await client.get("facets/tag")).json()["items"][0]["is_favorite"] is False
     assert await _facet_id(client, "tag", "FavTag") == tag_id
+
+    # add_rule 只对 delete 生效, 其余动作静默忽略而不报错
+    ignored = await client.post(
+        "facets/studio/batch", json={"facet_ids": [studio_id], "action": "favorite", "add_rule": True}
+    )
+    assert ignored.status_code == 200
+    assert ignored.json() == {"changed": 1, "unchanged": 0, "missing": 0}
+    assert (await client.get("facets/studio/rules")).json()["items"] == []
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -357,3 +390,106 @@ async def test_concurrent_rename_same_name_returns_single_409(client: AsyncClien
     assert sorted(response.status_code for response in responses) == [200, 409]
     conflict = next(response for response in responses if response.status_code == 409)
     assert "合并" in conflict.json()["detail"]
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_facet_batch_delete_http(client: AsyncClient, repo: Repository) -> None:
+    """批量删除: 整批一个事务, add_rule 对整批成立, 不存在与重复 id 分别计入 missing 与去重."""
+    await repo.upsert_metadata(number="HTTP-BD-1", tags=["DelA"], actors=["DelActor"])
+    await repo.upsert_metadata(number="HTTP-BD-2", tags=["DelB", "KeepTag"])
+    del_a = await _facet_id(client, "tag", "DelA")
+    del_b = await _facet_id(client, "tag", "DelB")
+    actor_id = await _facet_id(client, "actor", "DelActor")
+
+    body = {"facet_ids": [del_a, del_b, 9998, 9998], "action": "delete", "add_rule": True}
+    resp = await client.post("facets/tag/batch", json=body)
+    assert resp.status_code == 200
+    assert resp.json() == {"changed": 2, "unchanged": 0, "missing": 1}
+    assert (await client.get(f"facets/tag/{del_a}")).status_code == 404
+    assert [i["name"] for i in (await client.get("facets/tag")).json()["items"]] == ["KeepTag"]
+
+    # add_rule 对整批成立: 两个名字都写入了剔除规则
+    rules = {r["source_name"]: r["action"] for r in (await client.get("facets/tag/rules")).json()["items"]}
+    assert rules == {"DelA": "block", "DelB": "block"}
+
+    # 不写规则时不进规则表, 名字在下次刮削时复活
+    off = await client.post("facets/actor/batch", json={"facet_ids": [actor_id], "action": "delete"})
+    assert off.json() == {"changed": 1, "unchanged": 0, "missing": 0}
+    assert (await client.get("facets/actor/rules")).json()["items"] == []
+
+    # 删除不受可收藏限制, 也不改变收藏位语义
+    await repo.upsert_metadata(number="HTTP-BD-3", studio="DelStudio")
+    studio_id = await _facet_id(client, "studio", "DelStudio")
+    assert (await client.post("facets/studio/batch", json={"facet_ids": [studio_id], "action": "delete"})).json() == {
+        "changed": 1,
+        "unchanged": 0,
+        "missing": 0,
+    }
+    # 收藏动作仍只对可收藏分类成立
+    assert (
+        await client.post("facets/actor/batch", json={"facet_ids": [9999], "action": "favorite"})
+    ).status_code == 400
+
+    # 非法请求体: 空列表、超上界、未知动作、未知 kind 都是 422
+    assert (await client.post("facets/tag/batch", json={"facet_ids": [], "action": "delete"})).status_code == 422
+    assert (await client.post("facets/tag/batch", json={"facet_ids": [1], "action": "purge"})).status_code == 422
+    assert (
+        await client.post("facets/not_a_kind/batch", json={"facet_ids": [1], "action": "delete"})
+    ).status_code == 422
+    over_limit = list(range(900_000, 901_001))  # 1001 个, 超出 max_length=1000
+    assert (
+        await client.post("facets/tag/batch", json={"facet_ids": over_limit, "action": "delete"})
+    ).status_code == 422
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_facet_rule_batch_delete_http(client: AsyncClient, repo: Repository) -> None:
+    """规则批量删除: 跨 kind 的 id 计入 missing; 不存在的 id 不报 404."""
+    await repo.upsert_metadata(number="HTTP-RB-1", actors=["RuleA", "RuleB"], tags=["RuleTag"])
+    for name in ("RuleA", "RuleB"):
+        facet_id = await _facet_id(client, "actor", name)
+        assert (
+            await client.post(
+                "facets/actor/batch", json={"facet_ids": [facet_id], "action": "delete", "add_rule": True}
+            )
+        ).status_code == 200
+    tag_id = await _facet_id(client, "tag", "RuleTag")
+    await client.post("facets/tag/batch", json={"facet_ids": [tag_id], "action": "delete", "add_rule": True})
+
+    actor_rules = (await client.get("facets/actor/rules")).json()["items"]
+    rules_by_source = {r["source_name"]: r["id"] for r in actor_rules}
+    other_rule = next(r["id"] for r in (await client.get("facets/tag/rules")).json()["items"])
+    assert set(rules_by_source) == {"RuleA", "RuleB"}
+
+    # 属于其它 kind 的规则 id 与不存在的 id 同样计入 missing, 不跨分类误删
+    body = {"rule_ids": [rules_by_source["RuleA"], other_rule, 9997]}
+    removed = await client.post("facets/actor/rules/batch/delete", json=body)
+    assert removed.status_code == 200
+    assert removed.json() == {"deleted": 1, "missing": 2}
+    assert [r["source_name"] for r in (await client.get("facets/actor/rules")).json()["items"]] == ["RuleB"]
+    assert len((await client.get("facets/tag/rules")).json()["items"]) == 1
+
+    # user_tag 无规则由 _seed 之外的另一条路径覆盖; 此处只验证空列表与超上界
+    assert (await client.post("facets/actor/rules/batch/delete", json={"rule_ids": []})).status_code == 422
+    assert (await client.post("facets/actor/rules/batch/delete", json={"rule_ids": [], "extra": 1})).status_code == 422
+    over_limit = list(range(900_000, 901_001))  # 1001 个, 超出 max_length=1000
+    assert (await client.post("facets/actor/rules/batch/delete", json={"rule_ids": over_limit})).status_code == 422
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_facet_rule_batch_delete_crosses_chunk_boundary(client: AsyncClient, repo: Repository) -> None:
+    """跨过 ``SQL_IN_CHUNK_SIZE`` 时规则批量删除仍按 kind 过滤且计数正确."""
+    await repo.upsert_metadata(number="HTTP-CHUNK-1", actors=[f"ChunkActor{i}" for i in range(3)])
+    for i in range(3):
+        facet_id = await _facet_id(client, "actor", f"ChunkActor{i}")
+        await client.post("facets/actor/batch", json={"facet_ids": [facet_id], "action": "delete", "add_rule": True})
+    ids = [rule["id"] for rule in (await client.get("facets/actor/rules")).json()["items"]]
+    assert len(ids) == 3
+
+    # 中间插入大量不存在的 id, 使请求跨过 500 的 IN 分块边界
+    filler = list(range(9000, 9000 + 600))
+    body = {"rule_ids": [*ids, *filler]}
+    removed = await client.post("facets/actor/rules/batch/delete", json=body)
+    assert removed.status_code == 200
+    assert removed.json() == {"deleted": 3, "missing": len(filler)}
+    assert (await client.get("facets/actor/rules")).json()["items"] == []

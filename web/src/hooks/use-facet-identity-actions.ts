@@ -3,8 +3,8 @@ import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-quer
 import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  deleteFacetMutation,
-  deleteFacetRuleMutation,
+  batchDeleteFacetRulesMutation,
+  batchFacetsMutation,
   listFacetRulesQueryKey,
   mergeFacetsMutation,
   renameFacetMutation,
@@ -23,6 +23,8 @@ export interface UseFacetIdentityActionsOptions {
   mergeNotice?: (target: FacetNamedTarget, count: number) => ReactNode;
   /** 合并成功后清空多选. */
   onMerged?: () => void;
+  /** 删除成功后清空多选: 被删的行已不存在, 留着选择只会让下一次提交整批 missing. */
+  onDeleted?: () => void;
 }
 
 /**
@@ -34,6 +36,7 @@ export function useFacetIdentityActions({
   listQueryKey,
   mergeNotice,
   onMerged,
+  onDeleted,
 }: UseFacetIdentityActionsOptions) {
   const { t } = useTranslation(["metadata", "common"]);
   const queryClient = useQueryClient();
@@ -80,21 +83,49 @@ export function useFacetIdentityActions({
   });
 
   const deleteMutation = useMutation({
-    ...deleteFacetMutation(),
-    onSuccess: () => {
-      notifications.show({
-        message: isUserTag ? t("common:toast.userTagDeleted") : t("common:toast.facetDeleted"),
-        color: "blue",
-      });
+    ...batchFacetsMutation(),
+    onSuccess: (res, variables) => {
+      // 只有写了剔除规则才会在下次刮削后保持删除; 两种结果的文案必须区分.
+      const dropped = variables.body.add_rule === true;
+      // changed 为 0 说明一条都没删掉 (并发删除或陈旧选择), 不能说「已删除」.
+      if (res.changed > 0) {
+        notifications.show({
+          message: isUserTag
+            ? t("common:toast.userTagDeleted")
+            : dropped
+              ? t("common:toast.facetDeletedDropped")
+              : t("common:toast.facetDeleted"),
+          color: "blue",
+        });
+      }
+      if (res.missing > 0) {
+        notifications.show({
+          message: t("manage.batchDeleteMissing", { count: res.missing }),
+          color: "yellow",
+        });
+      }
+      onDeleted?.();
       invalidate();
     },
     onError: fail,
   });
 
+  // 规则弹窗的勾选在 mutation 成功后由 tick 变化清空: 失败时保留, 用户不必重挑.
+  const [rulesDeletedTick, setRulesDeletedTick] = useState(0);
+
   const deleteRuleMutation = useMutation({
-    ...deleteFacetRuleMutation(),
-    onSuccess: () => {
-      notifications.show({ message: t("common:toast.facetRuleDeleted"), color: "blue" });
+    ...batchDeleteFacetRulesMutation(),
+    onSuccess: (res) => {
+      if (res.deleted > 0) {
+        notifications.show({ message: t("common:toast.facetRuleDeleted"), color: "blue" });
+      }
+      if (res.missing > 0) {
+        notifications.show({
+          message: t("manage.batchDeleteMissing", { count: res.missing }),
+          color: "yellow",
+        });
+      }
+      setRulesDeletedTick((v) => v + 1);
       invalidate();
     },
     onError: fail,
@@ -117,11 +148,17 @@ export function useFacetIdentityActions({
     });
   }, [renameTarget, renameValue, renameMutation, kind]);
 
+  /** 批量删除: 单行按钮与多选都走这里, 后者一次请求处理整批. */
   const openDelete = useCallback(
-    async (target: FacetNamedTarget) => {
-      const message = isUserTag
-        ? t("manage.deleteUserTagBody", { name: target.name })
-        : t("manage.deleteFacetBody", { name: target.name });
+    async (targets: FacetNamedTarget[]) => {
+      if (targets.length === 0) return;
+      const ids = targets.map((target) => target.id);
+      const single = targets.length === 1;
+      const message = single
+        ? isUserTag
+          ? t("manage.deleteUserTagBody", { name: targets[0].name })
+          : t("manage.deleteFacetBody", { name: targets[0].name })
+        : t("manage.deleteFacetsBody", { count: targets.length });
       if (isUserTag) {
         const ok = await confirm({
           title: t("common:actions.delete"),
@@ -129,10 +166,10 @@ export function useFacetIdentityActions({
           confirmLabel: t("common:actions.delete"),
         });
         if (!ok) return;
-        deleteMutation.mutate({ path: { kind, facet_id: target.id } });
+        deleteMutation.mutate({ path: { kind }, body: { facet_ids: ids, action: "delete" } });
         return;
       }
-      // 用户标签不进规则表, 没有这个选项.
+      // 用户标签不进规则表, 没有这个选项; add_rule 是请求级选项, 对整批统一成立.
       const { ok, checked } = await confirmWithCheckbox({
         title: t("common:actions.delete"),
         message,
@@ -140,7 +177,10 @@ export function useFacetIdentityActions({
         checkbox: { label: t("manage.deleteFacetAddRule") },
       });
       if (!ok) return;
-      deleteMutation.mutate({ path: { kind, facet_id: target.id }, query: { add_rule: checked } });
+      deleteMutation.mutate({
+        path: { kind },
+        body: { facet_ids: ids, action: "delete", add_rule: checked },
+      });
     },
     [isUserTag, t, deleteMutation, kind],
   );
@@ -173,6 +213,7 @@ export function useFacetIdentityActions({
     [mergeNotice, mergeMutation, kind, t],
   );
 
+  // 规则删除在弹窗内自带 loading, 不进 busy: 否则背景列表的批量按钮会一起转圈.
   const busy = renameMutation.isPending || mergeMutation.isPending || deleteMutation.isPending;
 
   return {
@@ -189,8 +230,11 @@ export function useFacetIdentityActions({
     deletePending: deleteMutation.isPending,
     openMerge,
     mergePending: mergeMutation.isPending,
-    deleteRule: (ruleId: number) => deleteRuleMutation.mutate({ path: { kind, rule_id: ruleId } }),
+    /** 规则删除同样只有批量入口: 单行撤销传单元素数组. */
+    deleteRules: (ruleIds: number[]) =>
+      deleteRuleMutation.mutate({ path: { kind }, body: { rule_ids: ruleIds } }),
     deleteRulePending: deleteRuleMutation.isPending,
+    rulesDeletedTick,
     busy,
   };
 }
