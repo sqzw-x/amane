@@ -54,6 +54,34 @@ def _insert_library(conn: Connection, **templates: str) -> None:
 
 
 class TestMergeTemplates:
+    @pytest.mark.parametrize(
+        ("blank", "dropped"),
+        [(None, True), ("", True), ("   ", True), ("{link_dir}/t.jpg", False)],
+        ids=["NULL", "空串", "空白", "有值"],
+    )
+    def test_blank_columns_not_carried_over(self, alembic_cfg: Config, blank: str | None, dropped: bool) -> None:
+        """旧列的空值表示"未设置", 新结构体九项都拒绝空串, 因此不能原样搬过去.
+
+        上一个 release 的列可空且允许空白, 这些行升级后若保留空串, 启动时的模型校验
+        会直接拒绝, 库打不开.
+        """
+        command.upgrade(alembic_cfg, _PREVIOUS)
+        url = alembic_cfg.get_main_option("sqlalchemy.url")
+        assert url is not None
+        engine = create_engine(url)
+
+        with engine.begin() as conn:
+            _insert_library(conn, video_template="{n}/{n}.mp4", thumb_template=blank or "")
+
+        command.upgrade(alembic_cfg, _TARGET)
+
+        with engine.connect() as conn:
+            raw = conn.execute(text("SELECT templates FROM libraries")).scalar()
+        stored = raw if isinstance(raw, dict) else json.loads(raw or "{}")
+        assert stored["video"] == "{n}/{n}.mp4"
+        assert ("thumb" in stored) is not dropped
+        assert all(value.strip() for value in stored.values())
+
     def test_upgrade_keeps_values(self, alembic_cfg: Config) -> None:
         command.upgrade(alembic_cfg, _PREVIOUS)
         url = alembic_cfg.get_main_option("sqlalchemy.url")

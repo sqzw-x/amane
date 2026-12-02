@@ -51,11 +51,8 @@ export function TemplateField({
   variant,
 }: FieldProps<JSONSchemaObject>) {
   const id = useFieldDomId(name);
-  const { catalog, defaults } = useTemplateCatalog();
+  const { catalog } = useTemplateCatalog();
   const nullable = isNullable(schema);
-  // 字段名末段即模板键; 预设页面板与媒体库页对同一键取同一默认值.
-  const fieldKey = name.slice(name.lastIndexOf(".") + 1);
-  const fallback = defaults[fieldKey] ?? undefined;
 
   return (
     <form.Field name={name}>
@@ -70,7 +67,7 @@ export function TemplateField({
           <TemplateInput
             id={id}
             catalog={catalog}
-            placeholder={fallback}
+            placeholder={undefined}
             value={typeof field.state.value === "string" ? field.state.value : ""}
             onChange={(event) =>
               field.handleChange(event.currentTarget.value || (nullable ? null : ""))

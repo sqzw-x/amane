@@ -126,22 +126,41 @@ export interface OutputTemplatesForm {
   subtitle: string;
 }
 
-function templatesFormFrom(defaults: OutputTemplates | undefined): OutputTemplatesForm {
+/** schema 未就绪时表单的占位: 全空, 由路由层保证 schema 到达后才建表单. */
+const EMPTY_TEMPLATES: OutputTemplatesForm = {
+  video: "",
+  thumb: "",
+  poster: "",
+  fanart: "",
+  extrafanart: "",
+  extrafanart_name: "",
+  nfo: "",
+  trailer: "",
+  subtitle: "",
+};
+
+/** 后端给出的模板组已含全部九项: 直接映射, 不在前端补默认值. */
+function templatesFormFrom(source: OutputTemplates): OutputTemplatesForm {
   return {
-    video: defaults?.video ?? "{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}",
-    thumb: defaults?.thumb ?? "",
-    poster: defaults?.poster ?? "",
-    fanart: defaults?.fanart ?? "",
-    extrafanart: defaults?.extrafanart ?? "",
-    extrafanart_name: defaults?.extrafanart_name ?? "",
-    nfo: defaults?.nfo ?? "",
-    trailer: defaults?.trailer ?? "",
-    subtitle: defaults?.subtitle ?? "",
+    video: source.video ?? "",
+    thumb: source.thumb ?? "",
+    poster: source.poster ?? "",
+    fanart: source.fanart ?? "",
+    extrafanart: source.extrafanart ?? "",
+    extrafanart_name: source.extrafanart_name ?? "",
+    nfo: source.nfo ?? "",
+    trailer: source.trailer ?? "",
+    subtitle: source.subtitle ?? "",
   };
 }
 
-export function emptyLibraryForm(schema?: PathTemplateSchemaResponse | null): LibraryFormState {
-  const defaults = schema?.templates_default;
+/**
+ * 新建表单的初值.
+ *
+ * schema 必须已就绪: 模板组与字幕扩展名的初值都由后端给出, 前端不另存一份默认值.
+ * 调用方须等 `getPathTemplateSchema` 返回后再建表单, 否则会填进空值.
+ */
+export function emptyLibraryForm(schema: PathTemplateSchemaResponse): LibraryFormState {
   return {
     name: "",
     path: "",
@@ -156,10 +175,8 @@ export function emptyLibraryForm(schema?: PathTemplateSchemaResponse | null): Li
     trailer_pattern: "(?i)trailer",
     blacklist_patterns: "",
     min_file_size: 0,
-    subtitle_extensions: (
-      schema?.subtitle_extensions_default ?? [".srt", ".ass", ".ssa", ".vtt", ".sub"]
-    ).join(", "),
-    templates: templatesFormFrom(defaults),
+    subtitle_extensions: schema.subtitle_extensions_default.join(", "),
+    templates: templatesFormFrom(schema.templates_default),
     templates_preset: null,
     automation: "scrape",
     auto_organize: false,
@@ -186,7 +203,10 @@ export function libraryFormFromResponse(lib: LibraryResponse): LibraryFormState 
     min_file_size: lib.min_file_size ?? 0,
     subtitle_extensions: lib.subtitle_extensions?.join(", ") ?? "",
     // 引用形态只保留 ID; 字面量形态才填充本地取值, 两者互斥.
-    templates: templatesFormFrom(lib.templates?.templates ?? undefined),
+    // 引用形态下本地取值为空, 显示由 presetTemplates 提供; 回退只用于尚未加载 schema 的瞬间.
+    templates: lib.templates?.templates
+      ? templatesFormFrom(lib.templates.templates)
+      : EMPTY_TEMPLATES,
     templates_preset: lib.templates?.preset?.id ?? null,
     automation: lib.automation,
     auto_organize: lib.auto_organize,
@@ -214,18 +234,6 @@ export function parseBlacklistPatterns(s: string): string[] {
 /** 模板组已就绪: 引用预设时不需要本地视频模板. */
 export function templatesReady(form: LibraryFormState): boolean {
   return form.templates_preset !== null || form.templates.video.trim() !== "";
-}
-
-/** 预设内容只有显式写过的字段; 其余留给默认值, 与库列为 None 时的语义一致. */
-function contentToTemplates(content: Record<string, unknown>): OutputTemplates {
-  const out: OutputTemplates = { video: "" };
-  for (const key of Object.keys(content)) {
-    const value = content[key];
-    if (typeof value === "string") {
-      Object.assign(out, { [key]: value });
-    }
-  }
-  return out;
 }
 
 /**
@@ -328,11 +336,11 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
     () => templateCatalogFromPlaceholders(schema?.placeholders ?? []),
     [schema?.placeholders],
   );
-  const templatesDefault = schema?.templates_default;
   const presetsQuery = usePresets();
   const presetTemplates = useMemo(() => {
     const selected = presetsQuery.data?.items.find((item) => item.id === value.templates_preset);
-    return selected ? contentToTemplates(selected.content) : null;
+    // 后端返回的 content 已补齐缺省值, 直接映射即可.
+    return selected ? templatesFormFrom(selected.content as OutputTemplates) : null;
   }, [presetsQuery.data, value.templates_preset]);
 
   const copyPlaceholder = async (name: string) => {
@@ -591,20 +599,11 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
           <Accordion.Control>{t("advancedTemplates")}</Accordion.Control>
           <Accordion.Panel>
             <Stack gap="sm">
-              <Text size="xs" c="dimmed">
-                {t("advancedTemplatesHint")}
-              </Text>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                 {OPTIONAL_TEMPLATE_KEYS.map((key) => (
                   <TemplateInput
                     key={key}
                     label={t(TPL_I18N[key])}
-                    description={
-                      templatesDefault?.[key]
-                        ? t("optionalTemplateDefault", { default: templatesDefault[key] })
-                        : undefined
-                    }
-                    placeholder={templatesDefault?.[key] ?? undefined}
                     catalog={catalog}
                     value={templatesValue(value, presetTemplates, key)}
                     readOnly={value.templates_preset !== null}

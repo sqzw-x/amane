@@ -4,9 +4,9 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from ..enums import ActorGender, LinkMode
 from ..parsing.file_info import FileInfo
@@ -57,7 +57,14 @@ def normalize_link_template(value: str | None) -> str | None:
 
 
 def validate_path_template(value: str) -> str:
-    """空串合法."""
+    """空串拒绝.
+
+    空串渲染成空路径, 与基准目录拼接后落在库根: 视频模板会命中"解析为库根目录"的检查,
+    附属模板则把多个产物写到同一个位置互相覆盖. 缺省值由字段默认值提供, 不需要空串来表达
+    "用默认".
+    """
+    if not value.strip():
+        raise ValueError("模板不能为空")
     Parser(value).parse()
     return value
 
@@ -85,7 +92,11 @@ def _unsupported_index_placeholder(template: str) -> str | None:
 
 
 def validate_extrafanart_name_template(value: str) -> str:
-    """剧照文件名必须落在目录内, 且带序号占位符, 否则多张剧照写成一个文件. 空串表示用默认值."""
+    """剧照文件名必须落在目录内, 且带序号占位符, 否则多张剧照写成一个文件.
+
+    空白一律归一成缺省值: 该字段只能是文件名, 空串没有可表达的语义, 因此不加 min_length
+    —— 那会把"留空即用默认"变成校验失败.
+    """
     if not value.strip():
         return value
     Parser(value).parse()
@@ -104,10 +115,15 @@ def validate_extrafanart_name_template(value: str) -> str:
 
 
 PathTemplate = Annotated[
-    str, AfterValidator(validate_path_template), Field(json_schema_extra={"x-widget": TEMPLATE_WIDGET})
+    str,
+    # min_length 让空串在 schema 层就表达出来, 界面因此能在输入时直接提示, 不必等 422.
+    Field(min_length=1, json_schema_extra={"x-widget": TEMPLATE_WIDGET}),
+    AfterValidator(validate_path_template),
 ]
 ExtrafanartNameTemplate = Annotated[
-    str, AfterValidator(validate_extrafanart_name_template), Field(json_schema_extra={"x-widget": TEMPLATE_WIDGET})
+    str,
+    AfterValidator(validate_extrafanart_name_template),
+    Field(json_schema_extra={"x-widget": TEMPLATE_WIDGET}),
 ]
 
 
@@ -117,8 +133,7 @@ class OutputTemplates(BaseModel):
     定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.
     库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.
 
-    九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落. 旧数据里的 `null` 由下面的
-    归一校验器补成缺省值 —— 它曾经表示「用默认」, 而不是「不生成」.
+    九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -133,19 +148,6 @@ class OutputTemplates(BaseModel):
     nfo: PathTemplate = NFO_TEMPLATE_DEFAULT
     trailer: PathTemplate = TRAILER_TEMPLATE_DEFAULT
     subtitle: PathTemplate = SUBTITLE_TEMPLATE_DEFAULT
-
-    @model_validator(mode="before")
-    @classmethod
-    def _null_means_default(cls, data: Any) -> Any:
-        """把旧数据里的 `null` 补成缺省值.
-
-        字段曾经可空, 且空表示「用默认」; 现在缺省值即实际值, 归一后使用方不必再回落.
-        只补 `None`, 空串是用户显式写的值 (模板校验允许空串), 语义不同.
-        """
-        if not isinstance(data, dict):
-            return data
-        defaults = _TEMPLATE_DEFAULTS
-        return {key: (defaults.get(key) if value is None else value) for key, value in data.items()}
 
     @field_validator("extrafanart_name")
     @classmethod

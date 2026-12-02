@@ -26,6 +26,21 @@ class PresetUsageResponse(BaseModel):
     """被引用字段的路径, 供前端定位与说明."""
 
 
+def _complete_content(preset: Preset) -> dict[str, Any]:
+    """读取时补齐缺省值, 与 `GET /api/config` 同口径: 存储稀疏, 响应完整.
+
+    库里只存用户改过的键 (写入时剔除默认值, 与 TOML 一致). 若把稀疏内容直接返回,
+    每个使用方都要自己补全, 前端因此会复制一份默认值副本. 补全在这里做一次.
+    """
+    from ...presets.kinds import PRESET_REGISTRY
+
+    kind = PRESET_REGISTRY.get(preset.kind)
+    if kind is None:
+        # 未知类型的内容不可解释; 原样返回, 由使用方按错误处理.
+        return preset.content
+    return {**kind.defaults(), **preset.content}
+
+
 class PresetResponse(BaseModel):
     id: str
     kind: str
@@ -42,7 +57,7 @@ class PresetResponse(BaseModel):
             id=preset.id,
             kind=preset.kind,
             name=preset.name,
-            content=preset.content,
+            content=_complete_content(preset),
             usage=usages or [],
             created_at=preset.created_at,
             updated_at=preset.updated_at,

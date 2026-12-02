@@ -142,8 +142,6 @@
   "fieldStrmContentTemplateHint": "链接方式为 STRM 时有效. 默认写入视频文件绝对路径",
   "fieldInitialRefresh": "创建后立即扫描",
   "advancedTemplates": "附属资源模板",
-  "advancedTemplatesHint": "留空使用默认值",
-  "optionalTemplateDefault": "默认: {{default}}",
   "placeholders": {
     "label": "可用占位符",
     "hint": "点击复制",

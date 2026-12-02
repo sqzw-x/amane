@@ -4407,6 +4407,7 @@ export const LibraryCreateRequestSchema = {
             anyOf: [
                 {
                     type: 'string',
+                    minLength: 1,
                     'x-widget': 'TemplateInput'
                 },
                 {
@@ -4810,6 +4811,7 @@ export const LibraryUpdateRequestSchema = {
             anyOf: [
                 {
                     type: 'string',
+                    minLength: 1,
                     'x-widget': 'TemplateInput'
                 },
                 {
@@ -6815,30 +6817,35 @@ export const OutputTemplatesSchema = {
     properties: {
         video: {
             type: 'string',
+            minLength: 1,
             title: 'Video',
             default: '{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}',
             'x-widget': 'TemplateInput'
         },
         thumb: {
             type: 'string',
+            minLength: 1,
             title: 'Thumb',
             default: '{link_dir}/thumb.jpg',
             'x-widget': 'TemplateInput'
         },
         poster: {
             type: 'string',
+            minLength: 1,
             title: 'Poster',
             default: '{link_dir}/poster.jpg',
             'x-widget': 'TemplateInput'
         },
         fanart: {
             type: 'string',
+            minLength: 1,
             title: 'Fanart',
             default: '{link_dir}/fanart.jpg',
             'x-widget': 'TemplateInput'
         },
         extrafanart: {
             type: 'string',
+            minLength: 1,
             title: 'Extrafanart',
             default: '{link_dir}/extrafanart',
             'x-widget': 'TemplateInput'
@@ -6851,18 +6858,21 @@ export const OutputTemplatesSchema = {
         },
         nfo: {
             type: 'string',
+            minLength: 1,
             title: 'Nfo',
             default: '{link_dir}/{video_name}.nfo',
             'x-widget': 'TemplateInput'
         },
         trailer: {
             type: 'string',
+            minLength: 1,
             title: 'Trailer',
             default: '{link_dir}/trailer.mp4',
             'x-widget': 'TemplateInput'
         },
         subtitle: {
             type: 'string',
+            minLength: 1,
             title: 'Subtitle',
             default: '{link_dir}/{raw_srt_name}.{ext}',
             'x-widget': 'TemplateInput'
@@ -6871,7 +6881,7 @@ export const OutputTemplatesSchema = {
     additionalProperties: false,
     type: 'object',
     title: 'OutputTemplates',
-    description: '整理写出的路径模板组: 一次成套切换的一组值.\n\n定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.\n库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.\n\n九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落. 旧数据里的 `null` 由下面的\n归一校验器补成缺省值 —— 它曾经表示「用默认」, 而不是「不生成」.'
+    description: '整理写出的路径模板组: 一次成套切换的一组值.\n\n定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.\n库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.\n\n九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落.'
 } as const;
 
 export const PathTemplatePlaceholderSchema = {

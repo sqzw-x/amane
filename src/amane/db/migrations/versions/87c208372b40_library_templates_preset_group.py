@@ -47,8 +47,12 @@ def upgrade() -> None:
         sa.text("SELECT id, " + ", ".join(column for _key, column in _TEMPLATE_COLUMNS) + " FROM libraries")
     ).all()
     for row in rows:
+        # 旧列可空, 且空白等价于未设置 (当时靠调用处回落默认值). 新结构体九项都拒绝空串,
+        # 且缺省值即生效值, 因此空白与 NULL 一样按"未设置"跳过, 由字段默认值接管.
         content = {
-            key: row[index + 1] for index, (key, _column) in enumerate(_TEMPLATE_COLUMNS) if row[index + 1] is not None
+            key: row[index + 1]
+            for index, (key, _column) in enumerate(_TEMPLATE_COLUMNS)
+            if isinstance(row[index + 1], str) and row[index + 1].strip()
         }
         conn.execute(
             sa.text("UPDATE libraries SET templates = :content WHERE id = :id"),

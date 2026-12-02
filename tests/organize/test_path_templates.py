@@ -10,6 +10,7 @@ from sys import platform
 from typing import NamedTuple
 
 import pytest
+from pydantic import ValidationError
 
 from amane.db.models import Library, Metadata
 from amane.enums import ActorGender, LinkMode
@@ -571,9 +572,12 @@ class TestResolvePathsEdgeCases:
         # 段尾的点按 Windows 创建结果剥除, 各平台结果一致.
         assert result.video.name == "ABC-123"
 
-    @pytest.mark.parametrize("template", ["", "{raw_relpath}"])
+    @pytest.mark.parametrize("template", ["{raw_relpath}"])
     def test_video_target_library_root_raises(self, media: Path, template: str):
-        """视频路径不能退化为库根目录: 空模板或唯一占位符取值落空时报错, 不按库根名在库外落盘."""
+        """视频路径不能退化为库根目录: 占位符取值落空时报错, 不按库根名在库外落盘.
+
+        空模板本身已在构造期被拒 (见 `TestTemplateDefaultsAreConcrete`), 到不了这里.
+        """
         wp = Library(name="t", path=str(media), templates=OutputTemplates(video=template))
         with pytest.raises(ValueError, match="库根目录"):
             resolve_paths(wp, _meta(), ext="mp4")
@@ -1423,23 +1427,35 @@ class TestTemplateDefaultsAreConcrete:
     """九个模板项都已非空: 缺省值即生效值, 使用方不再各自回落.
 
     历史形态是「字段可空 + 调用处 or DEFAULT」, 那种写法要求每个使用方都记得回落,
-    漏一处就是空路径; 归一校验器把旧数据与用户手写 JSON 里的 null 一并收进缺省值.
+    漏一处就是空路径.
     """
 
     @pytest.mark.parametrize(
         ("payload", "expected"),
         [
             ({}, VIDEO_TEMPLATE_DEFAULT),
-            # 旧数据里 null 表示「用默认」, 不是「不生成」.
-            ({"video": None}, VIDEO_TEMPLATE_DEFAULT),
-            # 空串是校验允许的显式值, 语义与缺省不同, 不替换.
-            ({"video": ""}, ""),
             ({"video": "{number}.{ext}"}, "{number}.{ext}"),
         ],
-        ids=["缺键取缺省", "null 取缺省", "空串保留", "有值照搬"],
+        ids=["缺键取缺省", "有值照搬"],
     )
     def test_video_normalization(self, payload: dict[str, object], expected: str) -> None:
         assert OutputTemplates.model_validate(payload).video == expected
+
+    @pytest.mark.parametrize(
+        ("blank", "error_type"),
+        [
+            # 空串由 schema 层的 min_length 拦下 —— 界面因此能在输入时提示, 不必等 422.
+            ("", "string_too_short"),
+            # 全空白长度不为零, 落到语义校验器.
+            ("   ", "value_error"),
+        ],
+        ids=["空串", "空白"],
+    )
+    def test_blank_video_rejected(self, blank: str, error_type: str) -> None:
+        """空串渲染成空路径, 与基准目录拼接后落在库根: 九个模板项一律拒绝."""
+        with pytest.raises(ValidationError) as exc:
+            OutputTemplates(video=blank)
+        assert exc.value.errors()[0]["type"] == error_type
 
     def test_accessory_templates_default_non_null(self) -> None:
         """附属模板也必须是具体值: 它们的 None 曾经触发调用处回落."""

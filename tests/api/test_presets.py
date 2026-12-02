@@ -28,7 +28,12 @@ class TestPresetCrud:
         created = await _create(client, "动漫", {"video": "{studio}/{number}/{number}.mp4"})
         assert created["id"] == "output_templates.1"
         assert created["kind"] == "output_templates"
-        assert created["content"] == {"video": "{studio}/{number}/{number}.mp4"}
+        # 存储稀疏 (与 TOML 同口径), 响应补全: 每个使用方拿到的是完整取值.
+        assert isinstance(created["content"], dict)
+        content: dict[str, str] = created["content"]
+        assert content["video"] == "{studio}/{number}/{number}.mp4"
+        assert content["thumb"] == "{link_dir}/thumb.jpg"
+        assert len(content) == 9
 
         renamed = await client.patch(f"presets/{created['id']}", json={"name": "动漫模板"})
         assert renamed.status_code == 200
