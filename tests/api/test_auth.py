@@ -19,6 +19,7 @@ from amane.api.routes import API_PREFIX
 from amane.config.token import resolve_api_token, resolve_image_token
 from amane.media import ResourceStore
 from tests.api.conftest import hot_for_tests, ws_app
+from tests.helpers import write_text
 from tests.schema_template import copy_schema
 
 if TYPE_CHECKING:
@@ -47,8 +48,8 @@ def make_token_app(tmp_path: Path, token_env: str | None, image_token_env: str |
     (tmp_path / "files").mkdir(parents=True, exist_ok=True)
     (tmp_path / "logs").mkdir(parents=True, exist_ok=True)
     copy_schema(tmp_path / "data" / "amane.db")
-    (tmp_path / "data" / "config.toml").write_text(
-        tomli_w.dumps(hot_for_tests().model_dump(mode="json", exclude_none=True))
+    write_text(
+        tmp_path / "data" / "config.toml", tomli_w.dumps(hot_for_tests().model_dump(mode="json", exclude_none=True))
     )
     return create_app()
 

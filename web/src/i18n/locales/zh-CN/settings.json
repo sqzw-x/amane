@@ -12,7 +12,11 @@
     "sr": "图像超分",
     "llm": "LLM 翻译",
     "watermark": "水印",
-    "semantic": "语义检索"
+    "semantic": "语义检索",
+    "feature_tags": "功能标签"
+  },
+  "sections": {
+    "feature_tags": "某些功能 (如影片与演员收藏) 以用户标签实现, 可在此指定所用标签. 改名只影响后续标记, 既有标签与已标记的条目保持不变"
   },
   "config": {
     "loadError": "加载配置失败"
@@ -952,6 +956,12 @@
       "auto_maintain": {
         "label": "自动维护",
         "description": "图片变化后立即重算该条目的向量; 打开时模型常驻内存"
+      }
+    },
+    "feature_tags": {
+      "favorite": {
+        "label": "收藏标签",
+        "description": "用于标记影片与演员收藏的用户标签"
       }
     }
   }

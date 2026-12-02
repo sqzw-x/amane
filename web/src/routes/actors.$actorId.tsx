@@ -33,7 +33,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  batchClearActorPersonMutation,
+  batchActorsMutation,
   batchFacetsMutation,
   batchSubmitTasksMutation,
   getActorOptions,
@@ -52,6 +52,7 @@ import { ActorAvatarCropDialog } from "@/components/media/actor-avatar-crop-dial
 import { ActorEditDialog } from "@/components/media/actor-edit-dialog";
 import { ActorUserTags } from "@/components/media/actor-user-tags";
 import { ClearPersonNotice } from "@/components/media/clear-person-notice";
+import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { FanartLightbox } from "@/components/media/fanart-lightbox";
 import { LockChip, LockToggle, type LockProps } from "@/components/media/field-lock";
 import { PosterGrid } from "@/components/media/poster-grid";
@@ -204,10 +205,20 @@ function ActorDetailPage() {
       }),
   });
 
+  const favoriteMutation = useMutation({
+    ...batchActorsMutation(),
+    onSuccess: () => invalidate(),
+    onError: (err) =>
+      notifications.show({
+        message: extractErrorMessage(err, t("common:toast.operationFailed")),
+        color: "red",
+      }),
+  });
+
   const clearMutation = useMutation({
-    ...batchClearActorPersonMutation(),
+    ...batchActorsMutation(),
     onSuccess: (res) => {
-      if (res.cleared > 0) {
+      if ((res.cleared ?? 0) > 0) {
         notifications.show({ message: t("actors.clearPersonDone"), color: "blue" });
         invalidate();
         return;
@@ -324,7 +335,7 @@ function ActorDetailPage() {
       confirmLabel: t("actors.clearPerson"),
     });
     if (!ok) return;
-    clearMutation.mutate({ body: { ids: [id] } });
+    clearMutation.mutate({ body: { ids: [id], action: "clear_person" } });
   }
 
   async function handleSetDisplay(alias: string) {
@@ -394,6 +405,12 @@ function ActorDetailPage() {
           onClear={() => void handleClear()}
           onDelete={() => void handleDelete()}
           onSetDisplay={(alias) => void handleSetDisplay(alias)}
+          favoritePending={favoriteMutation.isPending}
+          onToggleFavorite={() =>
+            favoriteMutation.mutate({
+              body: { ids: [id], action: actor.is_favorite ? "unfavorite" : "favorite" },
+            })
+          }
         />
       ) : null}
 
@@ -473,10 +490,14 @@ function ActorHero({
   onClear,
   onDelete,
   onSetDisplay,
+  onToggleFavorite,
+  favoritePending,
 }: {
   actor: ActorResponse;
   scrapePending: boolean;
   clearPending: boolean;
+  onToggleFavorite: () => void;
+  favoritePending: boolean;
   lockProps: (field: ActorField) => LockProps<ActorField>;
   lockedFields: ReadonlySet<ActorField>;
   allLocked: boolean;
@@ -597,7 +618,15 @@ function ActorHero({
       {/* basis 不能为 0: 换行按 flex-basis 判定, 取 0 时信息列永不换行, 窄屏只会被压成几十像素宽. */}
       <Stack gap="sm" style={{ flex: "1 1 20rem", minWidth: 0 }}>
         <Group gap="sm" align="center">
-          <Title order={2}>{actor.name}</Title>
+          <Group gap="xs" align="center" wrap="nowrap">
+            <Title order={2}>{actor.name}</Title>
+            <FavoriteStarButton
+              isFavorite={actor.is_favorite}
+              loading={favoritePending}
+              iconSize={20}
+              onToggle={onToggleFavorite}
+            />
+          </Group>
           <Badge size="lg" variant="light">
             {t("browse.count", { count: actor.count })}
           </Badge>

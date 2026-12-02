@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -68,6 +69,12 @@ class MetadataListItem(BaseModel):
 
     file_count: int = 0
     file_phase: FilePhaseSummary = Field(default_factory=FilePhaseSummary)
+    is_favorite: bool | None = None
+    """收藏态由功能标签表达, 不是条目列; 列表按页一次查完, 详情单独查.
+
+    三态: 只有列表与详情查询会填它, 单条写接口原样回条目而不查标签, 因此留空表示「本次响应不为
+    收藏态背书」, 与「明确未收藏」的 false 区分开. 客户端写后一律重取列表, 不按响应回填.
+    """
     created_at: datetime | None = None
     updated_at: datetime | None = None
 
@@ -163,16 +170,6 @@ class CropPosterRequest(CropBoxRequest):
     """从封面图按像素框裁切海报 (相对 thumb 当前本地文件像素; 含就地超分后尺寸)."""
 
 
-class MetadataBatchIdsRequest(BaseModel):
-    ids: list[int] = Field(min_length=1, max_length=1000, description="Metadata ID 列表")
-
-
-class MetadataBatchDeleteResponse(BaseModel):
-    deleted: int = Field(description="成功删除的数量")
-    missing: int = Field(description="不存在的 id 数量")
-    skipped: int = Field(default=0, description="请求内重复的 id 数量; 已去重")
-
-
 class MetadataBatchScrapeRequest(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=1000, description="Metadata ID 列表")
     content_type: ContentType | None = Field(
@@ -191,7 +188,45 @@ class MetadataBatchScrapeResponse(BaseModel):
     task_ids: list[int] = Field(description="提交的任务 id 列表")
 
 
+class MetadataBatchAction(StrEnum):
+    """影片批量动作; 全部幂等. 新增动作时 ``MetadataBatchResponse`` 的字段按动作解释."""
+
+    FAVORITE = "favorite"
+    UNFAVORITE = "unfavorite"
+    DELETE = "delete"
+
+
+class MetadataBatchRequest(BaseModel):
+    """对一批影片执行同一动作; 重复 id 去重, 计数以去重后的条目数为准.
+
+    动作信封只有一个 ``ids``: 需要额外参数的动作 (刮削的缓存开关、用户标签的标签 id) 不走这里,
+    仍留在各自的端点上.
+    """
+
+    ids: list[int] = Field(min_length=1, max_length=1000, description="Metadata ID 列表")
+    action: MetadataBatchAction = Field(
+        description="favorite 置为已收藏, unfavorite 置为未收藏, delete 删除条目; 三者均幂等"
+    )
+
+
+class MetadataBatchResponse(BaseModel):
+    """批量动作的结果计数, 字段按 action 解释; 未定义的结果恒为空."""
+
+    changed: int = 0
+    """favorite / unfavorite: 收藏位发生写入的条目数."""
+    unchanged: int = 0
+    """favorite / unfavorite: 已处于目标态的条目数."""
+    deleted: int = 0
+    """delete: 实际删除的条目数."""
+    missing: int = 0
+    """不存在的条目 id 数."""
+    skipped: int = 0
+    """请求内重复的条目 id 数; 已去重."""
+
+
 class MetadataUserTagsRequest(BaseModel):
+    """用户标签挂载; 标签按 id 指定."""
+
     ids: list[int] = Field(min_length=1, max_length=1000, description="Metadata ID 列表")
     user_tag_ids: list[int] = Field(min_length=1, max_length=1000, description="用户标签 ID 列表")
     action: Literal["attach", "detach"] = Field(description="attach 为并入, detach 为移除; 两者均幂等")

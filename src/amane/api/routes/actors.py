@@ -9,12 +9,14 @@ from ...db.models import Actor, FacetKind, SavedQueryEntity, TaskType
 from ...db.repo_types import ActorBrowseItem, ActorBrowseParams, ActorPersonFields, WriteMode
 from ...handlers import ActorScrapePayload
 from ...media import manual_crop_image
+from ...utils.collections import unique_ids
 from ...utils.dates import normalize_calendar_date
 from ...utils.model import to_resp
-from ..deps import RepoDep, RuntimeDep
+from ..deps import ConfigDep, RepoDep, RuntimeDep
 from ..models import (
-    ActorClearPersonBatchRequest,
-    ActorClearPersonBatchResponse,
+    ActorBatchAction,
+    ActorBatchRequest,
+    ActorBatchResponse,
     ActorGenderBatchRequest,
     ActorGenderBatchResponse,
     ActorListResponse,
@@ -29,6 +31,7 @@ from ..models import (
     UserTagResponse,
 )
 from ..models.actors import normalize_actor_locks
+from ..support.feature_tags import favorited_ids
 from .saved_queries import resolve_saved_query_id_subquery
 
 logger = structlog.get_logger()
@@ -95,7 +98,10 @@ async def _actor_user_tags(repo: RepoDep, actor_id: int) -> list[UserTagResponse
 
 
 async def _detail_response(repo: RepoDep, actor: Actor) -> ActorResponse:
-    """详情全量响应: count / 别名 / 用户标签 / raw 均补齐."""
+    """详情全量响应: count / 别名 / 用户标签 / raw 均补齐.
+
+    不含收藏态: 该字段三态, 只有列表与详情查询填它, 写接口原样回条目 (见 ActorResponse).
+    """
     assert actor.id is not None
     item = await repo.get_facet(FacetKind.ACTOR, actor.id)
     count = item.count if item is not None else 0
@@ -105,12 +111,16 @@ async def _detail_response(repo: RepoDep, actor: Actor) -> ActorResponse:
 
 
 @router.get("")
-async def list_actors(repo: RepoDep, params: Annotated[ActorBrowseParams, Query()]) -> ActorListResponse:
+async def list_actors(
+    repo: RepoDep, config: ConfigDep, params: Annotated[ActorBrowseParams, Query()]
+) -> ActorListResponse:
     id_subquery_sql = None
     if params.saved_query_id is not None:
         id_subquery_sql = await resolve_saved_query_id_subquery(repo, params.saved_query_id, SavedQueryEntity.ACTOR)
     items, total = await repo.browse_actors(params, id_subquery_sql=id_subquery_sql)
-    return ActorListResponse(items=[_from_browse(i) for i in items], total=total)
+    favorites = await favorited_ids(repo, config.hot, [item.id for item in items], scope="actor")
+    responses = [_from_browse(item).model_copy(update={"is_favorite": item.id in favorites}) for item in items]
+    return ActorListResponse(items=responses, total=total)
 
 
 @router.post("/batch/user-tags")
@@ -138,21 +148,51 @@ async def batch_actor_gender(req: ActorGenderBatchRequest, repo: RepoDep) -> Act
     return ActorGenderBatchResponse(updated=updated, missing=missing)
 
 
-@router.post("/batch/clear-person")
-async def batch_clear_actor_person(req: ActorClearPersonBatchRequest, repo: RepoDep) -> ActorClearPersonBatchResponse:
-    """批量清空人物档案并解除全部锁 (保留 ``name`` / ``gender``); 不存在的演员 id 计入 missing."""
-    cleared, missing = await repo.batch_clear_actor_person(req.ids)
-    logger.info("actor person batch cleared", cleared=cleared, missing=missing)
-    return ActorClearPersonBatchResponse(cleared=cleared, missing=missing)
+@router.post("/batch")
+async def batch_actors(req: ActorBatchRequest, repo: RepoDep, config: ConfigDep) -> ActorBatchResponse:
+    """对一批演员执行同一动作; 单个事务; 不存在的 id 计入 missing 而不报 404.
+
+    收藏写入配置 ``feature_tags.favorite`` 名的用户标签, 由服务端现解析名称, 调用方不读配置.
+    ``clear_person`` 清空人物档案并解除全部锁 (保留 name / gender).
+    """
+    ids = unique_ids(req.ids)
+    skipped = len(req.ids) - len(ids)
+    match req.action:
+        case ActorBatchAction.FAVORITE | ActorBatchAction.UNFAVORITE:
+            result = await repo.apply_feature_user_tag(
+                ids,
+                name=config.hot.feature_tags.favorite,
+                action="attach" if req.action == ActorBatchAction.FAVORITE else "detach",
+                scope="actor",
+            )
+            logger.info(
+                "actor batch favorite",
+                action=req.action,
+                changed=result.changed,
+                unchanged=result.unchanged,
+                missing=result.missing,
+            )
+            return ActorBatchResponse(
+                changed=result.changed,
+                unchanged=result.unchanged,
+                missing=result.missing,
+                skipped=skipped,
+            )
+        case ActorBatchAction.CLEAR_PERSON:
+            cleared, missing = await repo.batch_clear_actor_person(ids)
+            logger.info("actor person batch cleared", cleared=cleared, missing=missing)
+            return ActorBatchResponse(cleared=cleared, missing=missing, skipped=skipped)
 
 
 @router.get("/{actor_id}")
-async def get_actor(actor_id: int, repo: RepoDep) -> ActorResponse:
+async def get_actor(actor_id: int, repo: RepoDep, config: ConfigDep) -> ActorResponse:
     item = await repo.get_facet(FacetKind.ACTOR, actor_id)
     actor = await repo.get_actor(actor_id)
     if item is None or actor is None:
         raise HTTPException(status_code=404, detail="演员不存在")
-    return await _detail_response(repo, actor)
+    response = await _detail_response(repo, actor)
+    favorites = await favorited_ids(repo, config.hot, [actor_id], scope="actor")
+    return response.model_copy(update={"is_favorite": actor_id in favorites})
 
 
 @router.patch("/{actor_id}")
@@ -190,7 +230,7 @@ async def set_actor_locks(actor_id: int, req: ActorLocksRequest, repo: RepoDep) 
 
 @router.post("/{actor_id}/clear-person", deprecated=True)
 async def clear_actor_person(actor_id: int, repo: RepoDep) -> ActorResponse:
-    """已弃用: 改用 `POST /actors/batch/clear-person` 的单元素列表 (只回计数)."""
+    """已弃用: 改用 `POST /actors/batch` 的 `clear_person` 动作用单元素列表 (只回计数)."""
     actor = await repo.clear_actor_person(actor_id)
     if actor is None:
         raise HTTPException(status_code=404, detail="演员不存在")

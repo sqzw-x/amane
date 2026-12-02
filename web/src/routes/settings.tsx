@@ -119,6 +119,11 @@ function SettingsPage() {
                     {/* Schema 顶层分组名运行时才知, 动态表单例外. */}
                     {t(`tabs.${key}` as never, { defaultValue: key })}
                   </Text>
+                  {t(`sections.${key}` as never, { defaultValue: "" }) ? (
+                    <Text size="sm" c="dimmed" mb="md">
+                      {t(`sections.${key}` as never)}
+                    </Text>
+                  ) : null}
                   <SchemaForm
                     schema={sectionSchema}
                     prefix={key}

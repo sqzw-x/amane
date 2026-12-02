@@ -468,6 +468,9 @@ class WriteMode(StrEnum):
 
 type UserTagLinkAction = Literal["attach", "detach"]
 
+type UserTagScope = Literal["metadata", "actor"]
+"""用户标签挂载的对象种类: 影片与演员两张同形关联表."""
+
 
 class UserTagLinkResult(NamedTuple):
     """用户标签挂载/卸载的结果计数, 三个字段均以条目 id 为单位.
