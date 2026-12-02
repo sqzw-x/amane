@@ -66,7 +66,8 @@ def make_app(
     files_dir.mkdir(parents=True, exist_ok=True)
     hot = hot_for_tests(hot)
     config_path = data_dir / "config.toml"
-    config_path.write_text(tomli_w.dumps(hot.model_dump(mode="json", exclude_none=True)))
+    # 显式 utf-8: 配置含中文默认值时, Windows 的 write_text 会退回 cp1252 并抛 UnicodeEncodeError.
+    config_path.write_text(tomli_w.dumps(hot.model_dump(mode="json", exclude_none=True)), encoding="utf-8")
     copy_schema(data_dir / "amane.db")
 
     return create_app()
