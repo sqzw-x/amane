@@ -1,10 +1,10 @@
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query
 
 from ...db.models import FAVORITE_FACET_KINDS, SCRAPE_FACET_KINDS, FacetKind, FacetSortField, SortOrder
-from ...db.repo_types import FacetItem
+from ...db.repo_types import FacetBatchResult, FacetItem
 from ...utils.model import to_resp
 from ..deps import RepoDep
 from ..models import (
@@ -15,6 +15,8 @@ from ..models import (
     FacetMergeRequest,
     FacetRenameRequest,
     FacetResponse,
+    FacetRuleBatchRequest,
+    FacetRuleBatchResponse,
     FacetRuleListResponse,
     FacetRuleResponse,
     UserTagResponse,
@@ -83,35 +85,39 @@ async def list_facet_rules(kind: FacetKind, repo: RepoDep) -> FacetRuleListRespo
     )
 
 
-@router.delete("/{kind}/rules/{rule_id}", status_code=204)
-async def delete_facet_rule(kind: FacetKind, rule_id: int, repo: RepoDep) -> Response:
-    """删除单条规则; 不回填历史 Metadata."""
+@router.post("/{kind}/rules/batch/delete")
+async def batch_delete_facet_rules(
+    kind: FacetKind, req: FacetRuleBatchRequest, repo: RepoDep
+) -> FacetRuleBatchResponse:
+    """批量删除规则, 单个事务; 不回填历史 Metadata.
+
+    规则是独立实体, 因此不并入分类的动作信封. 动作进路径而非 body: 只有删除一种, 与
+    ``/media/batch/delete`` 同形. 不存在的 id 与不属于该 kind 的 id 都计入 ``missing`` 而不报 404.
+    """
     if kind not in SCRAPE_FACET_KINDS:
         raise HTTPException(status_code=400, detail="该分类不支持规则")
-    try:
-        ok = await repo.delete_facet_rule(kind, rule_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    if not ok:
-        raise HTTPException(status_code=404, detail="规则不存在")
-    logger.info("facet rule deleted", kind=kind, rule_id=rule_id)
-    return Response(status_code=204)
+    deleted, missing = await repo.batch_delete_facet_rules(kind, req.rule_ids)
+    logger.info("facet rules batch deleted", kind=kind, deleted=deleted, missing=missing)
+    return FacetRuleBatchResponse(deleted=deleted, missing=missing)
 
 
 @router.post("/{kind}/batch")
 async def batch_facets(kind: FacetKind, req: FacetBatchRequest, repo: RepoDep) -> FacetBatchResponse:
-    """对一批分类执行同一个动作, 单个事务; 分类不支持收藏返回 400.
+    """对一批分类执行同一个动作, 单个事务.
 
     不存在的 id 计入 ``missing`` 而不报 404 — 批量请求里某个 id 已失效不该让整批无结果. 动作语义
-    与扩展位见 ``FacetBatchAction``.
+    与扩展位见 ``FacetBatchAction``; 收藏类动作要求分类可收藏, 否则 400, 删除不受限.
     """
-    if kind not in FAVORITE_FACET_KINDS:
+    if req.action is not FacetBatchAction.DELETE and kind not in FAVORITE_FACET_KINDS:
         raise HTTPException(status_code=400, detail="该分类不支持收藏")
     match req.action:
         case FacetBatchAction.FAVORITE:
             result = await repo.set_facets_favorite(kind, req.facet_ids, is_favorite=True)
         case FacetBatchAction.UNFAVORITE:
             result = await repo.set_facets_favorite(kind, req.facet_ids, is_favorite=False)
+        case FacetBatchAction.DELETE:
+            changed, missing = await repo.batch_delete_facets(kind, req.facet_ids, add_rule=req.add_rule)
+            result = FacetBatchResult(changed=changed, unchanged=0, missing=missing)
     logger.info(
         "facets batch",
         kind=kind,
@@ -158,20 +164,3 @@ async def rename_facet(kind: FacetKind, facet_id: int, req: FacetRenameRequest, 
         raise HTTPException(status_code=404, detail="分类不存在")
     logger.info("facet renamed", kind=kind, facet_id=facet_id, name=name)
     return _facet_response(item)
-
-
-@router.delete("/{kind}/{facet_id}", status_code=204)
-async def delete_facet(kind: FacetKind, facet_id: int, repo: RepoDep, add_rule: bool = False) -> Response:
-    """删除分类并从 Metadata 真值移除该名字.
-
-    ``add_rule`` 为真时另写剔除规则, 名字不会在下次刮削时复活; 否则只删实体, 由用户显式选择.
-    user_tag 硬删, 不进规则表.
-    """
-    try:
-        ok = await repo.delete_facet(kind, facet_id, add_rule=add_rule)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    if not ok:
-        raise HTTPException(status_code=404, detail="分类不存在")
-    logger.info("facet deleted", kind=kind, facet_id=facet_id)
-    return Response(status_code=204)

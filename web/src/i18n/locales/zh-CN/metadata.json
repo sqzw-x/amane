@@ -169,8 +169,11 @@
     },
     "playbackCopyTimestamp": "复制时间戳",
     "playbackCopyLink": "复制当前时间的链接",
+    "playbackCommentTimestamp": "发送时间戳评论",
     "playbackCopied": "已复制到剪贴板",
-    "playbackCopyFailed": "复制失败"
+    "playbackCopyFailed": "复制失败",
+    "playbackCommentPosted": "已发送时间戳评论",
+    "playbackCommentFailed": "发送评论失败"
   },
   "browse": {
     "title": "分类浏览",
@@ -375,6 +378,8 @@
     "mergeActorDelete": "来源演员会被删除",
     "deleteFacetBody": "将从所有影片中移除「{{name}}」",
     "deleteFacetAddRule": "同时加入剔除名单, 后续刮削时自动剔除",
+    "deleteFacetsBody": "将从所有影片中移除 {{count}} 个分类",
+    "batchDeleteMissing": "{{count}} 项已不存在",
     "deleteUserTagBody": "确定永久删除用户标签 「{{name}}」？将从所有影片上移除该标签",
     "rulesTitle": "分类规则",
     "rulesHint": "刮削时自动按别名重命名并剔除. 移除规则不会影响现有影片",
@@ -384,7 +389,10 @@
     "ruleTarget": "目标",
     "ruleBlock": "剔除",
     "ruleAlias": "别名",
-    "ruleRemove": "移除规则"
+    "ruleRemove": "移除规则",
+    "ruleRemoveSelected": "移除所选 ({{count}})",
+    "ruleDeleteBody": "移除「{{name}}」的规则？现有影片不受影响",
+    "ruleDeleteBodyBatch": "移除 {{count}} 条规则？现有影片不受影响"
   },
   "merge": {
     "title": "对比来源",

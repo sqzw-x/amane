@@ -172,8 +172,11 @@
     },
     "playbackCopyTimestamp": "Copy timestamp",
     "playbackCopyLink": "Copy link to current time",
+    "playbackCommentTimestamp": "Post timestamp comment",
     "playbackCopied": "Copied to clipboard",
-    "playbackCopyFailed": "Copy failed"
+    "playbackCopyFailed": "Copy failed",
+    "playbackCommentPosted": "Timestamp comment posted",
+    "playbackCommentFailed": "Failed to post comment"
   },
   "browse": {
     "title": "Browse",
@@ -400,6 +403,10 @@
     "mergeActorDelete": "Source actors are deleted",
     "deleteFacetBody": "Remove \"{{name}}\" from all titles",
     "deleteFacetAddRule": "Also add to the drop list so later scrapes skip it",
+    "deleteFacetsBody_one": "Remove {{count}} category from all titles",
+    "deleteFacetsBody_other": "Remove {{count}} categories from all titles",
+    "batchDeleteMissing_one": "{{count}} item no longer exists",
+    "batchDeleteMissing_other": "{{count}} items no longer exist",
     "deleteUserTagBody": "Permanently delete user tag \"{{name}}\"? It will be removed from all titles",
     "rulesTitle": "Facet rules",
     "rulesHint": "Scrapes rename by alias and drop excluded names. Removing a rule does not change existing titles",
@@ -409,7 +416,12 @@
     "ruleTarget": "Target",
     "ruleBlock": "Drop",
     "ruleAlias": "Alias",
-    "ruleRemove": "Remove rule"
+    "ruleRemove": "Remove rule",
+    "ruleRemoveSelected_one": "Remove selected ({{count}} rule)",
+    "ruleRemoveSelected_other": "Remove selected ({{count}} rules)",
+    "ruleDeleteBody": "Remove rule for \"{{name}}\"? Existing titles are not changed",
+    "ruleDeleteBodyBatch_one": "Remove {{count}} rule? Existing titles are not changed",
+    "ruleDeleteBodyBatch_other": "Remove {{count}} rules? Existing titles are not changed"
   },
   "merge": {
     "title": "Compare Sources",

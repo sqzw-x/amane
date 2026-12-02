@@ -9,6 +9,8 @@ import type { ReactNode } from "react";
  */
 export const OVERLAY_CHIP_STYLE = {
   zIndex: 1,
+  // 角上放不下时整枚换行, 不压缩自身; 否则 Group 会把文字挤成竖排.
+  flexShrink: 0,
   borderRadius: "var(--mantine-radius-xl)",
   background: "rgba(0, 0, 0, 0.72)",
 } as const;
@@ -37,7 +39,7 @@ interface OverlayChipLabelProps {
 
 export function OverlayChipLabel({ children, ff, lts }: OverlayChipLabelProps) {
   return (
-    <Text size="xs" c="white" fw={700} lh={1} ff={ff} lts={lts}>
+    <Text size="xs" c="white" fw={700} lh={1} ff={ff} lts={lts} style={{ whiteSpace: "nowrap" }}>
       {children}
     </Text>
   );

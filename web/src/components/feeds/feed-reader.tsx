@@ -25,7 +25,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import {
@@ -579,7 +579,8 @@ export function FeedReader({
     return () => document.documentElement.removeEventListener("keydown", onKeyDown);
   }, [moveExpanded]);
 
-  useEffect(() => {
+  // 在绘制前滚动: 收起的旧条目与新条目的滚动落在同一帧, 不会先画出中间态.
+  useLayoutEffect(() => {
     if (navSeq === 0) {
       return;
     }
@@ -587,20 +588,9 @@ export function FeedReader({
     if (index == null) {
       return;
     }
-    let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (cancelled) {
-          return;
-        }
-        pendingScrollIndex.current = null;
-        virtuosoRef.current?.scrollIntoView({ index, align: "start", behavior: "auto" });
-      });
-    });
-    return () => {
-      cancelled = true;
-      cancelAnimationFrame(frame);
-    };
+    pendingScrollIndex.current = null;
+    // scrollIntoView 在条目已可见时不滚动, 键盘导航必须无条件顶到最上方.
+    virtuosoRef.current?.scrollToIndex({ index, align: "start", behavior: "auto" });
   }, [navSeq]);
 
   const renderListEntry = useCallback(
@@ -875,6 +865,8 @@ export function FeedReader({
             style={{ height: "100%" }}
             data={listEntries}
             computeItemKey={(_index, entry) => entry.key}
+            // 上下各预渲染一段: 向上滚动时条目已挂载测量过, 不会先按旧高度定位再被撑开.
+            increaseViewportBy={400}
             itemContent={renderListEntry}
           />
         )}

@@ -2084,10 +2084,11 @@ export const FacetBatchActionSchema = {
     type: 'string',
     enum: [
         'favorite',
-        'unfavorite'
+        'unfavorite',
+        'delete'
     ],
     title: 'FacetBatchAction',
-    description: '分类批量动作; 两个动作都是整体赋值且幂等.\n\n不设逐项取反 (toggle): 多选混合态下点「收藏」必须保持收藏, 取反会取消已收藏的条目. 枚举是\n动作信封的扩展位, 新增动作 (如批量删除) 时 ``FacetBatchResponse`` 的字段按动作解释.'
+    description: '分类批量动作; 三个动作都是整体赋值且幂等.\n\n不设逐项取反 (toggle): 多选混合态下点「收藏」必须保持收藏, 取反会取消已收藏的条目. 枚举是\n动作信封的扩展位, 新增动作时 ``FacetBatchResponse`` 的字段按动作解释.'
 } as const;
 
 export const FacetBatchRequestSchema = {
@@ -2104,7 +2105,13 @@ export const FacetBatchRequestSchema = {
         },
         action: {
             $ref: '#/components/schemas/FacetBatchAction',
-            description: 'favorite 置为已收藏, unfavorite 置为未收藏; 两者均幂等'
+            description: 'favorite 置为已收藏, unfavorite 置为未收藏, delete 删除; 三者均幂等'
+        },
+        add_rule: {
+            type: 'boolean',
+            title: 'Add Rule',
+            description: '仅 delete 生效, 其余动作静默忽略: 整批统一写入剔除规则, 后续刮削不再复活这些名字',
+            default: false
         }
     },
     type: 'object',
@@ -2121,12 +2128,12 @@ export const FacetBatchResponseSchema = {
         changed: {
             type: 'integer',
             title: 'Changed',
-            description: '收藏位确实发生写入的分类数'
+            description: '收藏位或实体确实发生写入的分类数; delete 下为实际删除数'
         },
         unchanged: {
             type: 'integer',
             title: 'Unchanged',
-            description: '已处于目标取值的分类数'
+            description: '已处于目标取值的分类数; delete 下恒为 0'
         },
         missing: {
             type: 'integer',
@@ -2141,7 +2148,7 @@ export const FacetBatchResponseSchema = {
         'missing'
     ],
     title: 'FacetBatchResponse',
-    description: '批量动作的结果计数, 字段按 action 解释; 两个已实现动作下三者之和等于去重后的条目数.'
+    description: '批量动作的结果计数, 字段按 action 解释; 三个已实现动作下三者之和等于去重后的条目数.\n\n`delete` 下 `unchanged` 恒为 0: 删掉的实体不存在「已处于目标态」.'
 } as const;
 
 export const FacetKindSchema = {
@@ -2248,6 +2255,49 @@ export const FacetResponseSchema = {
         'is_favorite'
     ],
     title: 'FacetResponse'
+} as const;
+
+export const FacetRuleBatchRequestSchema = {
+    properties: {
+        rule_ids: {
+            items: {
+                type: 'integer'
+            },
+            type: 'array',
+            maxItems: 1000,
+            minItems: 1,
+            title: 'Rule Ids',
+            description: '规则 ID 列表'
+        }
+    },
+    type: 'object',
+    required: [
+        'rule_ids'
+    ],
+    title: 'FacetRuleBatchRequest',
+    description: '批量删除规则; 重复 id 去重, 使结果计数以去重后的条目数为准.\n\n动作不进 body: 规则只有删除一种批量动作, 动作因此写在路径上.'
+} as const;
+
+export const FacetRuleBatchResponseSchema = {
+    properties: {
+        deleted: {
+            type: 'integer',
+            title: 'Deleted',
+            description: '实际删除的规则数'
+        },
+        missing: {
+            type: 'integer',
+            title: 'Missing',
+            description: '不存在或不属于该分类的规则 id 数'
+        }
+    },
+    type: 'object',
+    required: [
+        'deleted',
+        'missing'
+    ],
+    title: 'FacetRuleBatchResponse',
+    description: '规则批量删除的结果计数; ``deleted`` 与 ``missing`` 之和等于去重后的规则 id 数.'
 } as const;
 
 export const FacetRuleListResponseSchema = {

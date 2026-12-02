@@ -773,7 +773,7 @@ class TestMetadataRepo:
         await repo.update_actor(one.id, aliases=["独有名", "共享名"])
         await repo.update_actor(two.id, aliases=["共享名"])
 
-        await repo.delete_facet(FacetKind.ACTOR, one.id, add_rule=True)
+        await repo.batch_delete_facets(FacetKind.ACTOR, [one.id], add_rule=True)
 
         meta = await repo.upsert_metadata(number="D-2", actors=["独有名", "共享名", "OK"])
         assert meta.actors == ["Two", "OK"]
@@ -782,6 +782,25 @@ class TestMetadataRepo:
         assert {"One", "独有名"} <= by_source
         assert all(r.action == "block" for r in rules if r.source_name in by_source)
         assert "共享名" not in by_source
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_batch_delete_shared_alias_actors_blocks_shared_name(self, repo: Repository):
+        """同批删除两个共享别名的演员: 该别名随之无主, 必须拉黑, 否则重刮复活."""
+        await repo.upsert_metadata(number="D-SH-1", actors=["One", "Two"])
+        one = (await repo.get_actors_by_names(["One"]))[0]
+        two = (await repo.get_actors_by_names(["Two"]))[0]
+        assert one.id is not None and two.id is not None
+        await repo.update_actor(one.id, aliases=["独有名A", "共享名"])
+        await repo.update_actor(two.id, aliases=["独有名B", "共享名"])
+
+        deleted, missing = await repo.batch_delete_facets(FacetKind.ACTOR, [one.id, two.id], add_rule=True)
+        assert (deleted, missing) == (2, 0)
+
+        blocked = {r.source_name for r in await repo.list_facet_rules(FacetKind.ACTOR)}
+        assert {"One", "Two", "独有名A", "独有名B", "共享名"} <= blocked
+
+        refreshed = await repo.upsert_metadata(number="D-SH-2", actors=["共享名", "独有名A", "OK"])
+        assert refreshed.actors == ["OK"]
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_actor_alias_rule_write_guard(self, repo: Repository):
@@ -1429,7 +1448,7 @@ class TestMetadataRepo:
         await repo.set_metadata_locks(meta.id, [MetadataField.ACTORS])
         actors = await repo.get_actors_by_names(["Blocked"])
         assert actors[0].id is not None
-        await repo.delete_facet(FacetKind.ACTOR, actors[0].id, add_rule=True)
+        await repo.batch_delete_facets(FacetKind.ACTOR, [actors[0].id], add_rule=True)
 
         # 绕过 delete 的剔除写回被 block 的名字, 归一路径必须仍剔除.
         async with repo._session() as session:
