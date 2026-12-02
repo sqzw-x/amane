@@ -159,8 +159,8 @@ class _FakeWeb:
         return self._shard
 
 
-def _crawler(web: _FakeWeb) -> MGStageCrawler:
-    return MGStageCrawler(HttpClient(web=cast("WebClient", web), browser=None))
+def _crawler(web: _FakeWeb | AsyncMock) -> MGStageCrawler:
+    return MGStageCrawler(client=HttpClient(web=cast("WebClient", web), browser=None))
 
 
 @pytest.mark.asyncio
@@ -243,10 +243,6 @@ def _page(href: str | None) -> str:
     if href is None:
         return "<html><body></body></html>"
     return f'<html><body><p class="sample_movie_btn"><a href="{href}">样品</a></p></body></html>'
-
-
-def _crawler(web: AsyncMock) -> MGStageCrawler:
-    return MGStageCrawler(client=HttpClient(web=web))
 
 
 @pytest.mark.asyncio
