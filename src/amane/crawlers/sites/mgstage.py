@@ -122,6 +122,8 @@ def parse_catalog(payloads: Sequence[bytes]) -> CatalogIndex:
             if number not in numbers:
                 numbers.append(number)
     return CatalogIndex(by_tail={key: tuple(numbers) for key, numbers in found.items()})
+
+
 #: 详情页只引用播放器页, pid 在其路径末段; 真正的 mp4 地址要再用 pid 换一次.
 _SAMPLE_PID = re.compile(r"/sampleplayer/sampleplayer\.html/([^/?#\"']+)")
 _SAMPLE_RESPONSE = "https://www.mgstage.com/sampleplayer/sampleRespons.php?pid={pid}"
