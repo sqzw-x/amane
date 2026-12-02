@@ -126,8 +126,7 @@
             "muramura": "muramura",
             "heyzo": "heyzo",
             "data18": "data18",
-            "gamma": "gamma",
-            "official_ai": "official-ai"
+            "gamma": "gamma"
           },
           "$": {
             "options": {
@@ -169,7 +168,6 @@
               "heyzo": "heyzo",
               "data18": "data18",
               "gamma": "gamma",
-              "official_ai": "official AI",
               "official_generic": "generic official"
             }
           }
@@ -274,8 +272,7 @@
               "heyzo": "heyzo",
               "official_generic": "generic official",
               "data18": "data18",
-              "gamma": "gamma",
-              "official_ai": "official AI"
+              "gamma": "gamma"
             }
           }
         }
@@ -507,8 +504,7 @@
             "muramura": "muramura",
             "heyzo": "heyzo",
             "data18": "data18",
-            "gamma": "gamma",
-            "official_ai": "official-ai"
+            "gamma": "gamma"
           },
           "$": {
             "options": {
@@ -550,7 +546,6 @@
               "heyzo": "heyzo",
               "data18": "data18",
               "gamma": "gamma",
-              "official_ai": "official AI",
               "official_generic": "generic official"
             }
           }
