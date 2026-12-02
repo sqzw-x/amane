@@ -15,7 +15,7 @@ import {
 } from "react";
 import { proxyImageUrl } from "@/lib/utils";
 import { useQueuedImageUrl } from "@/lib/image-loader";
-import { ProxyImage } from "@/components/media/proxy-image";
+import { BlurFrame } from "@/components/media/blur-frame";
 
 /** 触屏切换的判定: 水平位移超过它, 且明显偏水平 (纵向留给页面滚动). */
 const SWIPE_MIN_DISTANCE_PX = 48;
@@ -263,47 +263,6 @@ interface ThumbStripProps {
 竖版剧照按 ``cover`` 塞进横版格子会被截得没头没尾; 这里把同一张图放大模糊后铺底,
 再把完整画面以 ``contain`` 叠在上面, 两种朝向都能看全.
 */
-function FanartThumb({
-  src,
-  width,
-  height,
-  radius,
-  alt,
-}: {
-  src: string;
-  width: number;
-  height: number;
-  radius: string;
-  alt: string;
-}) {
-  const fill: CSSProperties = { width: "100%", height: "100%", display: "block" };
-  return (
-    <Box style={{ position: "relative", width, height, overflow: "hidden", borderRadius: radius }}>
-      <Box
-        aria-hidden
-        style={{
-          ...fill,
-          position: "absolute",
-          inset: 0,
-          backgroundImage: `url("${src}")`,
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-          // 放大一点, 免得模糊后边角透出底色.
-          transform: "scale(1.2)",
-          filter: "blur(12px)",
-        }}
-      />
-      <ProxyImage
-        src={src}
-        alt={alt}
-        referrerPolicy="no-referrer"
-        style={{ ...fill, position: "relative", objectFit: "contain" }}
-        placeholder={<span style={fill} aria-hidden />}
-      />
-    </Box>
-  );
-}
-
 /** Thumbnail strip that opens FanartLightbox on click. */
 export function FanartStrip({
   images,
@@ -320,10 +279,10 @@ export function FanartStrip({
   const limit = maxVisible ?? images.length;
   const shown = images.slice(0, limit);
   const rest = images.length - shown.length;
-  // 格子尺寸由调用方给; 高度略高于原来的 64: 竖版剧照以 contain 显示时能多留一点画面.
+  // 格子尺寸由调用方给; 默认 144x108 (原 96x64 的 1.5 倍), 密排时也能看清画面.
   // 裁切方式统一为 contain + 模糊底, 因此 thumbStyle 只取宽高, 其余样式不再生效.
-  const width = typeof thumbStyle?.width === "number" ? thumbStyle.width : 96;
-  const height = typeof thumbStyle?.height === "number" ? thumbStyle.height : 72;
+  const width = typeof thumbStyle?.width === "number" ? thumbStyle.width : 144;
+  const height = typeof thumbStyle?.height === "number" ? thumbStyle.height : 108;
   const radius = "var(--mantine-radius-sm)";
 
   function openAt(i: number, e: MouseEvent) {
@@ -357,11 +316,12 @@ export function FanartStrip({
               e.currentTarget.style.borderColor = "transparent";
             }}
           >
-            <FanartThumb
+            <BlurFrame
               src={proxyImageUrl(url) ?? url}
               width={width}
               height={height}
               radius={radius}
+              blur={12}
               alt={`thumb-${i}`}
             />
           </Box>

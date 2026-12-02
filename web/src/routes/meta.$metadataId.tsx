@@ -62,6 +62,7 @@ import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { LockChip, LockToggle, type LockProps } from "@/components/media/field-lock";
 import { UserTagActions } from "@/components/media/user-tag-add";
 import { VrBadge } from "@/components/media/vr-badge";
+import { BlurFrame } from "@/components/media/blur-frame";
 import { FanartLightbox, FanartStrip } from "@/components/media/fanart-lightbox";
 import { FilePhaseBadges, FilePhaseOverlay } from "@/components/media/file-phase-badges";
 import { PosterCropDialog } from "@/components/media/poster-crop-dialog";
@@ -411,6 +412,8 @@ function TitleDetailPage() {
   const coverSrc =
     thumbSrc && !thumbBroken ? thumbSrc : posterSrc && !posterBroken ? posterSrc : null;
   const coverUrl = proxyImageUrl(coverSrc);
+  // 海报与封面在多数站点是不同的两张图; 同名时不重复展示.
+  const posterUrl = proxyImageUrl(posterSrc);
   const coverFailed = Boolean((thumbSrc || posterSrc) && !coverUrl);
   // 取成局部量, 供播放分支在回调里引用 (属性访问的收窄不进闭包).
   const trailerUrl = item.trailer_url ?? null;
@@ -492,6 +495,9 @@ function TitleDetailPage() {
     <Stack gap="md" pb="calc(var(--amane-vh) * 0.1)">
       <Group align="flex-start" wrap="wrap" gap="lg" style={{ flexDirection: "row-reverse" }}>
         <Stack gap="xs" style={{ flex: "3 1 360px", minWidth: 280 }}>
+          {posterUrl && posterSrc !== coverSrc && (
+            <BlurFrame src={posterUrl} alt={`${item.number} 海报`} height={340} blur={20} />
+          )}
           <div
             style={{
               position: "relative",
