@@ -258,6 +258,52 @@ interface ThumbStripProps {
   empty?: ReactNode;
 }
 
+/** 单张剧照缩略图: 模糊底铺满, 完整图居中.
+
+竖版剧照按 ``cover`` 塞进横版格子会被截得没头没尾; 这里把同一张图放大模糊后铺底,
+再把完整画面以 ``contain`` 叠在上面, 两种朝向都能看全.
+*/
+function FanartThumb({
+  src,
+  width,
+  height,
+  radius,
+  alt,
+}: {
+  src: string;
+  width: number;
+  height: number;
+  radius: string;
+  alt: string;
+}) {
+  const fill: CSSProperties = { width: "100%", height: "100%", display: "block" };
+  return (
+    <Box style={{ position: "relative", width, height, overflow: "hidden", borderRadius: radius }}>
+      <Box
+        aria-hidden
+        style={{
+          ...fill,
+          position: "absolute",
+          inset: 0,
+          backgroundImage: `url("${src}")`,
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+          // 放大一点, 免得模糊后边角透出底色.
+          transform: "scale(1.2)",
+          filter: "blur(12px)",
+        }}
+      />
+      <ProxyImage
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        style={{ ...fill, position: "relative", objectFit: "contain" }}
+        placeholder={<span style={fill} aria-hidden />}
+      />
+    </Box>
+  );
+}
+
 /** Thumbnail strip that opens FanartLightbox on click. */
 export function FanartStrip({
   images,
@@ -274,14 +320,11 @@ export function FanartStrip({
   const limit = maxVisible ?? images.length;
   const shown = images.slice(0, limit);
   const rest = images.length - shown.length;
-  const size: CSSProperties = {
-    width: 96,
-    height: 64,
-    objectFit: "cover",
-    borderRadius: "var(--mantine-radius-sm)",
-    display: "block",
-    ...thumbStyle,
-  };
+  // 格子尺寸由调用方给; 高度略高于原来的 64: 竖版剧照以 contain 显示时能多留一点画面.
+  // 裁切方式统一为 contain + 模糊底, 因此 thumbStyle 只取宽高, 其余样式不再生效.
+  const width = typeof thumbStyle?.width === "number" ? thumbStyle.width : 96;
+  const height = typeof thumbStyle?.height === "number" ? thumbStyle.height : 72;
+  const radius = "var(--mantine-radius-sm)";
 
   function openAt(i: number, e: MouseEvent) {
     e.stopPropagation();
@@ -314,12 +357,12 @@ export function FanartStrip({
               e.currentTarget.style.borderColor = "transparent";
             }}
           >
-            <ProxyImage
+            <FanartThumb
               src={proxyImageUrl(url) ?? url}
+              width={width}
+              height={height}
+              radius={radius}
               alt={`thumb-${i}`}
-              referrerPolicy="no-referrer"
-              style={size}
-              placeholder={<span style={size} aria-hidden />}
             />
           </Box>
         ))}
@@ -330,7 +373,7 @@ export function FanartStrip({
             onClick={(e) => openAt(shown.length, e)}
             style={{
               padding: "0 8px",
-              height: size.height ?? 64,
+              height,
               border: "1px dashed var(--mantine-color-default-border)",
               borderRadius: "var(--mantine-radius-sm)",
               cursor: "zoom-in",
