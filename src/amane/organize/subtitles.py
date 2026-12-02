@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..enums import ActorGender, MoveMode
-from ..parsing import FileInfo, parse_file_info
+from ..parsing import FileInfo, SubtitleIndex, parse_file_info
 from ..utils.path import is_any_descendant, is_name_surrogate_dir, resolved_path
 from ..utils.threads import in_thread
 from .file import PlaceOutcome, execute_organize
@@ -21,12 +21,11 @@ logger = structlog.get_logger()
 
 
 @in_thread
-def discover_subtitles(video_path: Path, extensions: Sequence[str], video: FileInfo) -> list[Path]:
-    """只检查直接父目录, 不递归; 扩展名大小写不敏感. 空扩展名列表不发现. 多个字幕全部返回, 不挑主字幕.
+def discover_subtitles(video_path: Path, extensions: Sequence[str]) -> list[Path]:
+    """视频同层 (不递归) 的关联字幕; 空扩展名列表不发现.
 
-    字幕只解析文件名 (`parse_file_info(text=...)`, 不依据目录、不使用路径回退).
-    解析出番号时必须与当前视频番号相同 (忽略大小写), 再按分集配对;
-    解析不出番号时回退独立目录规则: 有分集标记的跟当前视频同号, 解析不出的跟无分集或 CD1.
+    判定见 `parsing.file_info.SubtitleIndex`, 与中字标记同源. 字幕只解析文件名 (`text=` 入参),
+    否则 `chs.srt` 会被当成番号. 多个字幕全部返回, 不挑主字幕.
     """
     exts = {e.lower() for e in extensions}
     if not exts:
@@ -35,20 +34,15 @@ def discover_subtitles(video_path: Path, extensions: Sequence[str], video: FileI
     if not parent.is_dir():
         return []
 
-    found: list[Path] = []
-    for child in parent.iterdir():
-        if not child.is_file() or child == video_path:
-            continue
-        if child.suffix.lower() not in exts:
-            continue
-        if _belongs(video, parse_file_info(text=child.name)):
-            found.append(child)
+    siblings = [child for child in parent.iterdir() if child.is_file()]
+    matched = SubtitleIndex([child.name for child in siblings], exts).find(video_path)
+    found = [parent / name for name in matched]
     found.sort(key=lambda p: p.name.casefold())
     return found
 
 
 class SubtitleSource:
-    """每个整理任务按需索引一次补齐目录, 只收录带番号的字幕."""
+    """每个整理任务按需索引一次补齐目录."""
 
     def __init__(self, directory: str, extensions: Sequence[str], safe_dirs: Sequence[Path] | None) -> None:
         self.directory = directory
@@ -56,8 +50,8 @@ class SubtitleSource:
         self.safe_dirs = safe_dirs
 
     @cached_property
-    def by_number(self) -> dict[str, list[tuple[Path, FileInfo]]]:
-        entries: dict[str, list[tuple[Path, FileInfo]]] = defaultdict(list)
+    def paths_by_name(self) -> dict[str, list[Path]]:
+        entries: dict[str, list[Path]] = defaultdict(list)
         root = resolved_path(Path(self.directory).expanduser())
         if self.safe_dirs is not None and not is_any_descendant(root, *self.safe_dirs):
             logger.warning("subtitle source outside safe directories", path=str(root))
@@ -72,17 +66,20 @@ class SubtitleSource:
                 path = directory / name
                 if path.suffix.lower() not in self.extensions or not path.is_file(follow_symlinks=False):
                     continue
-                info = parse_file_info(text=name)
-                if info.number is not None:
-                    entries[info.number.casefold()].append((path, info))
+                entries[name].append(path)
         return entries
+
+    @cached_property
+    def index(self) -> SubtitleIndex:
+        return SubtitleIndex(self.paths_by_name, self.extensions)
 
 
 @in_thread
-def find_source_subtitles(source: SubtitleSource, video: FileInfo) -> list[Path]:
-    if not source.extensions or video.number is None:
+def find_source_subtitles(source: SubtitleSource, video_path: Path) -> list[Path]:
+    # 补齐目录只按番号关联; SubtitleIndex 对有番号的视频只查同番号字幕.
+    if not source.extensions or parse_file_info(text=video_path.name).number is None:
         return []
-    found = [path for path, info in source.by_number.get(video.number.casefold(), []) if _belongs(video, info)]
+    found = [path for name in source.index.find(video_path) for path in source.paths_by_name[name]]
     return sorted(found, key=lambda path: (path.name.casefold(), str(path)))
 
 
@@ -141,15 +138,3 @@ def place_subtitles(
             case PlaceOutcome.FAILED:
                 logger.warning("subtitle organize failed", source=str(sub), dest=str(dest), error=result.error)
     return conflicted
-
-
-def _belongs(video: FileInfo, sub: FileInfo) -> bool:
-    if sub.number is not None and (video.number is None or sub.number.casefold() != video.number.casefold()):
-        return False
-    return _cd_belongs(video.cd, sub.cd)
-
-
-def _cd_belongs(video_cd: int | None, sub_cd: int | None) -> bool:
-    if sub_cd == video_cd:
-        return True
-    return video_cd == 1 and sub_cd is None

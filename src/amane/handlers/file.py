@@ -132,9 +132,9 @@ async def execute_file_operations(
     subtitles: list[Path] = []
     subtitle_mode = move_mode
     if library is not None:
-        subtitles = await discover_subtitles(source_path, library.subtitle_extensions, file_info)
+        subtitles = await discover_subtitles(source_path, library.subtitle_extensions)
         if not subtitles and subtitle_source is not None:
-            subtitles = await find_source_subtitles(subtitle_source, file_info)
+            subtitles = await find_source_subtitles(subtitle_source, source_path)
             subtitle_mode = MoveMode.COPY
 
     org_result = await execute_organize(
