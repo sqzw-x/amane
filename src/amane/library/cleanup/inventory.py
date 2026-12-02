@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
-from ...parsing import has_subtitle_in_dir, parse_file_info
+from ...parsing import has_subtitle_in_dir
 from ...utils.path import is_name_surrogate, path_key
 from ...utils.threads import in_thread
 from ..rules import TRASH_DIRNAME
@@ -486,9 +486,7 @@ def _walk(
         state.media[media_start:] = [
             replace(
                 hit,
-                has_companion_subtitle=has_subtitle_in_dir(
-                    parse_file_info(hit.path), level_siblings, (*scan.subtitle_extensions, *scan.media_extensions)
-                ),
+                has_companion_subtitle=has_subtitle_in_dir(hit.path.name, level_siblings, scan.subtitle_extensions),
             )
             for hit in state.media[media_start:]
         ]

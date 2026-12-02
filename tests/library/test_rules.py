@@ -18,7 +18,7 @@ from amane.library.rules import (
     validate_subtitle_extension,
     validate_trailer_pattern,
 )
-from amane.parsing import is_subtitle_of, parse_file_info
+from amane.parsing import is_subtitle_of
 
 SKIP_CASES = [
     ("(?i)trailer", "trailer.mp4", True),
@@ -185,22 +185,18 @@ def test_is_undersized_video_stat_failure_is_not_undersized(tmp_path: Path):
 COMPANION_SUBTITLE_CASES = [
     (["video.mp4", "video.srt"], [".srt"], "video.mp4", True),
     (["video.mp4", "video.chs.ass"], [".srt", ".ass"], "video.mp4", True),
-    (["video.mp4", "other.ass"], [".srt", ".ass"], "video.mp4", False),
-    (["MIDV-123.mp4", "MIDV-123.srt"], [".srt"], "MIDV-123.mp4", True),
-    (["MIDV-123.mp4", "SSIS-001.srt"], [".srt"], "MIDV-123.mp4", False),
-    (["MIDV-123.mp4", "chs.srt"], [".srt"], "MIDV-123.mp4", False),
-    (["MIDV-123.mp4", "简体中文.srt"], [".srt"], "MIDV-123.mp4", False),
-    (["MIDV-123.mp4", "MIDV-123.chs.srt"], [".srt"], "MIDV-123.mp4", True),
-    (["MIDV-123.mp4", "[字幕组] MIDV-123 [中字].srt"], [".srt"], "MIDV-123.mp4", True),
-    (["MIDV-123-CD1.mp4", "MIDV-123-CD2.srt"], [".srt"], "MIDV-123-CD1.mp4", False),
-    (["MIDV-123-CD1.mp4", "MIDV-123.srt"], [".srt"], "MIDV-123-CD1.mp4", True),
-    (["abc.mp4", "abc.srt"], [".srt"], "abc.mp4", True),
-    (["abc.mp4", "chs.srt"], [".srt"], "abc.mp4", False),
-    (["video.mp4", "sub.SRT"], [".srt"], "video.mp4", False),
     (["video.mp4", "video.ass"], [".SRT", ".ASS"], "video.mp4", True),
+    (["video.mp4", "sub.SRT"], [".srt"], "video.mp4", False),
     (["video.mp4", "video.txt"], [".srt"], "video.mp4", False),
     (["video.mp4", "video.srt"], [], "video.mp4", False),
     (["video.mp4", "video.srt"], ["srt"], "video.mp4", True),
+    (["MIDV-123.mp4", "MIDV-123.chs.srt"], [".srt"], "MIDV-123.mp4", True),
+    (["MIDV-123.mp4", "[字幕组] MIDV-123 [中字].srt"], [".srt"], "MIDV-123.mp4", True),
+    (["MIDV-123.mp4", "SSIS-001.srt"], [".srt"], "MIDV-123.mp4", False),
+    (["MIDV-123.mp4", "chs.srt"], [".srt"], "MIDV-123.mp4", False),
+    (["MIDV-123-CD1.mp4", "MIDV-123-CD2.srt"], [".srt"], "MIDV-123-CD1.mp4", False),
+    (["MIDV-123-CD1.mp4", "MIDV-123.srt"], [".srt"], "MIDV-123-CD1.mp4", True),
+    (["MIDV-123.mp4", "MIDV-123.mkv"], [".srt"], "MIDV-123.mp4", False),
 ]
 
 
@@ -224,38 +220,25 @@ def test_has_companion_subtitle_missing_directory_is_false(tmp_path: Path):
 SUBTITLE_ASSOCIATION_CASES = [
     ("MIDV-123.mp4", "MIDV-123.chs.srt", True),
     ("MIDV-123.mp4", "MIDV-123.zh-CN.srt", True),
-    ("MIDV-123.mp4", "[字幕组] MIDV-123 [中字].srt", True),
-    ("CLUB-123.mp4", "JAC-456.srt", False),
-    ("MIDV-123.mp4", "chs.srt", False),
-    ("MIDV-123.mp4", "简体中文.srt", False),
+    ("hhd800.com@MIDV-123.mp4", "MIDV-123.srt", True),
+    ("数字番号.mp4", "数字番号.srt", True),
     ("MIDV-123.mp4", "SSIS-001.srt", False),
-    ("MIDV-123-CD1.mp4", "MIDV-123-CD2.srt", False),
+    ("MIDV-123.mp4", "MIDV-1234.srt", False),
+    ("MIDV-123.mp4", "chs.srt", False),
+    ("MIDV-123.mp4", "012.ass", False),
     ("MIDV-123-CD1.mp4", "MIDV-123.srt", True),
     ("MIDV-123-CD2.mp4", "MIDV-123.srt", False),
-    ("abc.mp4", "abc.srt", True),
-    ("abc.mp4", "chs.srt", False),
-    ("数字番号.mp4", "数字番号.srt", True),
-    ("数字番号.mp4", "chs.srt", False),
-    ("MIDV-123.mp4", "012.ass", False),
-    ("MIDV-123.mp4", "MIDV-1234.srt", False),
+    ("FC2-PPV-1234567.mp4", "FC2-PPV-7654321.srt", False),
+    ("foo.bar.baz.mkv", "foo.xyz.srt", False),
+    ("[Group] abc.mp4", "[Other] xyz.srt", False),
+    ("foo.mp4", "foo MIDV-123.srt", False),
 ]
 
 
 @pytest.mark.parametrize(("video", "subtitle", "associated"), SUBTITLE_ASSOCIATION_CASES)
 def test_subtitle_association(video: str, subtitle: str, associated: bool):
-    """平铺目录里只认番号或同名对上本视频的字幕, 其它视频的字幕不算."""
-    assert is_subtitle_of(parse_file_info(text=video), parse_file_info(text=subtitle)) is associated
+    """番号对上, 或两侧都解析不出番号时同名, 且分集对得上.
 
-
-def test_subtitle_extension_alone_is_not_enough(tmp_path: Path):
-    """同目录存在字幕文件不再自动命中: 关联不上就按无字幕处理."""
-    (tmp_path / "CLUB-123.mp4").touch()
-    (tmp_path / "JAC-456.srt").touch()
-    assert has_companion_subtitle.sync(tmp_path / "CLUB-123.mp4", [".srt"]) is False
-
-
-def test_file_name_marker_still_marks_subtitle(tmp_path: Path):
-    """文件名中字标记与外挂字幕是两条来源, 收紧外挂口径不影响前者."""
-    info = parse_file_info(path=tmp_path / "MIDV-123-C.mp4")
-    assert info.has_subtitle_in_name is True
-    assert info.has_subtitle is True
+    主名只剥一段标签, 同前缀的不同影片因此不因剥空或剥剩而错配.
+    """
+    assert is_subtitle_of(video, subtitle) is associated

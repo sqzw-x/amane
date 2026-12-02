@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..enums import ActorGender, MoveMode
-from ..parsing import FileInfo, is_subtitle_of, parse_file_info
+from ..parsing import FileInfo, is_subtitle_of
 from ..utils.threads import in_thread
 from .file import PlaceOutcome, execute_organize
 from .path_templates import resolve_subtitle_path
@@ -19,10 +19,10 @@ logger = structlog.get_logger()
 
 @in_thread
 def discover_subtitles(video_path: Path, extensions: Sequence[str], video: FileInfo) -> list[Path]:
-    """视频同层 (不递归) 的关联字幕, 扩展名大小写不敏感; 空扩展名列表不发现.
+    """视频同层 (不递归) 的关联字幕; 空扩展名列表不发现.
 
-    关联口径与中字标记同源 (`parsing.file_info.has_subtitle_in_dir`): 番号对上, 或番号解析不出
-    时同名, 两者都受分集约束. 多个字幕全部返回, 不挑主字幕.
+    关联判定与中字标记同源, 见 `parsing.file_info.has_subtitle_in_dir`. 字幕只解析文件名
+    (`text=` 入参), 否则 `chs.srt` 会被当成番号. 多个字幕全部返回, 不挑主字幕.
     """
     exts = {e.lower() for e in extensions}
     if not exts:
@@ -33,9 +33,7 @@ def discover_subtitles(video_path: Path, extensions: Sequence[str], video: FileI
 
     siblings = [child for child in parent.iterdir() if child.is_file() and child != video_path]
     found = [
-        child
-        for child in siblings
-        if child.suffix.lower() in exts and is_subtitle_of(video, parse_file_info(text=child.name))
+        child for child in siblings if child.suffix.lower() in exts and is_subtitle_of(video_path.name, child.name)
     ]
     found.sort(key=lambda p: p.name.casefold())
     return found

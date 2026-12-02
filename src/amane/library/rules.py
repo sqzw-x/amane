@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from pydantic import AfterValidator
 
-from ..parsing.file_info import has_subtitle_in_dir, parse_file_info
+from ..parsing.file_info import has_subtitle_in_dir
 from ..utils.threads import in_thread
 
 if TYPE_CHECKING:
@@ -169,4 +169,4 @@ def has_companion_subtitle(video_path: Path, subtitle_extensions: Sequence[str])
         names = [entry.name for entry in os.scandir(video_path.parent) if entry.is_file()]
     except OSError:
         return False
-    return has_subtitle_in_dir(parse_file_info(path=video_path), names, (*extensions, *MEDIA_EXTENSIONS))
+    return has_subtitle_in_dir(video_path.name, names, extensions)

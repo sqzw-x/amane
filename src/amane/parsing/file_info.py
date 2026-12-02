@@ -345,60 +345,70 @@ def parse_file_info(
 # ---------------------------------------------------------------------------
 
 _BRACKET_TAIL = re.compile(r"[\[\(【（][^\[\]\(\)【】（）]*[\]\)】）]$")
-_TAG_TAIL = re.compile(r"[ ._-](?=[A-Za-z])[A-Za-z][A-Za-z0-9._-]*$")
+_TAG_TAIL = re.compile(r"[ ._-](?=[A-Za-z])[A-Za-z][A-Za-z0-9_-]*$")
 
 
 def subtitle_stem(name: str) -> str:
-    """文件名的主名, 去掉尾部标签段后的小写形式. 只用于同名比对, 不解析番号.
+    """文件名的主名, 去掉尾部标签段后的小写形式; 只用于同名比对, 不解析番号.
 
     ``MIDV-123.chs.srt`` / ``MIDV-123.zh-CN.srt`` / ``[字幕组] MIDV-123 [中字].srt`` 与
-    ``MIDV-123.mp4`` 同名. 标签段必须以字母开头, 否则 ``MIDV-123-CD1`` 的尾段会被当成标签剥掉.
+    ``MIDV-123.mp4`` 同名. 只剥一段且标签不含分隔符: 继续剥会把番号本身吃掉
+    (``FC2-PPV-1234567`` → ``fc2``, ``foo.bar.baz`` → ``foo``), 同主名的不同影片因此错配.
+    主名剥空时不参与同名比对.
     """
     stem = Path(name).stem
-    while True:
-        tag = _BRACKET_TAIL.search(stem) or _TAG_TAIL.search(stem)
-        if tag is None:
-            return stem.casefold()
+    tag = _BRACKET_TAIL.search(stem) or _TAG_TAIL.search(stem)
+    if tag is not None:
         stem = stem[: tag.start()].strip()
+    return stem.casefold()
 
 
-def cd_belongs(video_cd: int | None, sub_cd: int | None) -> bool:
+def cd_belongs(video: FileInfo, sub: FileInfo) -> bool:
     """字幕的分集必须与视频同号; 视频是 CD1 时无分集标记的字幕同样归属它."""
-    if sub_cd == video_cd:
+    if sub.cd == video.cd:
         return True
-    return video_cd == 1 and sub_cd is None
+    return video.cd == 1 and sub.cd is None
 
 
-def is_subtitle_of(video: FileInfo, sub: FileInfo) -> bool:
-    """``sub`` 是否是 ``video`` 的关联字幕: 番号对上, 或番号解析不出时同名, 两者都受分集约束.
+def is_subtitle_of(video_name: str, subtitle_name: str) -> bool:
+    """``subtitle_name`` 是否是 ``video_name`` 的关联字幕; 只看文件名.
 
-    字幕解析出番号而视频没有时不回退到同名: 弱番号的视频 (名字只有数字或汉字) 会与任意字幕错配.
+    两侧番号相同, 或两侧都没有番号且主名相同; 任一成立后还要分集对得上. 一侧有番号而另一侧没有
+    时不比对主名: 弱番号的名字 (只有数字或汉字) 会与任意字幕错配.
+
+    番号只取自文件名: 父目录补出的番号不是这一份文件能对上的.
     """
-    same_number = (
-        video.number is not None and sub.number is not None and sub.number.casefold() == video.number.casefold()
-    )
-    return (same_number or subtitle_stem(video.name) == subtitle_stem(sub.name)) and cd_belongs(video.cd, sub.cd)
+    video = parse_file_info(text=video_name)
+    sub = parse_file_info(text=subtitle_name)
+    if video.number is not None and sub.number is not None:
+        matched = video.number.casefold() == sub.number.casefold()
+    elif video.number is None and sub.number is None:
+        stem = subtitle_stem(video_name)
+        matched = bool(stem) and stem == subtitle_stem(subtitle_name)
+    else:
+        matched = False
+    return matched and cd_belongs(video, sub)
 
 
 def has_subtitle_in_dir(
-    video: FileInfo,
+    video_name: str,
     sibling_names: Iterable[str],
     subtitle_extensions: Collection[str],
 ) -> bool:
-    """同层子项 ``sibling_names`` 中是否有 ``video`` 的关联字幕; 不看语言与内容.
+    """同层子项 ``sibling_names`` 中是否有 ``video_name`` 的关联字幕; 不看语言与内容.
 
     中字标记与整理时的字幕配对共用本函数, 两处因此同口径. 与视频同名的子项先排除 —
-    它就是这个文件本身.
+    它就是这个文件本身. 扩展名只认字幕: 同名的正片是另一部影片, 不是这个视频的字幕.
     """
     candidates = {f".{ext.lower().lstrip('.')}" for ext in subtitle_extensions}
     if not candidates:
         return False
     for name in sibling_names:
-        if name.casefold() == video.name.casefold():
+        if name.casefold() == video_name.casefold():
             continue
         if f".{name.rsplit('.', 1)[-1].casefold()}" not in candidates:
             continue
-        if is_subtitle_of(video, parse_file_info(text=name)):
+        if is_subtitle_of(video_name, name):
             return True
     return False
 
