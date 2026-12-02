@@ -98,6 +98,8 @@ export interface FeedSourcesTableProps {
   page: number;
   sortBy: FeedSourceSortField;
   order: SortOrder;
+  /** 可见集合的标识; 变化时清空多选. 见 useIdSelection. */
+  selectionScope: string;
   onPageChange: (page: number) => void;
   onSort: (field: FeedSourceSortField) => void;
   onEdit: (feed: FeedResponse) => void;
@@ -111,6 +113,7 @@ export function FeedSourcesTable({
   page,
   sortBy,
   order,
+  selectionScope,
   onPageChange,
   onSort,
   onEdit,
@@ -121,7 +124,9 @@ export function FeedSourcesTable({
   const limit = useUIStore((s) => s.pageSizes.feedSources);
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const pageIds = items.map((feed) => feed.id);
-  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
+  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection(
+    `${selectionScope}:${limit}`,
+  );
   const allSelected = isAllSelected(pageIds);
   const [batchKind, setBatchKind] = useState<BatchKind | null>(null);
   const [togglingId, setTogglingId] = useState<number | null>(null);

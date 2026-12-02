@@ -18,14 +18,15 @@ from ...semantic import SemanticUnavailable
 from ...utils.collections import unique_ids
 from ...utils.dates import normalize_calendar_date
 from ...utils.model import to_resp
-from ..deps import RepoDep, RuntimeDep
+from ..deps import ConfigDep, RepoDep, RuntimeDep
 from ..models import (
     CommentResponse,
     CropPosterRequest,
     FilePhaseSummary,
     MergeRequest,
-    MetadataBatchDeleteResponse,
-    MetadataBatchIdsRequest,
+    MetadataBatchAction,
+    MetadataBatchRequest,
+    MetadataBatchResponse,
     MetadataBatchScrapeRequest,
     MetadataBatchScrapeResponse,
     MetadataDetailResponse,
@@ -41,6 +42,7 @@ from ..models import (
     UserTagResponse,
     to_media_file_response,
 )
+from ..support.feature_tags import favorited_ids
 from ..support.metadata_filters import MetadataFilters, parse_metadata_filters, require_known_definition
 from .saved_queries import resolve_saved_query_id_subquery
 
@@ -52,13 +54,18 @@ logger = structlog.get_logger()
 router = APIRouter(prefix="/metadata", tags=["metadata"])
 
 
-async def build_metadata_responses(repo: RepoDep, items: Sequence[Metadata]) -> list[MetadataListItem]:
-    """列表与语义检索共用: 补 file_count / file_phase 聚合; 列表项不含 raw / field_sources."""
+async def build_metadata_responses(
+    repo: RepoDep, items: Sequence[Metadata], *, config: ConfigDep
+) -> list[MetadataListItem]:
+    """列表与语义检索共用: 补 file_count / file_phase 聚合与收藏态; 列表项不含 raw / field_sources."""
     summaries = await repo.summarize_media_by_metadata(items)
+    favorites = await favorited_ids(repo, config.hot, [m.id for m in items if m.id is not None])
     responses: list[MetadataListItem] = []
     for m in items:
         summary = summaries.get(m.id) if m.id is not None else None
-        response = to_resp(MetadataListItem, m)
+        response = to_resp(MetadataListItem, m).model_copy(
+            update={"is_favorite": m.id is not None and m.id in favorites}
+        )
         if summary is not None:
             response = response.model_copy(
                 update={
@@ -89,6 +96,7 @@ async def get_metadata_schema() -> dict:
 async def list_metadata(
     repo: RepoDep,
     runtime: RuntimeDep,
+    config: ConfigDep,
     filters: Annotated[MetadataFilters, Depends(parse_metadata_filters)],
     search: Annotated[str | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -112,6 +120,7 @@ async def list_metadata(
         return await _semantic_list(
             runtime=runtime,
             repo=repo,
+            config=config,
             filters=filters,
             search=search,
             semantic_query=semantic_query,
@@ -149,13 +158,14 @@ async def list_metadata(
         id_subquery_sql=id_subquery_sql,
         random_seed=seed,
     )
-    return MetadataListResponse(items=await build_metadata_responses(repo, items), total=total)
+    return MetadataListResponse(items=await build_metadata_responses(repo, items, config=config), total=total)
 
 
 async def _semantic_list(
     *,
     runtime: RuntimeDep,
     repo: RepoDep,
+    config: ConfigDep,
     filters: MetadataFilters,
     search: str | None,
     semantic_query: str,
@@ -202,7 +212,7 @@ async def _semantic_list(
     items, _ = await repo.list_metadata(ids=ids, limit=len(ids))
     by_id = {item.id: item for item in items}
     ordered = [by_id[hit.metadata_id] for hit in hits if hit.metadata_id in by_id]
-    responses = {response.id: response for response in await build_metadata_responses(repo, ordered)}
+    responses = {response.id: response for response in await build_metadata_responses(repo, ordered, config=config)}
     return MetadataListResponse(
         items=[responses[hit.metadata_id] for hit in hits if hit.metadata_id in responses],
         total=total,
@@ -219,14 +229,40 @@ async def _semantic_list(
     )
 
 
-@router.post("/batch/delete")
-async def batch_delete_metadata(req: MetadataBatchIdsRequest, repo: RepoDep) -> MetadataBatchDeleteResponse:
-    """级联行为与单条删除一致; 重复 id 去重后只处理一次."""
+@router.post("/batch")
+async def batch_metadata(req: MetadataBatchRequest, repo: RepoDep, config: ConfigDep) -> MetadataBatchResponse:
+    """对一批影片执行同一动作; 单个事务; 不存在的 id 计入 missing 而不报 404.
+
+    收藏写入配置 ``feature_tags.favorite`` 名的用户标签, 由服务端现解析名称, 调用方不读配置.
+    删除的级联行为与单条删除一致.
+    """
     ids = unique_ids(req.ids)
-    deleted, missing = await repo.batch_delete_metadata(ids)
     skipped = len(req.ids) - len(ids)
-    logger.info("metadata batch deleted", deleted=deleted, missing=missing, skipped=skipped)
-    return MetadataBatchDeleteResponse(deleted=deleted, missing=missing, skipped=skipped)
+    match req.action:
+        case MetadataBatchAction.FAVORITE | MetadataBatchAction.UNFAVORITE:
+            result = await repo.apply_feature_user_tag(
+                ids,
+                name=config.hot.feature_tags.favorite,
+                action="attach" if req.action == MetadataBatchAction.FAVORITE else "detach",
+            )
+            logger.info(
+                "metadata batch favorite",
+                action=req.action,
+                changed=result.changed,
+                unchanged=result.unchanged,
+                missing=result.missing,
+                skipped=skipped,
+            )
+            return MetadataBatchResponse(
+                changed=result.changed,
+                unchanged=result.unchanged,
+                missing=result.missing,
+                skipped=skipped,
+            )
+        case MetadataBatchAction.DELETE:
+            deleted, missing = await repo.batch_delete_metadata(ids)
+            logger.info("metadata batch deleted", deleted=deleted, missing=missing, skipped=skipped)
+            return MetadataBatchResponse(deleted=deleted, missing=missing, skipped=skipped)
 
 
 @router.post("/batch/scrape", status_code=202)
@@ -308,12 +344,13 @@ async def merge_metadata_entries(req: MetadataMergeEntriesRequest, repo: RepoDep
 
 
 @router.get("/{metadata_id}")
-async def get_metadata(metadata_id: int, repo: RepoDep) -> MetadataDetailResponse:
+async def get_metadata(metadata_id: int, repo: RepoDep, config: ConfigDep) -> MetadataDetailResponse:
     metadata = await repo.get_metadata(metadata_id)
     if metadata is None:
         raise HTTPException(status_code=404, detail="影片不存在")
     # 关联文件 / 用户 tag / 评论 / 分类 id
     files = await repo.get_media_by_metadata_id(metadata_id)
+    favorites = await favorited_ids(repo, config.hot, [metadata_id])
     user_tags = await repo.list_metadata_user_tags(metadata_id)
     comments = await repo.list_comments(metadata_id)
     (
@@ -332,6 +369,7 @@ async def get_metadata(metadata_id: int, repo: RepoDep) -> MetadataDetailRespons
                 "file_phase": _file_phase_resp(
                     summarize_file_phases((file_phase_of(f) for f in files), metadata.content_type)
                 ),
+                "is_favorite": metadata_id in favorites,
             }
         ),
         files=[to_media_file_response(f, metadata.content_type) for f in files],

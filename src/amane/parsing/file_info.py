@@ -187,8 +187,10 @@ _DIGIT_PREFIX_CATALOG = re.compile(r"[A-Z]{1,4}\d{1,4}-\d{2,4}[A-Z]?")
 _DMM_CONCAT = re.compile(r"([A-Z]{2,})00(\d{3})")
 _TMA_NUMBER = re.compile(r"T\d{2}-?\d{3,}")
 _SIX_DIGIT_CATALOG = re.compile(r"(?<!\d)\d{6}[-_]\d{2,4}(?!\d)")
-_WESTERN_PROBE = re.compile(r"([A-Z0-9_]{2,})[-.]2?0?(\d{2}[-.]\d{2}[-.]\d{2})")
-_WESTERN_PARSE = re.compile(r"([A-Z0-9-]{2,})[-_.]2?0?(\d{2}[-.]\d{2}[-.]\d{2})")
+#: 片商名可含 `.` (Tushy.com) 与成对括号 (21SexturyVideo(Pulse)): 两者都是站名的正常写法,
+#: 截断会让检索词退化成 Com / SEXTURYVIDEO. 日期段前用非贪婪匹配, 紧邻日期的一段归片商.
+_WESTERN_PROBE = re.compile(r"([A-Z0-9][A-Z0-9._()]{1,}?)[-_.]2?0?(\d{2}[-.]\d{2}[-.]\d{2})")
+_WESTERN_PARSE = re.compile(r"([A-Z0-9][A-Z0-9._()-]{1,}?)[-_.]2?0?(\d{2}[-.]\d{2}[-.]\d{2})")
 
 _ESCAPE_MARKERS = (
     "4K",
@@ -777,7 +779,8 @@ def _type_of_catalog_id(number: str) -> ContentType:
 
 def _prefix(number: str) -> str:
     upper = number.upper()
-    if m := re.search(r"([A-Za-z0-9-.]{3,})[-_. ]\d{2}\.\d{2}\.\d{2}", number):
+    # 片商名与番号的片商段同口径: 可含 "." 与成对括号, 否则 21SexturyVideo(Pulse) 只取到半截.
+    if m := re.search(r"([A-Za-z0-9-.()]{3,})[-_. ]\d{2}\.\d{2}\.\d{2}", number):
         return m[1].upper()
     if m := re.match(r"(T\d{2})", upper):
         return m[1]

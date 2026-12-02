@@ -23,7 +23,7 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   batchFacetsMutation,
@@ -39,12 +39,122 @@ import { ListToolbar } from "@/components/common/list-toolbar";
 import { SelectionBar } from "@/components/common/selection-bar";
 import { SortableTh } from "@/components/common/sortable-th";
 import { useFacetIdentityActions } from "@/hooks/use-facet-identity-actions";
+import { useLatestRef } from "@/hooks/use-latest-ref";
 import { useIdSelection } from "@/hooks/use-id-selection";
 import { extractErrorMessage } from "@/lib/api-error";
 import { isOneOf } from "@/lib/exhaustive";
 import { FAVORITE_FACET_KINDS } from "@/lib/exhaustive-maps";
 import { useUIStore } from "@/stores/ui";
 import classes from "./catalog-facet-table.module.css";
+
+/**
+ * 单行. 收藏切换后列表重新取数, 未变行因 structuralSharing 保持对象引用, memo 后只重绘被点的那行.
+ */
+interface CatalogFacetRowProps {
+  facet: FacetResponse;
+  kind: FacetKind;
+  isFavoriteKind: boolean;
+  selected: boolean;
+  selectedSet: Set<number>;
+  onToggleOne: (id: number) => void;
+  onRename: (facet: FacetResponse) => void;
+  onMerge: (facet: FacetResponse, ids: Set<number>) => void;
+  onDelete: (facet: FacetResponse) => void;
+}
+
+const CatalogFacetRow = memo(function CatalogFacetRow({
+  facet,
+  kind,
+  isFavoriteKind,
+  selected,
+  selectedSet,
+  onToggleOne,
+  onRename,
+  onMerge,
+  onDelete,
+}: CatalogFacetRowProps) {
+  const { t } = useTranslation(["metadata", "common"]);
+  return (
+    <Table.Tr key={facet.id}>
+      <Table.Td>
+        <Checkbox checked={selected} onChange={() => onToggleOne(facet.id)} />
+      </Table.Td>
+      <Table.Td>
+        <Link
+          to="/catalog/$kind/$facetId"
+          params={{ kind, facetId: String(facet.id) }}
+          style={{ textDecoration: "none", color: "inherit" }}
+        >
+          <Text span c="brand" style={{ cursor: "pointer" }}>
+            {facet.name}
+          </Text>
+        </Link>
+      </Table.Td>
+      <Table.Td>
+        <Badge variant="light">{facet.count}</Badge>
+      </Table.Td>
+      <Table.Td>
+        {/* 窄屏动作列只容得下一个按钮, 其余动作移入菜单. */}
+        <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
+          {isFavoriteKind && (
+            <FacetFavoriteStar kind={kind} facetId={facet.id} isFavorite={facet.is_favorite} />
+          )}
+          <HintedActionIcon
+            variant="subtle"
+            label={t("common:actions.edit")}
+            onClick={() => onRename(facet)}
+          >
+            <IconPencil size={16} />
+          </HintedActionIcon>
+          <HintedActionIcon
+            variant="subtle"
+            label={t("manage.merge")}
+            onClick={() => void onMerge(facet, selectedSet)}
+          >
+            <IconArrowMerge size={16} />
+          </HintedActionIcon>
+          <HintedActionIcon
+            variant="subtle"
+            color="red"
+            label={t("common:actions.delete")}
+            onClick={() => void onDelete(facet)}
+          >
+            <IconTrash size={16} />
+          </HintedActionIcon>
+        </Group>
+        {/* Menu 不接受 visibleFrom / hiddenFrom, 显隐由外层 Box 承担. */}
+        <Box hiddenFrom="sm" style={{ display: "flex", justifyContent: "flex-end" }}>
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon size="sm" variant="subtle" aria-label={t("columns.actions")}>
+                <IconDots size={14} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => onRename(facet)}>
+                {t("common:actions.edit")}
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconArrowMerge size={14} />}
+                onClick={() => void onMerge(facet, selectedSet)}
+              >
+                {t("manage.merge")}
+              </Menu.Item>
+              <Menu.Divider />
+              <Menu.Item
+                color="red"
+                leftSection={<IconTrash size={14} />}
+                onClick={() => void onDelete(facet)}
+              >
+                {t("common:actions.delete")}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        </Box>
+      </Table.Td>
+    </Table.Tr>
+  );
+});
 
 export interface CatalogFacetTableProps {
   kind: FacetKind;
@@ -54,6 +164,8 @@ export interface CatalogFacetTableProps {
   page: number;
   sortBy: FacetSortField | undefined;
   order: SortOrder | undefined;
+  /** 可见集合的标识; 变化时清空多选. 见 useIdSelection. */
+  selectionScope: string;
   onPageChange: (page: number) => void;
   onSort: (field: FacetSortField) => void;
 }
@@ -66,6 +178,7 @@ export function CatalogFacetTable({
   page,
   sortBy,
   order,
+  selectionScope,
   onPageChange,
   onSort,
 }: CatalogFacetTableProps) {
@@ -74,7 +187,9 @@ export function CatalogFacetTable({
   const queryClient = useQueryClient();
   const pageIds = items.map((i) => i.id);
 
-  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
+  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection(
+    `${selectionScope}:${limit}`,
+  );
   const identity = useFacetIdentityActions({
     kind,
     listQueryKey: listFacetsQueryKey({ path: { kind } }),
@@ -131,6 +246,23 @@ export function CatalogFacetTable({
   });
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
+  /** 行组件只拿得到分类本身, 这里转成身份动作要求的目标对象. identity 的方法随 mutation 换新, 经 ref 取最新值才能让行回调稳定. */
+  const identityRef = useLatestRef(identity);
+  const renameFacet = useCallback(
+    (facet: FacetResponse) => identityRef.current.openRename({ id: facet.id, name: facet.name }),
+    [identityRef],
+  );
+  const deleteFacet = useCallback(
+    (facet: FacetResponse) =>
+      void identityRef.current.openDelete([{ id: facet.id, name: facet.name }]),
+    [identityRef],
+  );
+  const mergeFacet = useCallback(
+    (facet: FacetResponse, ids: Set<number>) =>
+      void identityRef.current.openMerge({ id: facet.id, name: facet.name }, ids),
+    [identityRef],
+  );
+
   const effectiveSortBy = sortBy ?? "name";
   const effectiveOrder = order ?? "asc";
   const allSelected = isAllSelected(pageIds);
@@ -263,97 +395,18 @@ export function CatalogFacetTable({
           </Table.Thead>
           <Table.Tbody>
             {items.map((facet) => (
-              <Table.Tr key={facet.id}>
-                <Table.Td>
-                  <Checkbox checked={selected.has(facet.id)} onChange={() => toggleOne(facet.id)} />
-                </Table.Td>
-                <Table.Td>
-                  <Link
-                    to="/catalog/$kind/$facetId"
-                    params={{ kind, facetId: String(facet.id) }}
-                    style={{ textDecoration: "none", color: "inherit" }}
-                  >
-                    <Text span c="brand" style={{ cursor: "pointer" }}>
-                      {facet.name}
-                    </Text>
-                  </Link>
-                </Table.Td>
-                <Table.Td>
-                  <Badge variant="light">{facet.count}</Badge>
-                </Table.Td>
-                <Table.Td>
-                  {/* 窄屏动作列只容得下一个按钮, 其余动作移入菜单. */}
-                  <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
-                    {isFavoriteKind && (
-                      <FacetFavoriteStar
-                        kind={kind}
-                        facetId={facet.id}
-                        isFavorite={facet.is_favorite}
-                      />
-                    )}
-                    <HintedActionIcon
-                      variant="subtle"
-                      label={t("common:actions.edit")}
-                      onClick={() => identity.openRename({ id: facet.id, name: facet.name })}
-                    >
-                      <IconPencil size={16} />
-                    </HintedActionIcon>
-                    <HintedActionIcon
-                      variant="subtle"
-                      label={t("manage.merge")}
-                      onClick={() =>
-                        void identity.openMerge({ id: facet.id, name: facet.name }, selected)
-                      }
-                    >
-                      <IconArrowMerge size={16} />
-                    </HintedActionIcon>
-                    <HintedActionIcon
-                      variant="subtle"
-                      color="red"
-                      label={t("common:actions.delete")}
-                      onClick={() => void identity.openDelete([{ id: facet.id, name: facet.name }])}
-                    >
-                      <IconTrash size={16} />
-                    </HintedActionIcon>
-                  </Group>
-                  {/* Menu 不接受 visibleFrom / hiddenFrom, 显隐由外层 Box 承担. */}
-                  <Box hiddenFrom="sm" style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <Menu position="bottom-end" withinPortal>
-                      <Menu.Target>
-                        <ActionIcon size="sm" variant="subtle" aria-label={t("columns.actions")}>
-                          <IconDots size={14} />
-                        </ActionIcon>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <Menu.Item
-                          leftSection={<IconPencil size={14} />}
-                          onClick={() => identity.openRename({ id: facet.id, name: facet.name })}
-                        >
-                          {t("common:actions.edit")}
-                        </Menu.Item>
-                        <Menu.Item
-                          leftSection={<IconArrowMerge size={14} />}
-                          onClick={() =>
-                            void identity.openMerge({ id: facet.id, name: facet.name }, selected)
-                          }
-                        >
-                          {t("manage.merge")}
-                        </Menu.Item>
-                        <Menu.Divider />
-                        <Menu.Item
-                          color="red"
-                          leftSection={<IconTrash size={14} />}
-                          onClick={() =>
-                            void identity.openDelete([{ id: facet.id, name: facet.name }])
-                          }
-                        >
-                          {t("common:actions.delete")}
-                        </Menu.Item>
-                      </Menu.Dropdown>
-                    </Menu>
-                  </Box>
-                </Table.Td>
-              </Table.Tr>
+              <CatalogFacetRow
+                key={facet.id}
+                facet={facet}
+                kind={kind}
+                isFavoriteKind={isFavoriteKind}
+                selected={selected.has(facet.id)}
+                selectedSet={selected}
+                onToggleOne={toggleOne}
+                onRename={renameFacet}
+                onMerge={mergeFacet}
+                onDelete={deleteFacet}
+              />
             ))}
           </Table.Tbody>
         </Table>

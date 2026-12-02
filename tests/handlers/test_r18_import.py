@@ -10,6 +10,7 @@ import pytest
 from amane.config import R18Config
 from amane.crawlers.r18dev import RemoteMeta
 from amane.handlers import R18ImportHandler, R18ImportPayload
+from tests.helpers import read_text, write_text
 
 
 def _meta(etag: str = "abc") -> RemoteMeta:
@@ -47,14 +48,14 @@ class TestR18ImportHandler:
         assert result.result.imported is True
         assert result.result.etag == "new-etag"
         # 状态落盘
-        state = json.loads((tmp_path / "r18_import.json").read_text())
+        state = json.loads(read_text(tmp_path / "r18_import.json"))
         assert state["etag"] == "new-etag"
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_loads_prior_meta_for_comparison(self, tmp_path, web_client, monkeypatch):
         cfg = R18Config(dsn="postgresql://u@h/postgres")
         # 预置上次导入的状态
-        (tmp_path / "r18_import.json").write_text(json.dumps(_meta("old")._asdict()))
+        write_text(tmp_path / "r18_import.json", json.dumps(_meta("old")._asdict()))
         handler = R18ImportHandler(cfg, web_client, tmp_path)
 
         seen: dict = {}
@@ -76,7 +77,7 @@ class TestR18ImportHandler:
     @pytest.mark.asyncio(loop_scope="function")
     async def test_force_ignores_prior_meta(self, tmp_path, web_client, monkeypatch):
         cfg = R18Config(dsn="postgresql://u@h/postgres")
-        (tmp_path / "r18_import.json").write_text(json.dumps(_meta("old")._asdict()))
+        write_text(tmp_path / "r18_import.json", json.dumps(_meta("old")._asdict()))
         handler = R18ImportHandler(cfg, web_client, tmp_path)
 
         seen: dict = {}

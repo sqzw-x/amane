@@ -248,3 +248,17 @@ async def finish_task(repo: Repository, task_id: int, result: dict[str, object] 
         await session.exec(update(Task).where(col(Task.id) == task_id).values(status=TaskStatus.RUNNING))
         await session.commit()
     assert await repo.complete_task(task_id, result) is True
+
+
+def write_text(path: Path, text: str) -> None:
+    """按 utf-8 写文本文件.
+
+    Windows 的默认编码是 cp1252, 不指定时写中文会抛 UnicodeEncodeError. 写含非 ASCII 的内容时
+    经此写入 (或给 Path.write_text 显式传 encoding); 纯 ASCII 的字面量直接调原方法即可.
+    """
+    path.write_text(text, encoding="utf-8")
+
+
+def read_text(path: Path) -> str:
+    """按 utf-8 读文本文件, 与 write_text 对称."""
+    return path.read_text(encoding="utf-8")

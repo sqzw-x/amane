@@ -1,4 +1,4 @@
-"""/metadata/batch/* HTTP 接线. 删除级联 / 挂载语义见 tests/db."""
+"""/metadata/batch HTTP 接线. 收藏标签语义见 tests/db; 删除级联 / 挂载语义见 tests/db."""
 
 from typing import TYPE_CHECKING
 
@@ -25,15 +25,23 @@ class TestMetadataBatchHttp:
         m1 = await repo.upsert_metadata(number="BD-001")
         m2 = await repo.upsert_metadata(number="BD-002")
         assert m1.id is not None and m2.id is not None
-        resp = await client.post("metadata/batch/delete", json={"ids": [m1.id, m2.id, 9999]})
+        resp = await client.post("metadata/batch", json={"ids": [m1.id, m2.id, 9999], "action": "delete"})
         assert resp.status_code == 200
-        assert resp.json() == {"deleted": 2, "missing": 1, "skipped": 0}
-        assert (await client.post("metadata/batch/delete", json={"ids": [8888]})).json() == {
+        assert resp.json() == {
+            "changed": 0,
+            "unchanged": 0,
+            "deleted": 2,
+            "missing": 1,
+            "skipped": 0,
+        }
+        assert (await client.post("metadata/batch", json={"ids": [8888], "action": "delete"})).json() == {
+            "changed": 0,
+            "unchanged": 0,
             "deleted": 0,
             "missing": 1,
             "skipped": 0,
         }
-        assert (await client.post("metadata/batch/delete", json={"ids": []})).status_code == 422
+        assert (await client.post("metadata/batch", json={"ids": [], "action": "delete"})).status_code == 422
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_batch_scrape(self, client: AsyncClient, repo: Repository, stop_worker: None):
@@ -121,28 +129,125 @@ class TestMetadataBatchHttp:
         ).status_code == 422
 
     @pytest.mark.asyncio(loop_scope="function")
-    async def test_batch_duplicate_ids_count_as_skipped(self, client: AsyncClient, repo: Repository, stop_worker: None):
-        """请求内重复的条目只处理一次, 原始数量与去重数量的差计入 skipped."""
-        m1 = await repo.upsert_metadata(number="BD-DUP-001")
-        m2 = await repo.upsert_metadata(number="BD-DUP-002")
-        m3 = await repo.upsert_metadata(number="BD-DUP-003")
-        assert m1.id is not None and m2.id is not None and m3.id is not None
+    async def test_favorite_resolves_configured_tag(self, client: AsyncClient, repo: Repository):
+        """收藏由服务端按配置解析标签: 标签不存在则新建, 已有则复用, 重复收藏计入 unchanged."""
+        m1 = await repo.upsert_metadata(number="FAV-001")
+        m2 = await repo.upsert_metadata(number="FAV-002")
+        assert m1.id is not None and m2.id is not None
 
-        scrape = await client.post("metadata/batch/scrape", json={"ids": [m3.id, m3.id, 9999, 9999]})
-        assert scrape.status_code == 202
-        assert scrape.json()["submitted"] == 1
-        assert scrape.json()["missing"] == 1
-        assert scrape.json()["skipped"] == 2
+        first = await client.post("metadata/batch", json={"ids": [m1.id], "action": "favorite"})
+        assert first.status_code == 200
+        assert first.json() == {"changed": 1, "unchanged": 0, "deleted": 0, "missing": 0, "skipped": 0}
+        detail = await client.get(f"metadata/{m1.id}")
+        assert detail.json()["metadata"]["is_favorite"] is True
+        assert [tag["name"] for tag in detail.json()["user_tags"]] == ["收藏"]
 
-        deleted = await client.post("metadata/batch/delete", json={"ids": [m1.id, m1.id, m2.id]})
-        assert deleted.json() == {"deleted": 2, "missing": 0, "skipped": 1}
-        assert await repo.get_metadata(m1.id) is None
-        assert await repo.get_metadata(m2.id) is None
+        # 再标一次: 已处于目标态, 计入 unchanged 而不是重复挂载
+        again = await client.post("metadata/batch", json={"ids": [m1.id], "action": "favorite"})
+        assert again.json()["changed"] == 0
+        assert again.json()["unchanged"] == 1
+        assert len((await client.get(f"metadata/{m1.id}")).json()["user_tags"]) == 1
 
-        tag = (await repo.ensure_user_tags(["dup"]))[0][0]
-        assert tag.id is not None
-        tagged = await client.post(
-            "metadata/batch/user-tags",
-            json={"ids": [m3.id, m3.id, 9999], "user_tag_ids": [tag.id, tag.id], "action": "attach"},
+        # 另一部影片复用同一个标签行
+        second = await client.post("metadata/batch", json={"ids": [m2.id], "action": "favorite"})
+        assert second.json()["changed"] == 1
+        tag = await repo.find_user_tag("收藏")
+        assert tag is not None and tag.id is not None
+        listings = await repo.list_metadata(user_tag_ids=[tag.id], limit=10)
+        assert {item.number for item in listings[0]} == {"FAV-001", "FAV-002"}
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_unfavorite_detaches_and_reports_missing(self, client: AsyncClient, repo: Repository):
+        """取消收藏只卸载挂载行, 标签实体保留; 不存在的 id 与请求内重复 id 各自计数."""
+        m1 = await repo.upsert_metadata(number="FAV-DEL-001")
+        assert m1.id is not None
+        await client.post("metadata/batch", json={"ids": [m1.id], "action": "favorite"})
+
+        resp = await client.post("metadata/batch", json={"ids": [m1.id, m1.id, 9999], "action": "unfavorite"})
+        assert resp.status_code == 200
+        assert resp.json() == {"changed": 1, "unchanged": 0, "deleted": 0, "missing": 1, "skipped": 1}
+        detail = await client.get(f"metadata/{m1.id}")
+        assert detail.json()["metadata"]["is_favorite"] is False
+        assert detail.json()["user_tags"] == []
+        assert await repo.find_user_tag("收藏") is not None
+
+        assert (await client.post("metadata/batch", json={"ids": [m1.id], "action": "unfavorite"})).json()[
+            "unchanged"
+        ] == 1
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_unfavorite_does_not_create_tag(self, client: AsyncClient, repo: Repository):
+        """从未收藏时卸载不凭空建出标签行, 只计入 unchanged."""
+        m1 = await repo.upsert_metadata(number="FAV-NEW-001")
+        assert m1.id is not None
+        resp = await client.post("metadata/batch", json={"ids": [m1.id], "action": "unfavorite"})
+        assert resp.json() == {"changed": 0, "unchanged": 1, "deleted": 0, "missing": 0, "skipped": 0}
+        assert await repo.find_user_tag("收藏") is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_favorite_follows_configured_name(self, client: AsyncClient, repo: Repository):
+        """改名不迁移既有标记: 旧标记留在旧标签, 收藏态按当前配置的名称判定."""
+        m1 = await repo.upsert_metadata(number="FAV-REN-001")
+        m2 = await repo.upsert_metadata(number="FAV-REN-002")
+        assert m1.id is not None and m2.id is not None
+
+        await client.post("metadata/batch", json={"ids": [m1.id], "action": "favorite"})
+        patched = await client.patch("config", json={"feature_tags": {"favorite": "  红心  "}})
+        assert patched.status_code == 200
+        assert patched.json()["feature_tags"]["favorite"] == "红心"
+
+        await client.post("metadata/batch", json={"ids": [m2.id], "action": "favorite"})
+        assert [t["name"] for t in (await client.get(f"metadata/{m1.id}")).json()["user_tags"]] == ["收藏"]
+        assert [t["name"] for t in (await client.get(f"metadata/{m2.id}")).json()["user_tags"]] == ["红心"]
+        assert (await client.get(f"metadata/{m1.id}")).json()["metadata"]["is_favorite"] is False
+        assert (await client.get(f"metadata/{m2.id}")).json()["metadata"]["is_favorite"] is True
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_favorite_all_missing_creates_no_tag(self, client: AsyncClient, repo: Repository):
+        """全部 id 都不存在时不留下标签行: 与 unfavorite 分支一致, 不凭空建标签."""
+        resp = await client.post("metadata/batch", json={"ids": [999_998, 999_999], "action": "favorite"})
+        assert resp.json() == {
+            "changed": 0,
+            "unchanged": 0,
+            "deleted": 0,
+            "missing": 2,
+            "skipped": 0,
+        }
+        assert await repo.find_user_tag("收藏") is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_favorite_is_tri_state(self, client: AsyncClient, repo: Repository):
+        """只有列表与详情填收藏态; 写接口留空, 表示本次响应不为该字段背书, 而不是「未收藏」."""
+        m1 = await repo.upsert_metadata(number="FAV-ALL-001")
+        assert m1.id is not None
+        await client.post("metadata/batch", json={"ids": [m1.id], "action": "favorite"})
+
+        listing = await client.get("metadata", params={"limit": 100})
+        by_number = {item["number"]: item["is_favorite"] for item in listing.json()["items"]}
+        assert by_number["FAV-ALL-001"] is True
+
+        detail = await client.get(f"metadata/{m1.id}")
+        assert detail.json()["metadata"]["is_favorite"] is True
+
+        # 写接口不查标签, 因此回空而不是回 false — false 会被客户端当成「已取消收藏」.
+        patched = await client.patch(f"metadata/{m1.id}", json={"title": "t"})
+        assert patched.status_code == 200
+        assert patched.json()["is_favorite"] is None
+
+        locked = await client.put(f"metadata/{m1.id}/locks", json={"fields": []})
+        assert locked.status_code == 200
+        assert locked.json()["is_favorite"] is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_batch_rejects_unknown_action_and_extra_fields(self, client: AsyncClient, repo: Repository):
+        """动作名缺失或非法、空 id 列表、超上限都是 422."""
+        m1 = await repo.upsert_metadata(number="FAV-BAD-001")
+        assert m1.id is not None
+        cases = (
+            {"ids": [m1.id], "action": "bogus"},
+            {"ids": [m1.id]},
+            {"ids": [], "action": "favorite"},
+            {"ids": list(range(1001)), "action": "favorite"},
         )
-        assert tagged.json() == {"changed": 1, "unchanged": 0, "missing": 1, "skipped": 1}
+        for body in cases:
+            assert (await client.post("metadata/batch", json=body)).status_code == 422, body

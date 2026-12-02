@@ -857,6 +857,24 @@ class OrganizeConfig(BaseModel):
     )
 
 
+class FeatureTagsConfig(BaseModel):
+    """功能标签: 某项功能按名称占用的用户标签, 键是功能标识, 值是标签名.
+
+    名称只是锚点: 改名不重命名既有标签, 也不迁移已有标记, 之后的操作落在新名上.
+    """
+
+    favorite: str = Field(default="收藏", description="影片与演员收藏写入的用户标签名")
+
+    @field_validator("favorite")
+    @classmethod
+    def _require_name(cls, value: str) -> str:
+        """去掉首尾空白后必须非空: 空名解析不出任何标签, 也不能表达「关闭」."""
+        name = value.strip()
+        if not name:
+            raise ValueError("功能标签名不能为空")
+        return name
+
+
 class HotSettings(BaseModel):
     """运行时可更新, 持久化到 TOML. extra=forbid, 未知字段须校验失败."""
 
@@ -911,6 +929,7 @@ class HotSettings(BaseModel):
     network: NetworkConfig = NetworkConfig()
     sr: SrConfig = SrConfig()
     semantic: SemanticConfig = SemanticConfig()
+    feature_tags: FeatureTagsConfig = FeatureTagsConfig()
     watermark: WatermarkConfig = WatermarkConfig()
     organize: OrganizeConfig = OrganizeConfig()
     llm: LLMConfig = LLMConfig()

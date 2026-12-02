@@ -13,8 +13,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { batchFacetsMutation, getFacetQueryKey } from "@/client/@tanstack/react-query.gen";
 import type { FacetKind } from "@/client/types.gen";
-import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { extractErrorMessage } from "@/lib/api-error";
+import { FavoriteStarButton } from "./favorite-star";
 
 export interface FacetFavoriteStarProps {
   kind: FacetKind;
@@ -46,21 +46,17 @@ export function FacetFavoriteStar({ kind, facetId, isFavorite }: FacetFavoriteSt
   });
 
   return (
-    <HintedActionIcon
-      variant="subtle"
-      color={isFavorite ? "yellow" : "gray"}
+    <FavoriteStarButton
+      isFavorite={isFavorite}
       loading={mutation.isPending}
-      aria-pressed={isFavorite}
-      label={isFavorite ? t("favorite.remove") : t("favorite.add")}
-      onClick={() =>
+      iconSize={16}
+      onToggle={() =>
         mutation.mutate({
           path: { kind },
           body: { facet_ids: [facetId], action: isFavorite ? "unfavorite" : "favorite" },
         })
       }
-    >
-      {isFavorite ? <IconStar size={16} fill="currentColor" /> : <IconStar size={16} />}
-    </HintedActionIcon>
+    />
   );
 }
 

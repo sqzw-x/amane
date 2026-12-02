@@ -13,7 +13,11 @@
     "llm": "LLM Translation",
     "watermark": "Watermark",
     "organize": "Organization",
-    "semantic": "Semantic Search"
+    "semantic": "Semantic Search",
+    "feature_tags": "Feature tags"
+  },
+  "sections": {
+    "feature_tags": "Some features (such as favoriting movies and actors) are built on user tags; pick the tag they use here. Renaming only affects future marks — the existing tag and already marked entries stay unchanged"
   },
   "config": {
     "loadError": "Failed to load configuration"
@@ -959,6 +963,12 @@
       "auto_maintain": {
         "label": "Auto-maintain",
         "description": "Recompute an entry's vectors as soon as its images change; keeps the model resident"
+      }
+    },
+    "feature_tags": {
+      "favorite": {
+        "label": "Favorite tag",
+        "description": "User tag used to mark favorited titles and actors"
       }
     }
   }

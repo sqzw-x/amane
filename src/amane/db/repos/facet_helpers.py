@@ -58,6 +58,7 @@ from ..repo_types import (
     FacetItem,
     UserTagLinkAction,
     UserTagLinkResult,
+    UserTagScope,
     _facet_primary_order,
     _utcnow,
 )
@@ -240,6 +241,20 @@ async def purge_user_tag_links(session: AsyncSession, user_tag_ids: Sequence[int
     await session.exec(sqla_delete(ActorUserTag).where(col(ActorUserTag.user_tag_id).in_(ids)))
 
 
+async def known_entity_ids(session: AsyncSession, spec: _UserTagLinkSpec, entity_ids: Sequence[int]) -> set[int]:
+    """这批 id 里真实存在的实体; 挂载判定与「是否值得建标签」共用同一次查询."""
+    if not entity_ids:
+        return set()
+    stmt = select(spec.entity.id).where(col(spec.entity.id).in_(list(entity_ids)))
+    return {row for row in (await session.exec(stmt)).all() if row is not None}
+
+
+async def any_entity_exists(session: AsyncSession, entity_ids: Sequence[int], scope: UserTagScope) -> bool:
+    """这批 id 里是否有真实存在的实体; 功能标签据此决定要不要建出标签行, 不把内部分派暴露给调用方."""
+    spec = _METADATA_USER_TAG_LINK if scope == "metadata" else _ACTOR_USER_TAG_LINK
+    return bool(await known_entity_ids(session, spec, entity_ids))
+
+
 async def _apply_user_tags(
     session: AsyncSession,
     spec: _UserTagLinkSpec,
@@ -262,10 +277,7 @@ async def _apply_user_tags(
     if unknown:
         raise ValueError(f"用户标签不存在: {', '.join(str(tag_id) for tag_id in unknown)}")
 
-    known_entities: set[int] = set()
-    if entity_ids:
-        entity_rows = (await session.exec(select(spec.entity.id).where(col(spec.entity.id).in_(entity_ids)))).all()
-        known_entities = {row for row in entity_rows if row is not None}
+    known_entities = await known_entity_ids(session, spec, entity_ids)
 
     linked: set[tuple[int, int]] = set()
     if known_entities and tag_ids:
@@ -324,6 +336,25 @@ async def apply_user_tags_to_actors(
     action: UserTagLinkAction,
 ) -> UserTagLinkResult:
     return await _apply_user_tags(session, _ACTOR_USER_TAG_LINK, actor_ids, user_tag_ids, action)
+
+
+async def list_user_tag_marked_ids(
+    session: AsyncSession,
+    *,
+    user_tag_id: int,
+    entity_ids: Sequence[int],
+    scope: UserTagScope,
+) -> set[int]:
+    """这批条目中挂载了该标签的 id; 供列表与详情一次查完 ``is_favorite``."""
+    ids = unique_ids(entity_ids)
+    if not ids:
+        return set()
+    spec = _METADATA_USER_TAG_LINK if scope == "metadata" else _ACTOR_USER_TAG_LINK
+    stmt = select(spec.entity_col).where(
+        col(spec.entity_col).in_(ids),
+        col(spec.link.user_tag_id) == user_tag_id,
+    )
+    return {row for row in (await session.exec(stmt)).all() if row is not None}
 
 
 async def _move_links_for_target_tag(

@@ -11,7 +11,8 @@ _IDS = list(range(1001))
 
 
 CASES = [
-    ("metadata/batch/delete", {"ids": _IDS}, "metadata 删除"),
+    ("metadata/batch", {"ids": _IDS, "action": "favorite"}, "metadata 批量 (收藏)"),
+    ("metadata/batch", {"ids": _IDS, "action": "delete"}, "metadata 批量 (删除)"),
     ("metadata/batch/scrape", {"ids": _IDS}, "metadata 刮削"),
     (
         "metadata/batch/user-tags",
@@ -34,6 +35,8 @@ CASES = [
         {"ids": [1], "user_tag_ids": _IDS, "action": "attach"},
         "演员用户标签 (user_tag_ids)",
     ),
+    ("actors/batch", {"ids": _IDS, "action": "favorite"}, "演员批量 (收藏)"),
+    ("actors/batch", {"ids": _IDS, "action": "clear_person"}, "演员批量 (清空档案)"),
     ("facets/actor/batch", {"facet_ids": _IDS, "action": "favorite"}, "分类批量"),
     ("facets/actor/merge", {"target_id": 1, "source_ids": _IDS}, "分类合并"),
     ("feeds/1/items/batch", {"action": "ignore", "ids": _IDS}, "订阅条目批量"),

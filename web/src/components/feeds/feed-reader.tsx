@@ -77,16 +77,18 @@ function emptyBatch(): FeedItemBatchResponse {
   return { affected: 0, missing: 0, skipped: 0, submitted: 0, task_ids: [] };
 }
 
+/** 条目 id 到条目. 跨来源多选时选中项可能已不在当前列表, 因此取自查询缓存而非当前页. */
+type FeedItemIndex = ReadonlyMap<number, FeedItemResponse>;
+
 async function batchAcrossFeeds(
-  items: readonly FeedItemResponse[],
+  index: FeedItemIndex,
   ids: readonly number[],
   action: FeedItemBatchAction,
 ): Promise<FeedItemBatchResponse> {
-  const byId = new Map(items.map((item) => [item.id, item]));
   const grouped = new Map<number, number[]>();
   const totals = emptyBatch();
   for (const id of ids) {
-    const item = byId.get(id);
+    const item = index.get(id);
     if (item == null) {
       totals.missing += 1;
       continue;
@@ -247,6 +249,26 @@ export function FeedReader({
   const { data, isLoading } = useQuery(listAllFeedItemsOptions({ query: itemQuery }));
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
+
+  /**
+   * 跨来源多选: 在别的来源勾选的条目切走后已不在当前列表, 提交时仍要能按 id 找回它所属的源.
+   * 这些条目此前被浏览过, 都还在查询缓存里; 当前页优先, 同名条目的最新副本以当前页为准.
+   */
+  function readItemIndex(): FeedItemIndex {
+    const index = new Map<number, FeedItemResponse>();
+    for (const [, cached] of queryClient.getQueriesData<FeedItemListResponse>({
+      queryKey: listAllFeedItemsQueryKey(),
+    })) {
+      for (const item of cached?.items ?? []) {
+        index.set(item.id, item);
+      }
+    }
+    for (const item of items) {
+      index.set(item.id, item);
+    }
+    return index;
+  }
+
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   const rows = useMemo(
@@ -352,7 +374,7 @@ export function FeedReader({
     }: {
       action: Exclude<FeedItemBatchAction, "scrape" | "read" | "unread">;
       ids: number[];
-    }) => batchAcrossFeeds(items, ids, action),
+    }) => batchAcrossFeeds(readItemIndex(), ids, action),
     onSuccess: (result) => {
       const message =
         result.missing > 0
@@ -373,7 +395,7 @@ export function FeedReader({
   });
   const readMutation = useMutation({
     mutationFn: ({ action, ids }: { action: "read" | "unread"; ids: number[]; notify?: boolean }) =>
-      batchAcrossFeeds(items, ids, action),
+      batchAcrossFeeds(readItemIndex(), ids, action),
     onSuccess: (result, vars) => {
       patchReadAt(vars.ids, vars.action === "read");
       void queryClient.invalidateQueries({ queryKey: listFeedsQueryKey() });
@@ -406,7 +428,7 @@ export function FeedReader({
     [readIds, readMutation],
   );
   const scrapeMutation = useMutation({
-    mutationFn: (ids: number[]) => batchAcrossFeeds(items, ids, "scrape"),
+    mutationFn: (ids: number[]) => batchAcrossFeeds(readItemIndex(), ids, "scrape"),
     onSuccess: (result) => {
       notifications.show({
         message: t("scrapeBatchResult", {
