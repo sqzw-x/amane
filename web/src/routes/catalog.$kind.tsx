@@ -311,7 +311,8 @@ function CatalogKindPage() {
     >
       {isList ? (
         <CatalogFacetTable
-          key={listLimit}
+          // 覆盖除翻页外的全部可见集合状态; 翻页由表格内部清空多选.
+          key={`${kind}:${listLimit}:${search.q ?? ""}:${search.favorite ?? ""}:${search.sort_by ?? "name"}:${search.order ?? "asc"}`}
           kind={kind}
           items={data?.items ?? []}
           isLoading={isLoading}

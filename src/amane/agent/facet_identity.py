@@ -77,22 +77,31 @@ def build_facet_identity_capability() -> Capability[AgentDeps]:
         }
 
     @cap.tool
-    async def delete_facet(ctx: RunContext[AgentDeps], kind: FacetKind, facet_id: int) -> str | dict[str, Any]:
-        """Delete a facet (scrape kinds → block rule).
+    async def batch_delete_facets(
+        ctx: RunContext[AgentDeps],
+        kind: FacetKind,
+        facet_ids: list[int],
+        add_rule: bool = False,
+    ) -> str | dict[str, Any]:
+        """Delete a batch of facets (scrape kinds → block rule).
 
-        Scrape kinds keep blocking future scrapes under that name; user tags drop their links.
-        Not undoable.
+        ``add_rule`` applies to the whole batch: scrape kinds then keep blocking future scrapes
+        under those names; user tags ignore it and drop their links. Not undoable.
+
+        Unknown ids are not an error: they only raise ``missing``, so ``changed: 0`` with a
+        non-zero ``missing`` means nothing was deleted.
         """
-        detail = f"删除分类 {kind} id={facet_id}"
+        if not facet_ids:
+            return {"error": "facet_ids 为空"}
+        detail = f"删除分类 {kind} ids={facet_ids} add_rule={add_rule}"
         require_approval(
             ctx,
             sql=detail,
-            tool="delete_facet",
-            extra={"kind": kind, "facet_id": facet_id},
+            tool="batch_delete_facets",
+            extra={"kind": kind, "facet_ids": list(facet_ids), "add_rule": add_rule},
         )
-        if not await ctx.deps.repo.delete_facet(kind, facet_id):
-            return {"error": f"{kind} {facet_id} 不存在"}
-        return TOOL_OK
+        changed, missing = await ctx.deps.repo.batch_delete_facets(kind, facet_ids, add_rule=add_rule)
+        return {"changed": changed, "missing": missing}
 
     @cap.tool
     async def list_facet_rules(ctx: RunContext[AgentDeps], kind: FacetKind) -> dict[str, Any]:
@@ -115,22 +124,26 @@ def build_facet_identity_capability() -> Capability[AgentDeps]:
         return {"items": items}
 
     @cap.tool
-    async def delete_facet_rule(ctx: RunContext[AgentDeps], kind: FacetKind, rule_id: int) -> str | dict[str, Any]:
-        """Delete one facet rule (does not backfill metadata).
+    async def batch_delete_facet_rules(
+        ctx: RunContext[AgentDeps], kind: FacetKind, rule_ids: list[int]
+    ) -> str | dict[str, Any]:
+        """Delete a batch of facet rules (does not backfill metadata).
 
-        Rows already matched by the rule keep their current values; only future scrapes change.
+        Rows already matched by the rules keep their current values; only future scrapes change.
+        Ids missing or belonging to another kind count as missing.
         """
         if kind not in SCRAPE_FACET_KINDS:
             return {"error": "该分类不支持规则"}
-        detail = f"删除分类规则 {kind} rule_id={rule_id}"
+        if not rule_ids:
+            return {"error": "rule_ids 为空"}
+        detail = f"删除分类规则 {kind} rule_ids={rule_ids}"
         require_approval(
             ctx,
             sql=detail,
-            tool="delete_facet_rule",
-            extra={"kind": kind, "rule_id": rule_id},
+            tool="batch_delete_facet_rules",
+            extra={"kind": kind, "rule_ids": list(rule_ids)},
         )
-        if not await ctx.deps.repo.delete_facet_rule(kind, rule_id):
-            return {"error": f"规则 {rule_id} 不存在"}
-        return TOOL_OK
+        deleted, missing = await ctx.deps.repo.batch_delete_facet_rules(kind, rule_ids)
+        return {"deleted": deleted, "missing": missing}
 
     return cap
