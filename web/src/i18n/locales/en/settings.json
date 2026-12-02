@@ -867,7 +867,7 @@
     "organize": {
       "subtitle_source_dir": {
         "label": "Default subtitle directory",
-        "description": "Fallback directory inherited by media libraries. Leave blank to disable the global fallback. When using Emby or Jellyfin, adjust the library’s subtitle template if organization renames the video or STRM file."
+        "description": "Fallback directory inherited by media libraries. Leave blank to disable the global fallback. If you use Emby or Jellyfin and organization renames video or STRM files, set the library’s subtitle template to {link_dir}/{link_name}.{ext} when each video has only one subtitle file."
       }
     },
     "watermark": {

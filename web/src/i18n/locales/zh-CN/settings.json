@@ -867,7 +867,7 @@
     "organize": {
       "subtitle_source_dir": {
         "label": "默认字幕目录",
-        "description": "媒体库继承的外挂字幕补齐目录。留空关闭全局补齐。使用 Emby 或 Jellyfin 时，若整理会改动视频或 STRM 的文件名，请调整相应媒体库的字幕模板。"
+        "description": "媒体库继承的外挂字幕补齐目录。留空关闭全局补齐。使用 Emby 或 Jellyfin 时，若整理会更改视频或 STRM 文件名，且每部视频只有一份字幕，建议在相应媒体库中将字幕模板设为 {link_dir}/{link_name}.{ext}。"
       }
     },
     "watermark": {

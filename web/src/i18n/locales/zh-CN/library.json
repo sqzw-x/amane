@@ -112,7 +112,7 @@
   "fieldMinFileSizeHint": "小于此大小的视频视为无效文件, 清理时列为候选",
   "fieldSubtitleExtensions": "字幕扩展名",
   "fieldSubtitleSource": "字幕补齐",
-  "fieldSubtitleSourceHint": "使用 Emby 或 Jellyfin 时，若整理会改动视频或 STRM 的文件名，请调整本库的字幕模板，使字幕主文件名与其一致。",
+  "fieldSubtitleSourceHint": "使用 Emby 或 Jellyfin 时，若整理会更改视频或 STRM 文件名，请调整字幕模板，使字幕与其同名。每部视频只有一份字幕时，建议使用 {link_dir}/{link_name}.{ext}。",
   "fieldSubtitleSourceDir": "字幕目录",
   "subtitleSourceMode": {
     "inherit": "继承全局",
