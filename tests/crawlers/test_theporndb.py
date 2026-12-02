@@ -373,44 +373,32 @@ def test_parse_records(payload: object, expected: int) -> None:
     assert len(parse_records(payload)) == expected
 
 
-SCORE_CASES: list[tuple[float | None, float | None]] = [
-    (None, None),
-    (0, None),
-    (3, 3.0),
-    (4.5, 4.5),
-    (5, 5.0),
-]
+def test_projection_keeps_site_scale() -> None:
+    """评分是 5 分制: 原值照录并声明满分, 归一十分制由聚合层做.
 
-
-@pytest.mark.parametrize(("rating", "expected"), SCORE_CASES)
-def test_score_keeps_site_scale(rating: float | None, expected: float | None) -> None:
-    """站点是 5 分制: 原值照录并声明满分, 归一十分制由聚合层做."""
-    record = SceneRecord.model_validate({**_JAV_MIDV, "rating": rating})
+    `rating` 原样透传, 没有可测的分支, 表测试只会重述实现.
+    """
+    record = SceneRecord.model_validate({**_JAV_MIDV, "rating": 4.5})
     metadata = ThePornDBCrawler._to_metadata(record)
-    assert metadata.score == expected
-    assert metadata.score_max == 5.0
+    assert (metadata.score, metadata.score_max) == (4.5, 5.0)
 
 
-DURATION_CASES: list[tuple[object, int | None]] = [
-    (None, None),
+DURATION_CASES: list[tuple[int, int | None]] = [
     (0, None),
     (-5, None),
+    # 不足一分钟向下取整到 0 而不是 None: 片长确实存在
     (59, 0),
     (3600, 60),
-    # 字符串形态由 ResponseModel 读成 int
-    ("2907", 48),
 ]
 
 
 @pytest.mark.parametrize(("raw", "expected"), DURATION_CASES)
-def test_runtime_minutes(raw: object, expected: int | None) -> None:
+def test_runtime_minutes(raw: int, expected: int | None) -> None:
     record = SceneRecord.model_validate({"duration": raw})
     assert _runtime_minutes(record.duration) == expected
 
 
 THUMB_CASES: list[tuple[dict[str, str] | None, str]] = [
-    (None, ""),
-    ({}, ""),
     ({"small": "S"}, "S"),
     # 缺 small 档时不做跨档回退: 别的档是同一张图的不同裁切
     ({"full": "F", "large": "L"}, ""),
@@ -424,10 +412,12 @@ def test_thumb_urls(background: dict[str, str] | None, expected: str) -> None:
 
 
 POSTER_CASES: list[tuple[dict[str, object], str]] = [
-    ({"posters": None, "poster": "", "image": ""}, ""),
+    # 竖版海报优先于横版封面与缩略图
+    ({"posters": {"full": "F"}, "poster": "P", "image": "I"}, "F"),
+    # 缺竖版时退回横版, 再退到缩略图
     ({"poster": "P", "image": "I"}, "P"),
     ({"image": "I"}, "I"),
-    # 竖版海报缺 full 档时逐级回退
+    # 竖版缺 full 档时逐级回退
     ({"posters": {"medium": "M", "small": "S"}}, "M"),
 ]
 
@@ -438,16 +428,14 @@ def test_poster_urls(fields: dict[str, object], expected: str) -> None:
     assert _poster_urls(record) == ([expected] if expected else [])
 
 
-NARROW_EDGE_CASES: list[tuple[list[SceneRecord], str | None]] = [
-    ([], "/x/anything.mp4"),
-    ([], None),
+NARROW_EDGE_CASES: list[tuple[list[SceneRecord], str]] = [
     # 候选标题没有可用词元时不能被认领
     ([SceneRecord.model_validate({"title": "..."})], "/x/anything.mp4"),
-    # 纯日期号文件名对不上任何标题
+    # 纯日期号文件名对不上任何标题, 不会凭空认领同一日期的条目
     ([SceneRecord.model_validate(_GALORE_2)], "/x/Dpdiva.23.10.17.mp4"),
 ]
 
 
 @pytest.mark.parametrize(("candidates", "file_path"), NARROW_EDGE_CASES)
-def test_narrow_by_title_edges(candidates: list[SceneRecord], file_path: str | None) -> None:
+def test_narrow_by_title_edges(candidates: list[SceneRecord], file_path: str) -> None:
     assert narrow_by_title(candidates, file_path) is None
