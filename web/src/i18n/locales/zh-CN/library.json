@@ -141,9 +141,9 @@
   "fieldStrmContentTemplate": "STRM 内容模板",
   "fieldStrmContentTemplateHint": "链接方式为 STRM 时有效. 默认写入视频文件绝对路径",
   "fieldInitialRefresh": "创建后立即扫描",
+  "templateGroup": { "title": "路径模板" },
+  "linkGroup": { "title": "链接模板" },
   "advancedTemplates": "附属资源模板",
-  "advancedTemplatesHint": "留空使用默认值",
-  "optionalTemplateDefault": "默认: {{default}}",
   "placeholders": {
     "label": "可用占位符",
     "hint": "点击复制",
@@ -184,7 +184,14 @@
       "index_padded": "补零剧照序号, 宽度取剧照数量位数. 只在剧照文件名模板里可用"
     }
   },
+  "templatesPreset": {
+    "label": "选择预设",
+    "hint": "可选择",
+    "manage": "媒体库路径模板",
+    "hintSuffix": "预设; 留空可在下方直接编辑"
+  },
   "tpl": {
+    "video": "视频路径模板",
     "thumb": "封面模板",
     "poster": "海报模板",
     "fanart": "背景图模板",

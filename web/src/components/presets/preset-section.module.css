@@ -1,0 +1,7 @@
+.head {
+  border-radius: var(--mantine-radius-sm);
+}
+
+.head:hover {
+  background: var(--mantine-color-default-hover);
+}

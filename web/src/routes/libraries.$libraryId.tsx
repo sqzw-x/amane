@@ -34,10 +34,10 @@ import { PageSizeSelect } from "@/components/common/page-size-select";
 import { LibraryActionButtons } from "@/components/library/library-actions";
 import {
   LIBRARY_FORM_MODAL_SIZE,
-  emptyLibraryForm,
   LibraryFormFields,
   libraryFormFromResponse,
   libraryFormToUpdateBody,
+  templatesReady,
   type LibraryFormState,
 } from "@/components/library/library-form";
 import { LibraryMediaTable } from "@/components/library/library-media-table";
@@ -103,7 +103,8 @@ function LibraryDetailPage() {
   const library = data?.items.find((lib) => lib.id === id);
 
   const [editOpen, setEditOpen] = useState(false);
-  const [editForm, setEditForm] = useState<LibraryFormState>(emptyLibraryForm());
+  // 编辑表单由 `libraryFormFromResponse` 填充: 后端返回的是完整取值, 不需要 schema.
+  const [editForm, setEditForm] = useState<LibraryFormState | null>(null);
   const [searchInput, setSearchInput] = useResettingState(() => search.q ?? "", search.q);
   const [advancedOpen, setAdvancedOpen] = useState(search.status != null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -223,6 +224,7 @@ function LibraryDetailPage() {
   }
 
   function submitEdit() {
+    if (!editForm) return;
     updateMutation.mutate({
       path: { library_id: id },
       body: libraryFormToUpdateBody(editForm),
@@ -346,14 +348,16 @@ function LibraryDetailPage() {
         centered
       >
         <Stack gap="md">
-          <LibraryFormFields value={editForm} onChange={setEditForm} showCreateOnly={false} />
+          {editForm && (
+            <LibraryFormFields value={editForm} onChange={setEditForm} showCreateOnly={false} />
+          )}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setEditOpen(false)}>
               {t("common:actions.cancel")}
             </Button>
             <Button
               loading={updateMutation.isPending}
-              disabled={!editForm.video_template.trim()}
+              disabled={!editForm || !templatesReady(editForm)}
               onClick={submitEdit}
             >
               {updateMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}

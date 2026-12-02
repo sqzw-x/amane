@@ -699,28 +699,6 @@
         "label": "启用 LLM 翻译",
         "description": "刮削时翻译文本字段"
       },
-      "api_key": {
-        "label": "API 密钥",
-        "description": "上游服务的密钥; 只保存在本机配置"
-      },
-      "api_type": {
-        "label": "API 类型",
-        "options": {
-          "chat": "Chat",
-          "response": "Responses",
-          "anthropic": "Anthropic"
-        }
-      },
-      "base_url": {
-        "label": "API 端点",
-        "description": "OpenAI 兼容 API BASE URL"
-      },
-      "model": {
-        "label": "模型"
-      },
-      "rate_limit": {
-        "label": "每秒请求上限"
-      },
       "translate_fields": {
         "label": "翻译字段",
         "description": "当前仅支持标题/剧情",
@@ -769,27 +747,50 @@
           "extrafanart": "剧照",
           "score": "评分"
         }
+      },
+      "endpoint": {
+        "label": "模型供应商",
+        "api_key": {
+          "label": "API 密钥",
+          "description": "上游服务的密钥; 只保存在本机配置"
+        },
+        "api_type": {
+          "label": "API 类型",
+          "options": {
+            "chat": "Chat",
+            "response": "Responses",
+            "anthropic": "Anthropic"
+          }
+        },
+        "base_url": {
+          "label": "API 端点",
+          "description": "OpenAI 兼容 API BASE URL"
+        },
+        "model": {
+          "label": "模型"
+        },
+        "rate_limit": {
+          "label": "每秒请求上限"
+        },
+        "thinking": {
+          "label": "思考强度",
+          "description": "仅供智能体; 翻译不使用",
+          "options": {
+            "off": "关闭",
+            "minimal": "最低",
+            "low": "低",
+            "medium": "中",
+            "high": "高",
+            "xhigh": "最高"
+          }
+        },
+        "max_tokens": {
+          "label": "输出上限",
+          "description": "智能体单次回复的最大输出 token 数; 翻译不使用"
+        }
       }
     },
     "agent": {
-      "api_type": {
-        "label": "API 类型",
-        "description": "如果供应商支持应优先使用 Responses 或 Anthropic",
-        "options": {
-          "chat": "Chat",
-          "response": "Responses",
-          "anthropic": "Anthropic"
-        }
-      },
-      "api_key": {
-        "label": "API 密钥"
-      },
-      "base_url": {
-        "label": "API 端点"
-      },
-      "model": {
-        "label": "模型"
-      },
       "retry_initial_s": {
         "label": "重试退避起始 (秒)",
         "description": "请求失败后首次等待时长; 此后每次翻倍, 直到上限"
@@ -797,26 +798,6 @@
       "retry_max_s": {
         "label": "重试退避上限 (秒)",
         "description": "单次等待的上限; 重试本身不设次数上限, 由用户停止回合终止"
-      },
-      "thinking": {
-        "label": "默认思考强度",
-        "description": "可在对话中修改",
-        "options": {
-          "off": "关闭",
-          "minimal": "最低",
-          "low": "低",
-          "medium": "中",
-          "high": "高",
-          "xhigh": "最高"
-        }
-      },
-      "max_tokens": {
-        "label": "最大输出 token",
-        "description": "单次回复的输出上限. 超过模型上限时上游拒绝请求"
-      },
-      "rate_limit": {
-        "label": "每秒请求上限",
-        "description": "参考供应商说明, 过高可能触发限流"
       },
       "sql_timeout_ms": {
         "label": "查询默认超时 (毫秒)",
@@ -837,6 +818,47 @@
       "history_max_sessions": {
         "label": "会话历史内存容量",
         "description": "同时保留的会话历史上限 (LRU)"
+      },
+      "endpoint": {
+        "label": "模型供应商",
+        "api_key": {
+          "label": "API 密钥"
+        },
+        "api_type": {
+          "label": "API 类型",
+          "description": "如果供应商支持应优先使用 Responses 或 Anthropic",
+          "options": {
+            "chat": "Chat",
+            "response": "Responses",
+            "anthropic": "Anthropic"
+          }
+        },
+        "base_url": {
+          "label": "API 端点"
+        },
+        "model": {
+          "label": "模型"
+        },
+        "thinking": {
+          "label": "默认思考强度",
+          "description": "可在对话中修改",
+          "options": {
+            "off": "关闭",
+            "minimal": "最低",
+            "low": "低",
+            "medium": "中",
+            "high": "高",
+            "xhigh": "最高"
+          }
+        },
+        "max_tokens": {
+          "label": "最大输出 token",
+          "description": "单次回复的输出上限. 超过模型上限时上游拒绝请求"
+        },
+        "rate_limit": {
+          "label": "每秒请求上限",
+          "description": "参考供应商说明, 过高可能触发限流"
+        }
       }
     },
     "r18": {

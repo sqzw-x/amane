@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -14,22 +14,14 @@ from ...library import (
     resolve_ingest_cloud_path,
 )
 from ...organize.path_templates import (
-    EXTRAFANART_NAME_TEMPLATE_DEFAULT,
-    EXTRAFANART_TEMPLATE_DEFAULT,
-    FANART_TEMPLATE_DEFAULT,
-    NFO_TEMPLATE_DEFAULT,
     PLACEHOLDER_MAP_KEYS,
     PLACEHOLDERS,
-    POSTER_TEMPLATE_DEFAULT,
-    SUBTITLE_TEMPLATE_DEFAULT,
-    THUMB_TEMPLATE_DEFAULT,
-    TRAILER_TEMPLATE_DEFAULT,
-    VIDEO_TEMPLATE_DEFAULT,
-    ExtrafanartNameTemplate,
+    OutputTemplates,
     PathTemplate,
 )
 from ...organize.strm_content import StrmContentTemplate
-from ...utils.model import create_partial_model, subset_of
+from ...presets import PresetRef
+from ...utils.model import create_partial_model
 
 
 class LibraryCreateRequest(BaseModel):
@@ -44,18 +36,11 @@ class LibraryCreateRequest(BaseModel):
     recursive: bool = True
     patterns: list[str] = []
     move_mode: MoveMode = MoveMode.MOVE
-    video_template: PathTemplate = VIDEO_TEMPLATE_DEFAULT
+    templates: OutputTemplates | PresetRef[OutputTemplates] = Field(default_factory=OutputTemplates)
+    """路径模板组; 可以是本库的字面量, 也可以是对预设的引用."""
     link_template: PathTemplate | None = None
     link_mode: LinkMode = LinkMode.STRM
     strm_content_template: StrmContentTemplate | None = None
-    thumb_template: PathTemplate | None = None
-    poster_template: PathTemplate | None = None
-    fanart_template: PathTemplate | None = None
-    extrafanart_template: PathTemplate | None = None
-    extrafanart_name_template: ExtrafanartNameTemplate | None = None
-    nfo_template: PathTemplate | None = None
-    trailer_template: PathTemplate | None = None
-    subtitle_template: PathTemplate | None = None
     subtitle_extensions: SubtitleExtensions = Field(default_factory=lambda: list(DEFAULT_SUBTITLE_EXTENSIONS))
     write_nfo: bool = True
     copy_resources: list[DownloadableResource] = Field(default_factory=lambda: list(DownloadableResource))
@@ -79,6 +64,32 @@ if TYPE_CHECKING:
 LibraryUpdateRequest = create_partial_model(Library, ignore_fields=("id",), partial_cls_name="LibraryUpdateRequest")
 
 
+class LibraryTemplatesPreset(BaseModel):
+    """引用形态只给标识与展示名: 前端据此判断只读, 不需要展开后的值."""
+
+    id: str
+    name: str
+
+
+class LibraryTemplatesResponse(BaseModel):
+    """读写两侧形态不同: 写入接受字面量与引用, 读取按是否引用分两种呈现."""
+
+    preset: LibraryTemplatesPreset | None = None
+    """非空表示该库引用预设, 此时 `templates` 为空."""
+    templates: OutputTemplates | None = None
+    """非空表示该库持有本地的模板组."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_column(cls, value: Any) -> Any:
+        """列值直接传入时折成本结构; `to_resp` 走的就是这条路径."""
+        if isinstance(value, OutputTemplates):
+            return {"templates": value}
+        if isinstance(value, PresetRef):
+            return {"preset": {"id": value.id, "name": value.id}}
+        return value
+
+
 class LibraryResponse(BaseModel):
     id: int
     name: str
@@ -90,18 +101,11 @@ class LibraryResponse(BaseModel):
     recursive: bool
     patterns: list[str] = []
     move_mode: MoveMode
-    video_template: str
+    templates: LibraryTemplatesResponse = Field(default_factory=LibraryTemplatesResponse)
+    """引用形态携带预设 ID 与展示名; 字面量形态给出结构体本身. 由 `to_library_response` 构造."""
     link_template: str | None = None
     link_mode: LinkMode
     strm_content_template: str | None = None
-    thumb_template: str | None = None
-    poster_template: str | None = None
-    fanart_template: str | None = None
-    extrafanart_template: str | None = None
-    extrafanart_name_template: str | None = None
-    nfo_template: str | None = None
-    trailer_template: str | None = None
-    subtitle_template: str | None = None
     subtitle_extensions: list[str]
     write_nfo: bool
     copy_resources: list[DownloadableResource]
@@ -114,30 +118,24 @@ class LibraryListResponse(BaseModel):
     items: list[LibraryResponse]
 
 
-@subset_of(Library, covariant=True)
-class OptionalPathTemplateDefaults(BaseModel):
-    """附属模板缺省 (Library 对应列为 None 时 ORGANIZE 使用; 剧照文件名在写盘时按张数渲染)."""
+def to_library_response(library: Library, preset_names: dict[str, str]) -> LibraryResponse:
+    """把引用形态换成 `{preset: {id, name}}`, 字面量形态原样给出结构体.
 
-    thumb_template: PathTemplate
-    poster_template: PathTemplate
-    fanart_template: PathTemplate
-    extrafanart_template: PathTemplate
-    extrafanart_name_template: ExtrafanartNameTemplate
-    nfo_template: PathTemplate
-    trailer_template: PathTemplate
-    subtitle_template: PathTemplate
+    前端据此判断该字段只读; 拿解析后的值回写会静默断开引用, 因此不在这里展开.
+    """
+    templates = library.templates
+    if isinstance(templates, PresetRef):
+        templates_field = LibraryTemplatesResponse(
+            preset=LibraryTemplatesPreset(id=templates.id, name=preset_names.get(templates.id, templates.id))
+        )
+    else:
+        templates_field = LibraryTemplatesResponse(templates=templates)
 
-
-OPTIONAL_TEMPLATE_DEFAULTS = OptionalPathTemplateDefaults(
-    thumb_template=THUMB_TEMPLATE_DEFAULT,
-    poster_template=POSTER_TEMPLATE_DEFAULT,
-    fanart_template=FANART_TEMPLATE_DEFAULT,
-    extrafanart_template=EXTRAFANART_TEMPLATE_DEFAULT,
-    extrafanart_name_template=EXTRAFANART_NAME_TEMPLATE_DEFAULT,
-    nfo_template=NFO_TEMPLATE_DEFAULT,
-    trailer_template=TRAILER_TEMPLATE_DEFAULT,
-    subtitle_template=SUBTITLE_TEMPLATE_DEFAULT,
-)
+    data = library.model_dump(
+        exclude={"templates"},
+        mode="python",
+    )
+    return LibraryResponse.model_validate({**data, "templates": templates_field.model_dump()})
 
 
 class PathTemplatePlaceholder(BaseModel):
@@ -151,16 +149,14 @@ class PathTemplatePlaceholder(BaseModel):
 class PathTemplateSchemaResponse(BaseModel):
     """与 ORGANIZE 实际使用的默认值同源; 路径模板由 resolve_paths 解析, 剧照文件名模板由写盘阶段渲染."""
 
-    video_default: str
-    optional_defaults: OptionalPathTemplateDefaults
+    templates_default: OutputTemplates
     placeholders: list[PathTemplatePlaceholder]
     subtitle_extensions_default: list[str]
 
 
 def path_template_schema() -> PathTemplateSchemaResponse:
     return PathTemplateSchemaResponse(
-        video_default=VIDEO_TEMPLATE_DEFAULT,
-        optional_defaults=OPTIONAL_TEMPLATE_DEFAULTS,
+        templates_default=OutputTemplates(),
         placeholders=[
             PathTemplatePlaceholder(name=name, map_keys=list(PLACEHOLDER_MAP_KEYS.get(name, ())))
             for name in PLACEHOLDERS

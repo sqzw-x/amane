@@ -5,23 +5,26 @@ from __future__ import annotations
 import pytest
 
 from amane.agent.runtime import build_agent, parse_session_thinking, resolve_model_settings
-from amane.config import AgentConfig, AgentThinkingMode
+from amane.config import AgentThinkingMode, LLMEndpoint
+
+RETRY = {"retry_initial_s": 1.0, "retry_max_s": 60.0}
 
 
 @pytest.mark.parametrize(
-    "config",
+    "endpoint",
     [
-        AgentConfig(api_key=None),
-        AgentConfig(api_key=""),
+        LLMEndpoint(api_key=None),
+        LLMEndpoint(api_key=""),
     ],
 )
-def test_build_agent_returns_none_without_api_key(config: AgentConfig) -> None:
-    assert build_agent(config) is None
+def test_build_agent_returns_none_without_api_key(endpoint: LLMEndpoint) -> None:
+    assert build_agent(endpoint, **RETRY) is None
 
 
 def test_build_agent_ignores_legacy_enabled_field() -> None:
-    config = AgentConfig.model_validate({"enabled": False, "api_key": "test-key"})
-    assert build_agent(config) is not None
+    """`enabled` 已从配置移除; 遗留字段不该影响装配."""
+    endpoint = LLMEndpoint(api_key="test-key")
+    assert build_agent(endpoint, **RETRY) is not None
 
 
 @pytest.mark.parametrize(
@@ -53,8 +56,8 @@ def test_resolve_model_settings(
     session_thinking: AgentThinkingMode | None,
     expected_thinking: object | None,
 ) -> None:
-    config = AgentConfig(thinking=global_thinking, max_tokens=65_536)
-    settings = resolve_model_settings(config, session_thinking=session_thinking)
+    endpoint = LLMEndpoint(thinking=global_thinking, max_tokens=65_536)
+    settings = resolve_model_settings(endpoint, session_thinking=session_thinking)
     assert settings.get("max_tokens") == 65_536
     if expected_thinking is None:
         assert "thinking" not in settings

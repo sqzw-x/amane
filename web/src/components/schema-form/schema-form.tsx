@@ -127,6 +127,13 @@ interface SchemaFormProps {
   values: Record<string, unknown>;
   /** i18n lookup prefix: "namespace:pathPrefix" (e.g., "settings:fields"). */
   i18nPrefix: string;
+  /**
+   * i18n 路径的前缀, 独立于表单绑定路径.
+   *
+   * 表单字段名由 `prefix` 决定 (提交时的结构), 但文案未必按同一层级组织:
+   * 预设页按字段名取文案, 与它 `content.*` 的提交结构无关.
+   */
+  i18nPathPrefix?: string;
   onSave: (patch: Record<string, unknown>) => void;
   saving: boolean;
   /**
@@ -157,6 +164,7 @@ export function SchemaForm({
   schema,
   prefix,
   i18nPrefix,
+  i18nPathPrefix,
   values,
   onSave,
   saving,
@@ -291,6 +299,13 @@ export function SchemaForm({
         name={`${prefix}.${key}`}
         schema={fieldSchema}
         form={form}
+        i18nPath={
+          i18nPathPrefix === undefined
+            ? undefined
+            : i18nPathPrefix === ""
+              ? key
+              : `${i18nPathPrefix}.${key}`
+        }
         i18nPrefix={i18nPrefix}
       />
     ));

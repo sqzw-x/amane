@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   createLibraryMutation,
+  getPathTemplateSchemaOptions,
   listLibrariesOptions,
   listLibrariesQueryKey,
   updateLibraryMutation,
@@ -21,6 +22,7 @@ import {
   LibraryFormFields,
   libraryFormToCreateBody,
   libraryFormToUpdateBody,
+  templatesReady,
   type LibraryFormState,
 } from "@/components/library/library-form";
 import { extractErrorMessage } from "@/lib/api-error";
@@ -73,11 +75,13 @@ function LibrariesPage() {
   const { t } = useTranslation(["library", "common"]);
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery(listLibrariesOptions());
+  // 表单初值全部来自这份 schema (模板组与字幕扩展名的默认值), 前端不另存一份.
+  const { data: schema } = useQuery(getPathTemplateSchemaOptions());
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [createForm, setCreateForm] = useState<LibraryFormState>(emptyLibraryForm());
+  const [createForm, setCreateForm] = useState<LibraryFormState | null>(null);
   const [editing, setEditing] = useState<LibraryResponse | null>(null);
-  const [editForm, setEditForm] = useState<LibraryFormState>(emptyLibraryForm());
+  const [editForm, setEditForm] = useState<LibraryFormState | null>(null);
 
   const invalidate = () =>
     void queryClient.invalidateQueries({ queryKey: listLibrariesQueryKey() });
@@ -87,7 +91,7 @@ function LibrariesPage() {
     onSuccess: () => {
       notifications.show({ message: t("common:toast.watchPathAdded"), color: "blue" });
       setCreateOpen(false);
-      setCreateForm(emptyLibraryForm());
+      setCreateForm(null);
       invalidate();
     },
     onError: (err) =>
@@ -111,13 +115,14 @@ function LibrariesPage() {
   });
 
   function submitCreate() {
+    if (!createForm) return;
     createMutation.mutate({
       body: libraryFormToCreateBody(createForm),
     });
   }
 
   function submitEdit() {
-    if (!editing) return;
+    if (!editing || !editForm) return;
     updateMutation.mutate({
       path: { library_id: editing.id },
       body: libraryFormToUpdateBody(editForm),
@@ -128,7 +133,14 @@ function LibrariesPage() {
     <Stack gap="md">
       <Group justify="space-between">
         <Title order={2}>{t("title")}</Title>
-        <Button leftSection={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
+        <Button
+          leftSection={<IconPlus size={16} />}
+          onClick={() => {
+            // 初值全部来自 schema: 未就绪时按钮不可用, 避免建出空表单.
+            if (schema) setCreateForm(emptyLibraryForm(schema));
+            setCreateOpen(true);
+          }}
+        >
           {t("common:actions.add")}
         </Button>
       </Group>
@@ -160,14 +172,16 @@ function LibrariesPage() {
         centered
       >
         <Stack gap="md">
-          <LibraryFormFields value={createForm} onChange={setCreateForm} showCreateOnly />
+          {createForm && (
+            <LibraryFormFields value={createForm} onChange={setCreateForm} showCreateOnly />
+          )}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setCreateOpen(false)}>
               {t("common:actions.cancel")}
             </Button>
             <Button
               loading={createMutation.isPending}
-              disabled={!createForm.path.trim() || !createForm.video_template.trim()}
+              disabled={!createForm?.path.trim() || !templatesReady(createForm)}
               onClick={submitCreate}
             >
               {createMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}
@@ -184,14 +198,16 @@ function LibrariesPage() {
         centered
       >
         <Stack gap="md">
-          <LibraryFormFields value={editForm} onChange={setEditForm} showCreateOnly={false} />
+          {editForm && (
+            <LibraryFormFields value={editForm} onChange={setEditForm} showCreateOnly={false} />
+          )}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setEditing(null)}>
               {t("common:actions.cancel")}
             </Button>
             <Button
               loading={updateMutation.isPending}
-              disabled={!editForm.video_template.trim()}
+              disabled={!editForm || !templatesReady(editForm)}
               onClick={submitEdit}
             >
               {updateMutation.isPending ? t("common:actions.saving") : t("common:actions.save")}

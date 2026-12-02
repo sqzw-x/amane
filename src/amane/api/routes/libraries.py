@@ -6,7 +6,6 @@ from fastapi import APIRouter, HTTPException, Response
 
 from ...db.models import TaskType
 from ...handlers import RefreshPayload, ScanMode
-from ...utils.model import to_resp
 from ..deps import RepoDep, RuntimeDep
 from ..models import (
     LibraryCreateRequest,
@@ -15,8 +14,13 @@ from ..models import (
     LibraryUpdateRequest,
     PathTemplateSchemaResponse,
     path_template_schema,
+    to_library_response,
 )
 from ..support.path_validation import validate_directory_path
+
+if TYPE_CHECKING:
+    from ...db.repository import Repository
+
 
 if TYPE_CHECKING:
     from ...db.repo_types import LibraryUpdates
@@ -24,6 +28,11 @@ if TYPE_CHECKING:
 logger = structlog.get_logger()
 
 router = APIRouter(prefix="/libraries", tags=["libraries"])
+
+
+async def _preset_names(repo: Repository) -> dict[str, str]:
+    """响应里展示预设名称; 引用按 ID 定位, 名称只用于显示."""
+    return {preset.id: preset.name for preset in await repo.list_presets()}
 
 
 @router.get("/path-template-schema")
@@ -34,8 +43,9 @@ async def get_path_template_schema() -> PathTemplateSchemaResponse:
 
 @router.get("")
 async def list_libraries(repo: RepoDep) -> LibraryListResponse:
-    items = await repo.list_libraries()
-    return LibraryListResponse(items=[to_resp(LibraryResponse, lib) for lib in items])
+    items = await repo.list_libraries_stored()
+    preset_names = await _preset_names(repo)
+    return LibraryListResponse(items=[to_library_response(lib, preset_names) for lib in items])
 
 
 @router.post("", status_code=201)
@@ -56,18 +66,10 @@ async def create_library(req: LibraryCreateRequest, repo: RepoDep, runtime: Runt
             recursive=req.recursive,
             patterns=req.patterns,
             move_mode=req.move_mode,
-            video_template=req.video_template,
+            templates=req.templates,
             link_template=req.link_template,
             link_mode=req.link_mode,
             strm_content_template=req.strm_content_template,
-            thumb_template=req.thumb_template,
-            poster_template=req.poster_template,
-            fanart_template=req.fanart_template,
-            extrafanart_template=req.extrafanart_template,
-            extrafanart_name_template=req.extrafanart_name_template,
-            nfo_template=req.nfo_template,
-            trailer_template=req.trailer_template,
-            subtitle_template=req.subtitle_template,
             subtitle_extensions=req.subtitle_extensions,
             write_nfo=req.write_nfo,
             copy_resources=req.copy_resources,
@@ -106,15 +108,15 @@ async def create_library(req: LibraryCreateRequest, repo: RepoDep, runtime: Runt
             ),
         )
 
-    return to_resp(LibraryResponse, lib)
+    return to_library_response(lib, await _preset_names(repo))
 
 
 @router.get("/{library_id}")
 async def get_library(library_id: int, repo: RepoDep) -> LibraryResponse:
-    lib = await repo.get_library(library_id)
+    lib = await repo.get_library_stored(library_id)
     if lib is None:
         raise HTTPException(status_code=404, detail="媒体库不存在")
-    return to_resp(LibraryResponse, lib)
+    return to_library_response(lib, await _preset_names(repo))
 
 
 @router.patch("/{library_id}")
@@ -157,7 +159,7 @@ async def update_library(
     if "path" in updates:
         runtime.inventory_store.drop_library(library_id)
 
-    return to_resp(LibraryResponse, lib)
+    return to_library_response(lib, await _preset_names(repo))
 
 
 @router.delete("/{library_id}", status_code=204)

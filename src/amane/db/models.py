@@ -15,9 +15,12 @@ from ..library import (
     SubtitleExtensions,
     TrailerPattern,
 )
-from ..organize.path_templates import VIDEO_TEMPLATE_DEFAULT, ExtrafanartNameTemplate, PathTemplate
+from ..organize.path_templates import PathTemplate
 from ..organize.strm_content import StrmContentTemplate
 from ..parsing import VR_TAGS, ContentType, Mosaic, is_vr
+from ..presets.core import PresetRef
+from ..presets.templates import OutputTemplates
+from .json_model import ModelJSON
 
 
 def _utcnow() -> datetime:
@@ -395,22 +398,17 @@ class Library(SQLModel, table=True):
     recursive: bool = Field(default=True)
     patterns: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     move_mode: MoveMode = Field(default=MoveMode.MOVE)
-    video_template: PathTemplate = Field(default=VIDEO_TEMPLATE_DEFAULT)
+    templates: OutputTemplates | PresetRef[OutputTemplates] = Field(
+        default_factory=OutputTemplates,
+        sa_column=Column(ModelJSON.of(OutputTemplates | PresetRef[OutputTemplates]), nullable=False),
+    )
+    """整理写出的路径模板组. 也可整体替换为对预设的引用; 读取时展开, 见 `amane.presets`."""
     link_template: PathTemplate | None = None
     """空则不创建链接. 非空时 ORGANIZE 在视频就位后按此模板写 strm 或符号链接, 必须在库外."""
     link_mode: LinkMode = Field(default=LinkMode.STRM)
     """link_template 非空时: strm 写 .strm 文本; symlink 做文件系统符号链接."""
     strm_content_template: StrmContentTemplate | None = None
     """仅 link_mode=strm: .strm 正文模板. 空则写视频绝对路径. 占位符与路径模板相同."""
-    thumb_template: PathTemplate | None = None
-    poster_template: PathTemplate | None = None
-    fanart_template: PathTemplate | None = None
-    extrafanart_template: PathTemplate | None = None
-    extrafanart_name_template: ExtrafanartNameTemplate | None = None
-    """剧照文件名模板; 空则 `{index}.jpg`. 只能是文件名, 必须含 `{index}` 或 `{index_padded}`."""
-    nfo_template: PathTemplate | None = None
-    trailer_template: PathTemplate | None = None
-    subtitle_template: PathTemplate | None = None
     subtitle_extensions: SubtitleExtensions = Field(
         default_factory=lambda: list(DEFAULT_SUBTITLE_EXTENSIONS), sa_column=Column(JSON, nullable=False)
     )
@@ -740,6 +738,22 @@ class AgentSessionStatus(StrEnum):
     ACTIVE = "active"
     AWAITING_APPROVAL = "awaiting_approval"
     CLOSED = "closed"
+
+
+class PresetRow(SQLModel, table=True):
+    """配置预设. `kind` 与 `content` 由 `amane.presets` 的注册表校验, 本表不解释内容."""
+
+    __tablename__ = "presets"  # type: ignore[assignment]
+
+    id: str = Field(primary_key=True)
+    """用户可读标识 `<kind>.<序号>`; 创建后不可变, 引用方按它定位."""
+    kind: str = Field(nullable=False, index=True)
+    """结构体标识, 对应 `PresetKind.key`; 创建后不可变."""
+    name: str = Field(nullable=False)
+    """展示名, 允许修改, 不参与引用."""
+    content: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = Field(default_factory=_utcnow)
+    updated_at: datetime = Field(default_factory=_utcnow)
 
 
 class SavedQueryEntity(StrEnum):

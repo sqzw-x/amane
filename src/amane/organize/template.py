@@ -69,6 +69,10 @@ TemplateVariables = TypedDict(
 )
 PLACEHOLDERS: tuple[str, ...] = tuple(TemplateVariables.__annotations__)
 
+TEMPLATE_WIDGET = "TemplateInput"
+"""模板文本的界面控件: 与 PathPicker 同一套 `x-widget` 分发, 保留占位符着色."""
+
+
 # 有闭合取值的占位符: 映射表的 key 必须是规范值, 否则写入 422. 未列入的占位符 (如 cd?) 不校验 key.
 PLACEHOLDER_MAP_KEYS: dict[str, tuple[str, ...]] = {
     "content_type": CONTENT_TYPE_VALUES,

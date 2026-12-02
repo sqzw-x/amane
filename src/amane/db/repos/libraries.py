@@ -1,6 +1,9 @@
-from collections.abc import Sequence
-from typing import Unpack
+from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, Unpack
+
+from pydantic import TypeAdapter, ValidationError
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -16,16 +19,26 @@ from ...library import (
     validate_trailer_pattern,
 )
 from ...organize.path_templates import (
-    VIDEO_TEMPLATE_DEFAULT,
+    OutputTemplates,
     normalize_link_template,
     validate_extrafanart_name_template,
     validate_path_template,
 )
 from ...organize.strm_content import normalize_strm_content_template, validate_strm_content_template
+from ...presets import PresetRef, PresetResolutionError, PresetResolver, resolve_tree
+from ...presets.kinds import OUTPUT_TEMPLATES, PRESET_REGISTRY
 from ...utils.path import resolved_path
-from ..models import Library, MediaFile
+from ..models import Library, MediaFile, PresetRow
 from ..repo_types import LibraryUpdates
 from .base import RepositoryMixinBase
+from .presets import preset_from_row
+
+_TEMPLATES_ADAPTER: TypeAdapter[OutputTemplates | PresetRef[OutputTemplates]] = TypeAdapter(
+    OutputTemplates | PresetRef[OutputTemplates]
+)
+
+if TYPE_CHECKING:
+    from ...presets import Preset
 
 
 def _path_template_or_none(value: str | None) -> str | None:
@@ -72,18 +85,10 @@ class LibrariesRepoMixin(RepositoryMixinBase):
         recursive: bool = True,
         patterns: list[str] | None = None,
         move_mode: MoveMode = MoveMode.MOVE,
-        video_template: str = VIDEO_TEMPLATE_DEFAULT,
+        templates: OutputTemplates | PresetRef[OutputTemplates] | dict[str, Any] | None = None,
         link_template: str | None = None,
         link_mode: LinkMode = LinkMode.STRM,
         strm_content_template: str | None = None,
-        thumb_template: str | None = None,
-        poster_template: str | None = None,
-        fanart_template: str | None = None,
-        extrafanart_template: str | None = None,
-        extrafanart_name_template: str | None = None,
-        nfo_template: str | None = None,
-        trailer_template: str | None = None,
-        subtitle_template: str | None = None,
         subtitle_extensions: list[str] | None = None,
         write_nfo: bool = True,
         copy_resources: list[DownloadableResource] | None = None,
@@ -93,17 +98,8 @@ class LibrariesRepoMixin(RepositoryMixinBase):
     ) -> Library:
         min_file_size = validate_min_file_size(min_file_size)
         cloud_path = resolve_ingest_cloud_path(ingest, cloud_path)
-        video_template = validate_path_template(video_template)
         link_template = _path_template_or_none(normalize_link_template(link_template))
         strm_content_template = _strm_content_or_none(strm_content_template)
-        thumb_template = _path_template_or_none(thumb_template)
-        poster_template = _path_template_or_none(poster_template)
-        fanart_template = _path_template_or_none(fanart_template)
-        extrafanart_template = _path_template_or_none(extrafanart_template)
-        extrafanart_name_template = _extrafanart_name_or_none(extrafanart_name_template)
-        nfo_template = _path_template_or_none(nfo_template)
-        trailer_template = _path_template_or_none(trailer_template)
-        subtitle_template = _path_template_or_none(subtitle_template)
         async with self._session() as session:
             if cloud_path is not None:
                 await _reject_overlapping_cloud_path(session, cloud_path)
@@ -117,18 +113,10 @@ class LibrariesRepoMixin(RepositoryMixinBase):
                 recursive=recursive,
                 patterns=patterns if patterns is not None else [],
                 move_mode=move_mode,
-                video_template=video_template,
+                templates=await self._normalized_templates(session, templates),
                 link_template=normalize_link_template(link_template),
                 link_mode=link_mode,
                 strm_content_template=strm_content_template,
-                thumb_template=thumb_template,
-                poster_template=poster_template,
-                fanart_template=fanart_template,
-                extrafanart_template=extrafanart_template,
-                extrafanart_name_template=extrafanart_name_template,
-                nfo_template=nfo_template,
-                trailer_template=trailer_template,
-                subtitle_template=subtitle_template,
                 subtitle_extensions=normalize_subtitle_extensions(
                     list(subtitle_extensions) if subtitle_extensions is not None else list(DEFAULT_SUBTITLE_EXTENSIONS)
                 ),
@@ -146,16 +134,65 @@ class LibrariesRepoMixin(RepositoryMixinBase):
             return lib
 
     async def list_libraries(self, watch_only: bool = False) -> list[Library]:
+        """与 `get_library` 同一口径: 返回前展开模板组引用."""
         async with self._session() as session:
             stmt = select(Library)
             if watch_only:
                 stmt = stmt.where(Library.automation != LibraryAutomation.NONE)
-            result = await session.exec(stmt)
-            return list(result.all())
+            libraries = list((await session.exec(stmt)).all())
+            presets = await self._presets_in(session)
+            return [self._resolve_library(library, presets) for library in libraries]
 
     async def get_library(self, library_id: int) -> Library | None:
+        """读出时展开模板组引用: 执行层只接收展开后的结构体, 不存在运行到一半才解析的位置.
+
+        引用失效一律报错, 不回退默认值: 静默改变行为比失败更难排查.
+        """
+        async with self._session() as session:
+            library = await session.get(Library, library_id)
+            if library is None:
+                return None
+            return self._resolve_library(library, await self._presets_in(session))
+
+    async def get_library_stored(self, library_id: int) -> Library | None:
+        """不展开模板组引用: 接口层需要展示引用形态本身, 展开后引用关系就丢失了."""
         async with self._session() as session:
             return await session.get(Library, library_id)
+
+    async def list_libraries_stored(self) -> list[Library]:
+        """与 `get_library_stored` 同一口径: 供接口层与引用扫描使用."""
+        async with self._session() as session:
+            return list((await session.exec(select(Library))).all())
+
+    async def _normalized_templates(
+        self, session: AsyncSession, templates: object
+    ) -> OutputTemplates | PresetRef[OutputTemplates]:
+        """归一 templates 并校验引用可展开.
+
+        校验放在仓储而不是路由: 写库的入口不止 HTTP —— 智能体工具、插件与将来的批量导入
+        都直接调这里, 挂在路由上的校验只能覆盖其中一条.
+        """
+        if templates is None:
+            return OutputTemplates()
+        try:
+            normalized = _TEMPLATES_ADAPTER.validate_python(templates)
+        except ValidationError as exc:
+            raise PresetResolutionError(f"templates 无法归一: {exc}", location="templates", preset_id="") from exc
+        if isinstance(normalized, PresetRef):
+            presets = await self._presets_in(session)
+            PresetResolver(OUTPUT_TEMPLATES, presets).resolve(normalized, location="templates")
+        return normalized
+
+    async def _presets_in(self, session: AsyncSession) -> dict[str, Preset]:
+        rows = (await session.exec(select(PresetRow))).all()
+        return {row.id: preset_from_row(row) for row in rows}
+
+    def _resolve_library(self, library: Library, presets: dict[str, Preset]) -> Library:
+        """展开库列上的引用: 引用形态不再传出仓储, 调用方拿到的永远是结构体.
+
+        遍历与字段无关, 因此新增可引用的库列不需要改这里.
+        """
+        return resolve_tree(library, presets=presets, registry=PRESET_REGISTRY, location=f"library:{library.id}")
 
     async def get_library_names(self, library_ids: Sequence[int]) -> dict[int, str]:
         """不存在的 id 不出现在结果中."""
@@ -221,30 +258,14 @@ class LibrariesRepoMixin(RepositoryMixinBase):
                 lib.patterns = patterns if patterns is not None else []
             if "move_mode" in updates:
                 lib.move_mode = updates["move_mode"]
-            if "video_template" in updates:
-                lib.video_template = validate_path_template(updates["video_template"])
+            if "templates" in updates:
+                lib.templates = await self._normalized_templates(session, updates["templates"])
             if "link_template" in updates:
                 lib.link_template = _path_template_or_none(normalize_link_template(updates["link_template"]))
             if "link_mode" in updates:
                 lib.link_mode = updates["link_mode"]
             if "strm_content_template" in updates:
                 lib.strm_content_template = _strm_content_or_none(updates["strm_content_template"])
-            if "thumb_template" in updates:
-                lib.thumb_template = _path_template_or_none(updates["thumb_template"])
-            if "poster_template" in updates:
-                lib.poster_template = _path_template_or_none(updates["poster_template"])
-            if "fanart_template" in updates:
-                lib.fanart_template = _path_template_or_none(updates["fanart_template"])
-            if "extrafanart_template" in updates:
-                lib.extrafanart_template = _path_template_or_none(updates["extrafanart_template"])
-            if "extrafanart_name_template" in updates:
-                lib.extrafanart_name_template = _extrafanart_name_or_none(updates["extrafanart_name_template"])
-            if "nfo_template" in updates:
-                lib.nfo_template = _path_template_or_none(updates["nfo_template"])
-            if "trailer_template" in updates:
-                lib.trailer_template = _path_template_or_none(updates["trailer_template"])
-            if "subtitle_template" in updates:
-                lib.subtitle_template = _path_template_or_none(updates["subtitle_template"])
             if "subtitle_extensions" in updates:
                 extensions = updates["subtitle_extensions"]
                 lib.subtitle_extensions = normalize_subtitle_extensions(

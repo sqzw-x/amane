@@ -7,7 +7,7 @@ from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 
 from amane.agent.runtime import build_agent
 from amane.agent.tool_names import ToolNameAlias, alias_response_tool_names, canonical_tool_name
-from amane.config import AgentConfig
+from amane.config import LLMEndpoint
 
 
 @pytest.mark.parametrize(
@@ -78,6 +78,10 @@ def test_alias_response_preserves_other_response_fields() -> None:
 
 
 def test_build_agent_wires_tool_name_alias() -> None:
-    agent = build_agent(AgentConfig(api_key="sk-test", model="gpt-4o", base_url="https://example.com/v1"))
+    agent = build_agent(
+        LLMEndpoint(api_key="sk-test", model="gpt-4o", base_url="https://example.com/v1"),
+        retry_initial_s=1.0,
+        retry_max_s=60.0,
+    )
     assert agent is not None
     assert any(isinstance(cap, ToolNameAlias) for cap in agent.root_capability.capabilities)

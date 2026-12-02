@@ -143,9 +143,9 @@
   "fieldStrmContentTemplate": "STRM content template",
   "fieldStrmContentTemplateHint": "Applies when the link mode is STRM. Default writes the video file absolute path",
   "fieldInitialRefresh": "Refresh on Creation",
+  "templateGroup": { "title": "Path templates" },
+  "linkGroup": { "title": "Link template" },
   "advancedTemplates": "Sidecar Templates",
-  "advancedTemplatesHint": "Leave empty to use defaults",
-  "optionalTemplateDefault": "Default: {{default}}",
   "placeholders": {
     "label": "Placeholders",
     "hint": "Click to copy",
@@ -186,7 +186,14 @@
       "index_padded": "Zero-padded still index; width is the digit count of the stills count. Only available in the stills filename template"
     }
   },
+  "templatesPreset": {
+    "label": "Select a preset",
+    "hint": "Choose a",
+    "manage": "library path template",
+    "hintSuffix": " preset; leave it empty to edit the fields below"
+  },
   "tpl": {
+    "video": "Video path template",
     "thumb": "Cover Template",
     "poster": "Poster Template",
     "fanart": "Fanart Template",

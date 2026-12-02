@@ -12,6 +12,7 @@ from amane.crawlers.models import MediaMetadata
 from amane.enums import SiteName
 from amane.handlers import OrganizeHandler, OrganizePayload, ScrapeHandler, ScrapePayload
 from amane.organize import MoveMode
+from amane.organize.path_templates import OutputTemplates
 from amane.parsing import ContentType
 
 if TYPE_CHECKING:
@@ -73,7 +74,9 @@ async def test_full_pipeline_with_post_processing(repo: Repository, fake_factory
     src_file.write_text("fake video")
 
     lib = await repo.create_library(
-        name="test", path=str(src_dir), video_template=str(tmp_path / "organized" / "{studio}/{number}/{number}.{ext}")
+        name="test",
+        path=str(src_dir),
+        templates=OutputTemplates(video=str(tmp_path / "organized" / "{studio}/{number}/{number}.{ext}")),
     )
     assert lib.id is not None
     media = await repo.create_media_file(library_id=lib.id, path=str(src_file))
@@ -134,7 +137,7 @@ async def test_pipeline_copy_mode_keeps_source(repo: Repository, fake_factory, r
         name="test",
         path=str(src_dir),
         move_mode=MoveMode.COPY,
-        video_template=str(tmp_path / "organized" / "{studio}/{number}/{number}.{ext}"),
+        templates=OutputTemplates(video=str(tmp_path / "organized" / "{studio}/{number}/{number}.{ext}")),
     )
     assert lib.id is not None
     media = await repo.create_media_file(library_id=lib.id, path=str(src_file))

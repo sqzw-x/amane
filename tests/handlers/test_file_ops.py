@@ -13,6 +13,7 @@ from amane.enums import DownloadableResource
 from amane.handlers.file import _write_into_library, execute_file_operations
 from amane.media import ResourceStore
 from amane.organize import MoveMode, PlaceOutcome, ResolvedPaths, resolve_paths
+from amane.organize.path_templates import OutputTemplates
 from amane.parsing import ContentType, parse_file_info
 
 if TYPE_CHECKING:
@@ -535,8 +536,7 @@ async def test_extrafanart_names_follow_library_template(resource_store: Resourc
     lib = Library(
         name="t",
         path=str(root),
-        video_template="{number}/{number}.{ext}",
-        extrafanart_name_template="{number}-{index_padded}.jpg",
+        templates=OutputTemplates(video="{number}/{number}.{ext}", extrafanart_name="{number}-{index_padded}.jpg"),
     )
     paths = resolve_paths(lib, meta, ext="mp4", source_path=src)
 
@@ -571,7 +571,7 @@ async def test_existing_stills_in_dir_are_left_alone(resource_store: ResourceSto
 
     mf = MediaFile(path=str(src), library_id=1)
     meta = Metadata(number="MIDV-123", extrafanart_urls={"dmm": ["https://s/e1.jpg", "https://s/e2.jpg"]})
-    lib = Library(name="t", path=str(root), video_template="{number}/{number}.{ext}")
+    lib = Library(name="t", path=str(root), templates=OutputTemplates(video="{number}/{number}.{ext}"))
     paths = resolve_paths(lib, meta, ext="mp4", source_path=src)
     paths.extrafanart_dir.mkdir(parents=True)
     stale = paths.extrafanart_dir / "99.jpg"
@@ -606,7 +606,7 @@ async def test_extrafanart_names_fall_back_without_library(resource_store: Resou
 
     mf = MediaFile(path=str(src), library_id=1)
     meta = Metadata(number="MIDV-123", extrafanart_urls={"dmm": ["https://s/e1.jpg", "https://s/e2.jpg"]})
-    lib = Library(name="t", path=str(root), video_template="{number}/{number}.{ext}")
+    lib = Library(name="t", path=str(root), templates=OutputTemplates(video="{number}/{number}.{ext}"))
     paths = resolve_paths(lib, meta, ext="mp4", source_path=src)
 
     result = await execute_file_operations(

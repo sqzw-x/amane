@@ -42,6 +42,7 @@ from ..net.http import RateLimiters, WebClient, site_proxy_overrides
 from ..playback import PlaybackFactory, PlaybackState
 from ..plugins.manager import PluginManager
 from ..plugins.packaging import install_plugin_path, install_plugin_zip, uninstall_plugin_tree
+from ..presets import require_resolved
 from ..scheduler.worker import MAIN_LOOP_STOP_TIMEOUT, AsyncWorker
 from ..semantic import SemanticService
 
@@ -353,7 +354,7 @@ class AppRuntime:
         self.worker.set_paused(paused)
 
         if self.agent_service is not None:
-            self.agent_service.rebuild(hot.agent)
+            self.agent_service.rebuild(hot.agent, require_resolved(hot.agent.endpoint, location="agent.endpoint"))
 
         previous_playback = self.playback_factory
         # 新的 Factory 构造时丢弃解析结果缓存 (配置改动可能更换凭据); token 表与探测缓存仍在
@@ -420,7 +421,11 @@ class AppRuntime:
             await self._apply_rebuild_unlocked()
 
     async def _apply_rebuild_unlocked(self) -> None:
-        """必须持有 ``_rebuild_lock``."""
+        """必须持有 ``_rebuild_lock``.
+
+        先重读预设再重建: 预设内容与配置的引用关系都只在这里生效, 两条写入路径共用这一次重建.
+        """
+        self.config.set_presets({preset.id: preset for preset in await self.repo.list_presets()})
         old_playback = self.playback_factory
         old_worker = self.worker
         old_r18 = self.r18_handle
@@ -553,13 +558,15 @@ def build_handlers(
     # 未启用/缺密钥时 translator 为 None, ScrapeHandler 跳过翻译.
     # 经 _rebuild() 热重载; 代理沿用 network.proxy.
     # 译文缓存与并发合并状态是会话级, 热重载时复用同一实例.
+    # 配置读取时已展开; 引用泄漏到这里说明展开边界被绕过, 由 require_resolved 报出位置.
+    endpoint = require_resolved(hot.llm.endpoint, location="llm.endpoint")
     translator = build_translator(
         enabled=hot.llm.enabled,
-        api_type=hot.llm.api_type,
-        api_key=hot.llm.api_key,
-        base_url=hot.llm.base_url,
-        model=hot.llm.model,
-        rate_limit=hot.llm.rate_limit,
+        api_type=endpoint.api_type,
+        api_key=endpoint.api_key,
+        base_url=endpoint.base_url,
+        model=endpoint.model,
+        rate_limit=endpoint.rate_limit,
         proxy=hot.network.proxy,
         system_prompt=hot.llm.system_prompt,
         field_prompts=hot.llm.field_prompts,

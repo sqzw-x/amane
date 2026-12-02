@@ -62,6 +62,8 @@
 
 模板中的 `{占位符}` 替换为影片或文件的值, `/` 分隔目录层级. 模板在保存时校验语法, 有误时拒绝保存并给出原因.
 
+多个媒体库共用同一套模板时, 把它们保存为[预设](presets.md) 再在媒体库中选择, 后续修改预设即同步到所有引用它的库. 引用期间该组模板只读, 需要单独调整时先解除引用.
+
 ![配置媒体库对话框中的路径模板与占位符](../assets/screenshots/organize-template.webp#only-light){ loading=lazy }
 ![配置媒体库对话框中的路径模板与占位符](../assets/screenshots/organize-template-dark.webp#only-dark){ loading=lazy }
 

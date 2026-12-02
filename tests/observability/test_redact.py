@@ -45,8 +45,8 @@ def _leaves(data: dict, prefix: str = "") -> dict[str, object]:
 def secret_hot() -> HotSettings:
     """所有携带凭据的字段各填一个标记串."""
     hot = HotSettings()
-    hot.agent.api_key = MARKERS[0]
-    hot.llm.api_key = MARKERS[1]
+    hot.agent.endpoint.api_key = MARKERS[0]
+    hot.llm.endpoint.api_key = MARKERS[1]
     hot.media_server.api_key = MARKERS[2]
     hot.scraping.site_config["javbus"].cookie = {"dv": MARKERS[3]}
     hot.scraping.site_config["theporndb"].api_token = MARKERS[4]
@@ -63,15 +63,15 @@ def secret_hot() -> HotSettings:
         pytest.param({}, False, id="空配置"),
         pytest.param({"scraping": {"site_config": {"javdb": {"cookie": {}}}}}, False, id="空 cookie"),
         pytest.param({"scraping": {"site_config": {"javdb": {"cookie": {"a": "b"}}}}}, True, id="有 cookie"),
-        pytest.param({"llm": {"api_key": "k"}}, True, id="llm 密钥"),
-        pytest.param({"llm": {"api_key": None}}, False, id="llm 密钥为空"),
+        pytest.param({"llm": {"endpoint": {"api_key": "k"}}}, True, id="llm 密钥"),
+        pytest.param({"llm": {"endpoint": {"api_key": None}}}, False, id="llm 密钥为空"),
         pytest.param({"media_server": {"api_key": "m"}}, True, id="媒体服务器密钥"),
         pytest.param({"media_server": {"api_key": None}}, False, id="媒体服务器密钥为空"),
         pytest.param({"r18": {"dsn": "postgresql://u:p@h/db"}}, True, id="r18 dsn"),
         pytest.param({"r18": {"read_password": "default"}}, False, id="默认读密码不算密钥"),
         pytest.param({"network": {"proxy": "http://u:p@h:1"}}, True, id="代理带凭据"),
         pytest.param({"network": {"proxy": "http://h:1"}}, False, id="代理不带凭据"),
-        pytest.param({"agent": {"api_key": "a"}}, True, id="助手密钥"),
+        pytest.param({"agent": {"endpoint": {"api_key": "a"}}}, True, id="助手密钥"),
         pytest.param({"plugins": {"acme.fake": {"config": {"api_token": "secret"}}}}, True, id="插件密钥"),
     ],
 )
@@ -139,8 +139,10 @@ def test_hot_slice_drops_noise(task_type: str, expected: set[str]):
             None,
             id="站点代理为空",
         ),
-        pytest.param({"llm": {"api_key": "sk-live"}}, "llm.api_key", REDACTION_PLACEHOLDER, id="llm 密钥"),
-        pytest.param({"llm": {"api_key": None}}, "llm.api_key", None, id="llm 密钥为空"),
+        pytest.param(
+            {"llm": {"endpoint": {"api_key": "sk-live"}}}, "llm.endpoint.api_key", REDACTION_PLACEHOLDER, id="llm 密钥"
+        ),
+        pytest.param({"llm": {"endpoint": {"api_key": None}}}, "llm.endpoint.api_key", None, id="llm 密钥为空"),
         pytest.param({"llm": {"enabled": True}}, "llm.enabled", True, id="llm 开关不动"),
         pytest.param(
             {"media_server": {"kind": "jellyfin", "url": "http://media.local", "api_key": "live"}},
@@ -154,8 +156,15 @@ def test_hot_slice_drops_noise(task_type: str, expected: set[str]):
             "http://media.local",
             id="媒体服务器地址不动",
         ),
-        pytest.param({"agent": {"api_key": "sk-agent"}}, "agent.api_key", REDACTION_PLACEHOLDER, id="助手密钥"),
-        pytest.param({"agent": {"model": "gpt-4o-mini"}}, "agent.model", "gpt-4o-mini", id="助手模型不动"),
+        pytest.param(
+            {"agent": {"endpoint": {"api_key": "sk-agent"}}},
+            "agent.endpoint.api_key",
+            REDACTION_PLACEHOLDER,
+            id="助手密钥",
+        ),
+        pytest.param(
+            {"agent": {"endpoint": {"model": "gpt-4o-mini"}}}, "agent.endpoint.model", "gpt-4o-mini", id="助手模型不动"
+        ),
         pytest.param(
             {"network": {"proxy": "socks5://user:pass@127.0.0.1:7890"}},
             "network.proxy",
@@ -199,7 +208,7 @@ def test_redact_hot(hot: dict, path: str, expected: object):
 def test_redact_hot_does_not_mutate_input():
     original = {
         "scraping": {"site_config": {"javdb": {"cookie": {"a": "b"}, "api_token": "t", "proxy": "http://u:p@h:1"}}},
-        "llm": {"api_key": "k"},
+        "llm": {"endpoint": {"api_key": "k"}},
         "network": {"proxy": "http://u:p@h:1"},
     }
     snapshot = json.loads(json.dumps(original))

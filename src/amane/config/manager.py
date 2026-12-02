@@ -3,14 +3,15 @@ import importlib
 import os
 import tempfile
 import tomllib
+import types
 from copy import copy
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from urllib.parse import urlsplit
 
 import tomli_w
-from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -38,6 +39,7 @@ from ..enums import (
 from ..net.bsk import resolve_bsk_path
 from ..parsing import ContentType
 from ..plugins.models import PluginConfig
+from ..presets import Preset, PresetRef, resolve_tree
 from ..sr import SrPreset
 from ..utils.model import kv
 
@@ -674,12 +676,67 @@ class SrConfig(BaseModel):
 PROMPT_MAX_LENGTH = 2000
 """单条提示词长度上限, 避免超长文本撑大 TOML 与设置表单."""
 
+PRESET_ONLY: dict[str, Any] = {"x-preset-only": True}
+"""声明该字段在界面上只提供预设选择, 不提供直接填写入口.
+
+持久化与展开不受影响: 这是界面约束, 不是类型约束.
+"""
+
 PromptText = Annotated[str, Field(max_length=PROMPT_MAX_LENGTH, json_schema_extra={"x-long": True})]
 """提示词文本框: ``x-long`` 声明多行, 顶层字段与 dict 值共用同一控制符."""
 
 
+_LLM_ENDPOINT_FIELDS = ("api_key", "api_type", "base_url", "model", "rate_limit")
+"""曾是 LLMConfig 的顶层字段, 现在归属 LLMEndpoint."""
+
+
+class LLMEndpoint(BaseModel):
+    """模型供应商: 翻译与智能体共用同一结构体, 因此同一个预设两边都能引用.
+
+    字段全是"这个供应商 / 这个模型"的属性, 换供应商时整组一起换. `thinking` 与 `max_tokens`
+    跟着模型走 —— 不同模型支持的取值不同; `api_type` 同理, 由预设显式给出.
+    """
+
+    # 声明顺序即表单顺序, 按填写顺序排: 先定协议与地址, 再给凭据, 最后选具体模型.
+    # 调优项 (限速 / 思考强度 / 输出上限) 放末尾, 多数用户不必改.
+    # extra=forbid: 带多余键的字典必须报错, 不能被子类联合静默判成字面量分支 ——
+    # 那会把 {kind, id, model} 这样的半引用形态降级成普通值, 引用关系无声消失.
+    model_config = ConfigDict(extra="forbid")
+
+    api_type: ApiType = ApiType.CHAT
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str | None = None
+    """为空时即使 enabled 也不翻译, 智能体也不启用."""
+
+    model: str = ""
+    rate_limit: float = Field(default=2.0, ge=0.1, le=100)
+    """与站点限速隔离."""
+
+    thinking: AgentThinkingMode | None = None
+    """智能体的新建会话回退默认; 翻译不使用. None 表示不传 thinking."""
+
+    max_tokens: int = Field(default=128_000, ge=1)
+    """智能体单次回复的输出上限; 翻译不使用. 超过模型上限时上游拒绝请求."""
+
+
 class LLMConfig(BaseModel):
     """凭据放 Hot, 可在 UI 修改并热生效. 与 agent section 隔离."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _lift_legacy_endpoint(cls, data: Any) -> Any:
+        """把平铺的接入点字段收进 endpoint; 旧 TOML 读取后仍是同一份配置."""
+        if not isinstance(data, dict):
+            return data
+        legacy = {key: data.pop(key) for key in _LLM_ENDPOINT_FIELDS if key in data}
+        if not legacy:
+            return data
+        endpoint = data.get("endpoint")
+        if isinstance(endpoint, dict):
+            data["endpoint"] = {**endpoint, **legacy}
+        elif endpoint is None:
+            data["endpoint"] = legacy
+        return data
 
     enabled: bool = False
     """关闭时刮削管线跳过翻译步骤."""
@@ -699,14 +756,14 @@ class LLMConfig(BaseModel):
     可用 ``{target_lang}`` 引用目标语言名. 未列出的字段使用内置说明.
     """
 
-    api_key: str | None = None
-    """为空时即使 enabled 也不翻译."""
+    endpoint: LLMEndpoint | PresetRef[LLMEndpoint] = Field(
+        default_factory=lambda: LLMEndpoint(api_type=ApiType.CHAT, model=""), json_schema_extra=PRESET_ONLY
+    )
+    """模型供应商. 界面只提供预设选择: 凭据与模型成套切换, 不提供逐字段填写的入口.
 
-    api_type: ApiType = ApiType.CHAT
-    base_url: str = "https://api.openai.com/v1"
-    model: str = ""
-    rate_limit: float = Field(default=2.0, ge=0.1, le=100)
-    """与站点限速隔离."""
+    类型仍保留直接填写的那一半: 界面约束用 schema 标记表达, 不必改变持久化形态 ——
+    类型若只收引用, 未选预设时的默认值就成了类型外的特例, 每个读取方都要多处理一次空值.
+    """
 
     @field_validator("system_prompt")
     @classmethod
@@ -734,22 +791,34 @@ class AgentThinkingMode(StrEnum):
     XHIGH = "xhigh"
 
 
+_AGENT_ENDPOINT_FIELDS = ("api_key", "api_type", "base_url", "model", "thinking", "max_tokens", "rate_limit")
+"""曾是 AgentConfig 的顶层字段, 现在归属 LLMEndpoint."""
+
+
 class AgentConfig(BaseModel):
     """与 llm 翻译 section 分离: 凭据/模型/限速各自独立."""
 
-    api_type: ApiType = ApiType.RESPONSE
-    api_key: str | None = None
-    base_url: str = "https://api.openai.com/v1"
-    """可指向自建/第三方代理; anthropic 须填 Anthropic 端点."""
+    @model_validator(mode="before")
+    @classmethod
+    def _lift_legacy_endpoint(cls, data: Any) -> Any:
+        """把平铺的接入点字段收进 endpoint; 旧 TOML 读取后仍是同一份配置."""
+        if not isinstance(data, dict):
+            return data
+        legacy = {key: data.pop(key) for key in _AGENT_ENDPOINT_FIELDS if key in data}
+        if not legacy:
+            return data
+        endpoint = data.get("endpoint")
+        if isinstance(endpoint, dict):
+            data["endpoint"] = {**endpoint, **legacy}
+        elif endpoint is None:
+            data["endpoint"] = legacy
+        return data
 
-    model: str = "gpt-4o-mini"
-    thinking: AgentThinkingMode | None = None
-    """新建会话的回退默认; None 表示不传 thinking. 会话可在 meta 覆盖."""
-
-    max_tokens: int = Field(default=128_000, ge=1)
-    """单次回复的输出上限. 超过模型上限时上游拒绝请求."""
-
-    rate_limit: float = Field(default=2.0, ge=0.1, le=100)
+    endpoint: LLMEndpoint | PresetRef[LLMEndpoint] = Field(
+        default_factory=lambda: LLMEndpoint(api_type=ApiType.RESPONSE, model="gpt-4o-mini"),
+        json_schema_extra=PRESET_ONLY,
+    )
+    """模型供应商. 与翻译共用同一结构体, 因此同一个预设两边都能用; 界面只提供预设选择."""
 
     retry_initial_s: float = Field(default=1.0, ge=0.1, le=60.0)
     """请求失败后的首次退避; 此后按固定倍数递增, 且不超过 ``retry_max_s``."""
@@ -930,28 +999,78 @@ class HotSettings(BaseModel):
     plugins: dict[str, PluginConfig] = Field(default_factory=dict, json_schema_extra={"x-hidden": True})
 
 
-def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    """仅两层. patch 中有而 base 中没有的 key 一并纳入."""
-    result = {}
-    for key in base:
-        if key in patch and isinstance(base[key], dict) and isinstance(patch[key], dict):
-            result[key] = {**base[key], **patch[key]}
-        elif key in patch:
-            result[key] = patch[key]
+def _deep_merge(
+    base: dict[str, Any],
+    patch: dict[str, Any],
+    model: type[BaseModel] = HotSettings,
+) -> dict[str, Any]:
+    """合并补丁: 结构体字段按字段递归, 其余整体替换.
+
+    递归到结构体是必须的: section 里嵌 `llm.endpoint` 时, 部分补丁会把整组换成补丁那几项,
+    未提及的字段静默回落到默认值 —— 补丁 {model: "m2"} 会抹掉同组的 api_key.
+
+    不递归普通 dict 与容器: 可增减 key 的字段 (如 field_prompts) 靠写入空值来清空,
+    递归合并会把旧 key 留下来, "清空"变成 no-op.
+
+    判定依据是**当前层** model 的字段注解, 不是字段名: 名字表既不可能穷举 (network.browser、
+    scraping.site_config.<站点> 都在更深层), 也不会在新增结构体时被提醒.
+    """
+    result = dict(base)
+    for key, value in patch.items():
+        current = result.get(key)
+        annotation = _field_annotation(model, key)
+        if _is_ref_shape(current) or _is_ref_shape(value) or annotation is None:
+            result[key] = value
+        elif isinstance(current, dict) and isinstance(value, dict):
+            nested = _struct_type(annotation)
+            result[key] = _deep_merge(current, value, nested) if nested is not None else value
         else:
-            result[key] = base[key]
-    for key in patch:
-        if key not in result:
-            result[key] = patch[key]
+            result[key] = value
     return result
 
 
-class ConfigManager:
-    """热重载配置. 加载优先级: TOML 文件值 > 代码默认值."""
+def _field_annotation(model: type[BaseModel], key: str) -> Any:
+    field = model.model_fields.get(key)
+    return None if field is None else field.annotation
 
-    def __init__(self, cold: ColdSettings, hot: HotSettings) -> None:
+
+def _struct_type(annotation: Any) -> type[BaseModel] | None:
+    """注解指向的结构体类型; 联合里取第一个 BaseModel 子类."""
+    args = get_args(annotation) if _is_union_annotation(annotation) else (annotation,)
+    for arg in args:
+        target = get_origin(arg) or arg
+        if isinstance(target, type) and issubclass(target, BaseModel):
+            return target
+    return None
+
+
+def _is_union_annotation(annotation: Any) -> bool:
+    return get_origin(annotation) in (Union, types.UnionType)
+
+
+def _is_ref_shape(value: object) -> bool:
+    """引用形态: 只带 kind 与 id 两个键."""
+    return isinstance(value, dict) and set(value) == {"kind", "id"}
+
+
+class ConfigManager:
+    """热重载配置. 加载优先级: TOML 文件值 > 代码默认值.
+
+    持有两份形态: ``_raw`` 是写入磁盘的形态 (引用仍是引用), ``hot`` 是展开后的具体值.
+    展开延迟到首次读取, 因为展开需要预设内容, 而预设读自数据库 —— 配置先于数据库就绪.
+    ``set_presets`` 由重建流程调用: 配置或预设任一变更都经同一次重建重新展开.
+    """
+
+    def __init__(
+        self,
+        cold: ColdSettings,
+        raw: HotSettings,
+        presets: dict[str, Preset] | None = None,
+    ) -> None:
         self._cold = cold
-        self._hot = hot
+        self._raw = raw
+        self._presets = presets or {}
+        self._hot: HotSettings | None = None
 
     @property
     def cold(self) -> ColdSettings:
@@ -959,10 +1078,23 @@ class ConfigManager:
 
     @property
     def hot(self) -> HotSettings:
+        """展开后的具体值. 引用无法展开时在此报错, 不返回半展开的配置."""
+        if self._hot is None:
+            self._hot = resolve_tree(self._raw, presets=self._presets)
         return self._hot
 
+    @property
+    def raw(self) -> HotSettings:
+        """含引用的形态, 与磁盘内容一致. 接口层需要展示引用本身时读它, 不要读 `hot`."""
+        return self._raw.model_copy(deep=True)
+
+    def set_presets(self, presets: dict[str, Preset]) -> None:
+        """换一批预设并丢弃已展开的值; 引用失效在这里之前不会暴露, 之后一读即报错."""
+        self._presets = dict(presets)
+        self._hot = None
+
     @classmethod
-    def with_cold(cls, cold: ColdSettings | None = None) -> ConfigManager:
+    def with_cold(cls, cold: ColdSettings | None = None, presets: dict[str, Preset] | None = None) -> ConfigManager:
         """TOML 不存在时写入默认文件再加载."""
         if cold is None:
             cold = ColdSettings()
@@ -978,9 +1110,7 @@ class ConfigManager:
             default_content = HotSettings().model_dump(mode="json", exclude_none=True, exclude_defaults=True)
             cls._write_toml(config_path, default_content)
 
-        hot = HotSettings(**toml_data)
-
-        return cls(cold=cold, hot=hot)
+        return cls(cold=cold, raw=HotSettings(**toml_data), presets=presets)
 
     def update(self, patch: HotSettings | dict) -> None:
         """校验通过后持久化并交换引用. 校验失败不改动当前配置."""
@@ -989,27 +1119,33 @@ class ConfigManager:
         if not patch:
             return
 
-        new_hot = self.preview(patch)
+        new_raw = self._merged(patch)
+        # 展开一次以校验: 引用指向的预设不存在或内容不符时, 整次写入被拒绝.
+        resolve_tree(new_raw, presets=self._presets)
 
-        self._persist(new_hot)
-        self._hot = new_hot
+        self._persist(new_raw)
+        self._raw = new_raw
+        self._hot = None
 
     def preview(self, patch: HotSettings | dict) -> HotSettings:
         """校验补丁但不持久化, 也不改动当前配置."""
         if isinstance(patch, HotSettings):
             patch = patch.model_dump(exclude_unset=True)
         if not patch:
-            return self._hot.model_copy(deep=True)
-        current = self._hot.model_dump()
-        merged = _deep_merge(current, patch)
-        return HotSettings(**merged)
+            return self._hot if self._hot is not None else self._raw.model_copy(deep=True)
+        return resolve_tree(self._merged(patch), presets=self._presets)
 
-    def _persist(self, hot: HotSettings) -> None:
-        """临时文件 + os.replace."""
+    def _merged(self, patch: dict[str, Any]) -> HotSettings:
+        """补丁合并到写入形态上, 而不是展开形态: 未提及的引用必须原样保留."""
+        current = self._raw.model_dump(mode="json")
+        return HotSettings(**_deep_merge(current, patch))
+
+    def _persist(self, raw: HotSettings) -> None:
+        """临时文件 + os.replace. 写的是含引用的形态, 展开值不落盘."""
         config_path = self._cold.config_path
         config_path.parent.mkdir(parents=True, exist_ok=True)
 
-        data = hot.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
+        data = raw.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
         self._write_toml(config_path, data)
 
     @staticmethod

@@ -1,0 +1,111 @@
+{
+  "title": "配置预设",
+  "emptyHint": "预设是一组可成套切换的配置值. 在媒体库等位置选择它即可建立引用.",
+  "add": "添加预设",
+  "newName": "预设 {{index}}",
+  "copyName": "{{name}} 副本",
+  "rename": "重命名",
+  "duplicate": "复制",
+  "delete": "删除",
+  "deleteTitle": "删除预设",
+  "deleteConfirm": "确定删除 {{name}}?",
+  "deleteBlocked": "仍有 {{usages}} 引用该预设, 请先解除引用.",
+  "usageCount_one": "{{count}} 处引用",
+  "usageCount_other": "{{count}} 处引用",
+  "usageNone": "未引用",
+  "save": "保存",
+  "cancel": "取消",
+  "loadError": "预设加载失败",
+  "field": {
+    "video": {
+      "label": "视频路径模板"
+    },
+    "thumb": {
+      "label": "封面模板"
+    },
+    "poster": {
+      "label": "海报模板"
+    },
+    "fanart": {
+      "label": "背景图模板"
+    },
+    "extrafanart": {
+      "label": "剧照目录模板"
+    },
+    "extrafanart_name": {
+      "label": "剧照文件名模板"
+    },
+    "nfo": {
+      "label": "NFO 模板"
+    },
+    "trailer": {
+      "label": "预告片模板"
+    },
+    "subtitle": {
+      "label": "字幕模板"
+    },
+    "usePreset": "使用预设",
+    "usePresetHint": "选择预设后本组字段由预设提供, 不在此处编辑.",
+    "lockedByPreset": "字段内容由预设提供",
+    "editPreset": "编辑预设",
+    "api_key": {
+      "label": "API 密钥"
+    },
+    "api_type": {
+      "label": "API 类型"
+    },
+    "base_url": {
+      "label": "API 端点"
+    },
+    "model": {
+      "label": "模型"
+    },
+    "rate_limit": {
+      "label": "每秒请求上限"
+    },
+    "thinking": {
+      "label": "思考强度",
+      "description": "新建会话的回退默认; 会话内可覆盖",
+      "options": {
+        "off": "关闭",
+        "minimal": "最低",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "最高"
+      }
+    },
+    "max_tokens": {
+      "label": "输出上限",
+      "description": "单次回复的最大输出 token 数"
+    }
+  },
+  "select": {
+    "placeholder": "使用预设",
+    "empty": "没有匹配的预设",
+    "none": "还没有可用的预设.",
+    "manage": "前往预设页创建"
+  },
+  "toast": {
+    "created": "预设已创建",
+    "saved": "预设已保存",
+    "deleted": "预设已删除"
+  },
+  "kind": {
+    "output_templates": "媒体库路径模板",
+    "llm_endpoint": "模型供应商"
+  },
+  "usageCount": "{{count}} 处引用",
+  "usage": {
+    "library": "媒体库 {{name}}",
+    "libraryUnnamed": "媒体库 (未命名)",
+    "config": "设置项 {{name}}",
+    "configUnnamed": "设置项 (未命名)",
+    "configField": {
+      "llm.endpoint": "翻译的模型供应商",
+      "agent.endpoint": "智能体的模型供应商"
+    }
+  },
+  "expandAll": "全部展开",
+  "collapseAll": "全部收起"
+}

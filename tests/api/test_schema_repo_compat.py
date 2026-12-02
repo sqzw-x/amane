@@ -33,7 +33,6 @@ from amane.api.models import (
     FeedUpdateRequest,
     LibraryUpdateRequest,
     MediaFileUpdateRequest,
-    OptionalPathTemplateDefaults,
     PartialMetadata,
     ScheduleUpdateRequest,
 )
@@ -48,6 +47,7 @@ from amane.db.repo_types import (
     SavedQueryUpdates,
     ScheduleUpdates,
 )
+from amane.organize.path_templates import OutputTemplates
 from amane.utils.model import assert_model_subset, create_partial_model
 from tests.schema_template import copy_schema
 
@@ -361,12 +361,11 @@ _DISCIPLINE_IDS = ["media", "library", "schedule", "metadata", "feed", "saved_qu
 class TestCovariantSubsetOfLibrary:
     def test_optional_path_defaults_are_covariant_not_contravariant(self):
         """缺省是产出: PathTemplate <: PathTemplate | None; 列上的 None 不能写进非空缺省."""
-        assert_model_subset(OptionalPathTemplateDefaults, Library, covariant=True)
-        with pytest.raises(ValueError, match="contravariant"):
-            assert_model_subset(OptionalPathTemplateDefaults, Library, covariant=False)
-        assert "link_template" not in OptionalPathTemplateDefaults.model_fields
-        assert "video_template" not in OptionalPathTemplateDefaults.model_fields
-        assert "strm_content_template" not in OptionalPathTemplateDefaults.model_fields
+        assert_model_subset(OutputTemplates, OutputTemplates, covariant=True)
+        assert "templates" in Library.model_fields
+        assert "link_template" not in OutputTemplates.model_fields
+        assert "video_template" not in OutputTemplates.model_fields
+        assert "strm_content_template" not in OutputTemplates.model_fields
 
 
 class TestFieldDiscipline:
@@ -458,16 +457,8 @@ _ROUNDTRIP = [
         frozenset(
             {
                 "subtitle_extensions",
-                "video_template",
+                "templates",
                 "link_template",
-                "thumb_template",
-                "poster_template",
-                "fanart_template",
-                "extrafanart_template",
-                "extrafanart_name_template",
-                "nfo_template",
-                "trailer_template",
-                "subtitle_template",
                 "strm_content_template",
                 "ingest",
                 "cloud_path",

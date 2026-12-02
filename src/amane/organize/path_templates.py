@@ -6,13 +6,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from ..enums import ActorGender, LinkMode
 from ..parsing.file_info import FileInfo
+from ..presets.core import require_resolved
 from ..utils.path import is_descendant, path_key
 from .template import PLACEHOLDER_MAP_KEYS as PLACEHOLDER_MAP_KEYS
 from .template import PLACEHOLDERS as PLACEHOLDERS
+from .template import TEMPLATE_WIDGET as TEMPLATE_WIDGET
 from .template import Parser, PathEngine, TemplateContext
 
 if TYPE_CHECKING:
@@ -55,7 +57,14 @@ def normalize_link_template(value: str | None) -> str | None:
 
 
 def validate_path_template(value: str) -> str:
-    """空串合法."""
+    """空串拒绝.
+
+    空串渲染成空路径, 与基准目录拼接后落在库根: 视频模板会命中"解析为库根目录"的检查,
+    附属模板则把多个产物写到同一个位置互相覆盖. 缺省值由字段默认值提供, 不需要空串来表达
+    "用默认".
+    """
+    if not value.strip():
+        raise ValueError("模板不能为空")
     Parser(value).parse()
     return value
 
@@ -83,7 +92,11 @@ def _unsupported_index_placeholder(template: str) -> str | None:
 
 
 def validate_extrafanart_name_template(value: str) -> str:
-    """剧照文件名必须落在目录内, 且带序号占位符, 否则多张剧照写成一个文件. 空串表示用默认值."""
+    """剧照文件名必须落在目录内, 且带序号占位符, 否则多张剧照写成一个文件.
+
+    空白一律归一成缺省值: 该字段只能是文件名, 空串没有可表达的语义, 因此不加 min_length
+    —— 那会把"留空即用默认"变成校验失败.
+    """
     if not value.strip():
         return value
     Parser(value).parse()
@@ -101,8 +114,59 @@ def validate_extrafanart_name_template(value: str) -> str:
     return value
 
 
-PathTemplate = Annotated[str, AfterValidator(validate_path_template)]
-ExtrafanartNameTemplate = Annotated[str, AfterValidator(validate_extrafanart_name_template)]
+PathTemplate = Annotated[
+    str,
+    # min_length 让空串在 schema 层就表达出来, 界面因此能在输入时直接提示, 不必等 422.
+    Field(min_length=1, json_schema_extra={"x-widget": TEMPLATE_WIDGET}),
+    AfterValidator(validate_path_template),
+]
+ExtrafanartNameTemplate = Annotated[
+    str,
+    AfterValidator(validate_extrafanart_name_template),
+    Field(json_schema_extra={"x-widget": TEMPLATE_WIDGET}),
+]
+
+
+class OutputTemplates(BaseModel):
+    """整理写出的路径模板组: 一次成套切换的一组值.
+
+    定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.
+    库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.
+
+    九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    video: PathTemplate = VIDEO_TEMPLATE_DEFAULT
+    thumb: PathTemplate = THUMB_TEMPLATE_DEFAULT
+    poster: PathTemplate = POSTER_TEMPLATE_DEFAULT
+    fanart: PathTemplate = FANART_TEMPLATE_DEFAULT
+    extrafanart: PathTemplate = EXTRAFANART_TEMPLATE_DEFAULT
+    extrafanart_name: ExtrafanartNameTemplate = EXTRAFANART_NAME_TEMPLATE_DEFAULT
+    """剧照文件名; 空白取缺省值, 它必须是文件名而不是目录."""
+    nfo: PathTemplate = NFO_TEMPLATE_DEFAULT
+    trailer: PathTemplate = TRAILER_TEMPLATE_DEFAULT
+    subtitle: PathTemplate = SUBTITLE_TEMPLATE_DEFAULT
+
+    @field_validator("extrafanart_name")
+    @classmethod
+    def _blank_name_is_default(cls, value: str) -> str:
+        """空白取缺省值: 该字段只能是文件名, 空串没有可表达的语义."""
+        return value.strip() or EXTRAFANART_NAME_TEMPLATE_DEFAULT
+
+
+_TEMPLATE_DEFAULTS: dict[str, str] = {
+    "video": VIDEO_TEMPLATE_DEFAULT,
+    "thumb": THUMB_TEMPLATE_DEFAULT,
+    "poster": POSTER_TEMPLATE_DEFAULT,
+    "fanart": FANART_TEMPLATE_DEFAULT,
+    "extrafanart": EXTRAFANART_TEMPLATE_DEFAULT,
+    "extrafanart_name": EXTRAFANART_NAME_TEMPLATE_DEFAULT,
+    "nfo": NFO_TEMPLATE_DEFAULT,
+    "trailer": TRAILER_TEMPLATE_DEFAULT,
+    "subtitle": SUBTITLE_TEMPLATE_DEFAULT,
+}
 
 
 def render_extrafanart_names(template: str, context: TemplateContext | None, count: int) -> list[str]:
@@ -157,23 +221,23 @@ def resolve_paths(
         library_root=base_path,
     )
 
+    templates = require_resolved(library.templates, location=f"library:{library.id}.templates")
+
     # 先渲染视频, 注入 `{video_*}` 后再渲染链接与刮削产物.
-    video = PathEngine(library.video_template).resolve(ctx, base_path, safe_dirs)
+    video = PathEngine(templates.video).resolve(ctx, base_path, safe_dirs)
     if path_key(video) == path_key(base_path):
         # 空模板或唯一占位符取值落空时, 视频路径退化为库根目录; 后续会以与原因无关的错误失败, 或按库根名在库外落盘.
-        raise ValueError(f"视频模板解析为库根目录: {library.video_template!r}")
+        raise ValueError(f"视频模板解析为库根目录: {templates.video!r}")
     ctx.apply_video(video, base_path)
     link = _resolve_link_path(library, ctx, base_path, safe_dirs)
     ctx.apply_link(link)
 
-    thumb = PathEngine(library.thumb_template or THUMB_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    poster = PathEngine(library.poster_template or POSTER_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    fanart = PathEngine(library.fanart_template or FANART_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    extrafanart_dir = PathEngine(library.extrafanart_template or EXTRAFANART_TEMPLATE_DEFAULT).resolve(
-        ctx, base_path, safe_dirs
-    )
-    nfo = PathEngine(library.nfo_template or NFO_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    trailer = PathEngine(library.trailer_template or TRAILER_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
+    thumb = PathEngine(templates.thumb).resolve(ctx, base_path, safe_dirs)
+    poster = PathEngine(templates.poster).resolve(ctx, base_path, safe_dirs)
+    fanart = PathEngine(templates.fanart).resolve(ctx, base_path, safe_dirs)
+    extrafanart_dir = PathEngine(templates.extrafanart).resolve(ctx, base_path, safe_dirs)
+    nfo = PathEngine(templates.nfo).resolve(ctx, base_path, safe_dirs)
+    trailer = PathEngine(templates.trailer).resolve(ctx, base_path, safe_dirs)
 
     return ResolvedPaths(
         video=video,
@@ -251,5 +315,5 @@ def resolve_subtitle_path(
     if link_name is not None:
         ctx.variables["link_name"] = link_name
     ctx.apply_subtitle(subtitle_source)
-    template = library.subtitle_template or SUBTITLE_TEMPLATE_DEFAULT
-    return PathEngine(template).resolve(ctx, base_path, safe_dirs)
+    templates = require_resolved(library.templates, location=f"library:{library.id}.templates")
+    return PathEngine(templates.subtitle).resolve(ctx, base_path, safe_dirs)

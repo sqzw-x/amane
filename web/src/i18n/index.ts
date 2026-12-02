@@ -19,6 +19,7 @@ import enLibrary from "./locales/en/library.json";
 import enLogs from "./locales/en/logs.json";
 import enMetadata from "./locales/en/metadata.json";
 import enPlugins from "./locales/en/plugins.json";
+import enPresets from "./locales/en/presets.json";
 import enSavedQueries from "./locales/en/savedQueries.json";
 import enSchedules from "./locales/en/schedules.json";
 import enSettings from "./locales/en/settings.json";
@@ -34,6 +35,7 @@ import zhCNLibrary from "./locales/zh-CN/library.json";
 import zhCNLogs from "./locales/zh-CN/logs.json";
 import zhCNMetadata from "./locales/zh-CN/metadata.json";
 import zhCNPlugins from "./locales/zh-CN/plugins.json";
+import zhCNPresets from "./locales/zh-CN/presets.json";
 import zhCNSavedQueries from "./locales/zh-CN/savedQueries.json";
 import zhCNSchedules from "./locales/zh-CN/schedules.json";
 import zhCNSettings from "./locales/zh-CN/settings.json";
@@ -52,6 +54,7 @@ export const resources = {
     library: zhCNLibrary,
     metadata: zhCNMetadata,
     plugins: zhCNPlugins,
+    presets: zhCNPresets,
     tasks: zhCNTasks,
     settings: zhCNSettings,
     schedules: zhCNSchedules,
@@ -68,6 +71,7 @@ export const resources = {
     library: enLibrary,
     metadata: enMetadata,
     plugins: enPlugins,
+    presets: enPresets,
     tasks: enTasks,
     settings: enSettings,
     schedules: enSchedules,

@@ -32,7 +32,7 @@ from amane.api.models.saved_queries import (
     SAVED_QUERY_IDS_MAX,
     SAVED_QUERY_NAME_MAX,
 )
-from amane.config import AgentConfig
+from amane.config import LLMEndpoint
 from amane.db.models import FacetKind, SavedQueryEntity, TaskStatus, TaskType
 from amane.db.repository import Repository
 from amane.enums import ApiType
@@ -60,7 +60,11 @@ async def write_deps(tmp_path: Path, repo: Repository) -> AgentDeps:
 
 
 def test_build_agent_wires_all_write_capabilities() -> None:
-    agent = build_agent(AgentConfig(api_key="sk-test", model="gpt-4o", base_url="https://example.com/v1"))
+    agent = build_agent(
+        LLMEndpoint(api_key="sk-test", model="gpt-4o", base_url="https://example.com/v1"),
+        retry_initial_s=1.0,
+        retry_max_s=60.0,
+    )
     assert agent is not None
     ids = {getattr(c, "id", None) for c in agent.root_capability.capabilities}
     assert {
@@ -477,7 +481,11 @@ async def test_write_tools_declared_up_front(write_deps: AgentDeps, api_type: Ap
         payloads.append(json.loads(request.content))
         return httpx2.Response(200, json=_DONE[api_type])
 
-    agent = build_agent(AgentConfig(api_key="sk-test", model="deepseek-flash", base_url="https://api.deepseek.com"))
+    agent = build_agent(
+        LLMEndpoint(api_key="sk-test", model="deepseek-flash", base_url="https://api.deepseek.com"),
+        retry_initial_s=1.0,
+        retry_max_s=60.0,
+    )
     assert agent is not None
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
         model = build_model(

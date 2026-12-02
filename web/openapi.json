@@ -53,6 +53,7 @@
           "config"
         ],
         "summary": "Get Config",
+        "description": "返回含引用的形态: 展开值无法表达引用本身, 界面据此渲染预设选择器.",
         "operationId": "get_config",
         "responses": {
           "200": {
@@ -116,6 +117,7 @@
           "config"
         ],
         "summary": "Get Config Schema",
+        "description": "引用字段在 schema 上带 `x-preset-kind`, 界面据此渲染预设选择器.",
         "operationId": "get_config_schema",
         "responses": {
           "200": {
@@ -2395,6 +2397,224 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/presets": {
+      "get": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "List Presets",
+        "description": "一次返回全部预设与各自的引用方.\n\n引用数是扫出来的, 不落库: 它只用于展示, 维护一份计数要跟上每一处写入与删除,\n成本远高于每次从配置与实体列重新算一遍. 预设与实体的数量都是用户手工维护的规模.",
+        "operationId": "list_presets",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Create Preset",
+        "operationId": "create_preset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/presets/kinds": {
+      "get": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "List Preset Kinds",
+        "description": "可选类型与各自的 JSON Schema, 供预设编辑页按类型渲染表单.",
+        "operationId": "list_preset_kinds",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PresetKindResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Preset Kinds"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/presets/{preset_id}": {
+      "patch": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Update Preset",
+        "operationId": "update_preset",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Preset Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Delete Preset",
+        "operationId": "delete_preset",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Preset Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/presets/{preset_id}/usage": {
+      "get": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Preset Usage",
+        "operationId": "preset_usage",
+        "parameters": [
+          {
+            "name": "preset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Preset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PresetUsageResponse"
+                  },
+                  "title": "Response Preset Usage"
+                }
               }
             }
           },
@@ -7631,53 +7851,19 @@
       },
       "AgentConfig": {
         "properties": {
-          "api_type": {
-            "$ref": "#/components/schemas/ApiType",
-            "default": "response"
-          },
-          "api_key": {
+          "endpoint": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/LLMEndpoint"
               },
               {
-                "type": "null"
+                "$ref": "#/components/schemas/PresetRef_LLMEndpoint_",
+                "x-preset-ref": true
               }
             ],
-            "title": "Api Key"
-          },
-          "base_url": {
-            "type": "string",
-            "title": "Base Url",
-            "default": "https://api.openai.com/v1"
-          },
-          "model": {
-            "type": "string",
-            "title": "Model",
-            "default": "gpt-4o-mini"
-          },
-          "thinking": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentThinkingMode"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "max_tokens": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "Max Tokens",
-            "default": 128000
-          },
-          "rate_limit": {
-            "type": "number",
-            "maximum": 100.0,
-            "minimum": 0.1,
-            "title": "Rate Limit",
-            "default": 2.0
+            "title": "Endpoint",
+            "x-preset-only": true,
+            "x-preset-kind": "llm_endpoint"
           },
           "retry_initial_s": {
             "type": "number",
@@ -10465,11 +10651,13 @@
           "agent": {
             "$ref": "#/components/schemas/AgentConfig",
             "default": {
-              "api_type": "response",
-              "base_url": "https://api.openai.com/v1",
-              "model": "gpt-4o-mini",
-              "max_tokens": 128000,
-              "rate_limit": 2.0,
+              "endpoint": {
+                "api_type": "response",
+                "base_url": "https://api.openai.com/v1",
+                "max_tokens": 128000,
+                "model": "gpt-4o-mini",
+                "rate_limit": 2.0
+              },
               "retry_initial_s": 1.0,
               "retry_max_s": 60.0,
               "sql_timeout_ms": 5000,
@@ -10543,10 +10731,13 @@
                 "plot"
               ],
               "field_prompts": {},
-              "api_type": "chat",
-              "base_url": "https://api.openai.com/v1",
-              "model": "",
-              "rate_limit": 2.0
+              "endpoint": {
+                "api_type": "chat",
+                "base_url": "https://api.openai.com/v1",
+                "max_tokens": 128000,
+                "model": "",
+                "rate_limit": 2.0
+              }
             }
           },
           "r18": {
@@ -10978,6 +11169,36 @@
             "type": "object",
             "title": "Field Prompts"
           },
+          "endpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LLMEndpoint"
+              },
+              {
+                "$ref": "#/components/schemas/PresetRef_LLMEndpoint_",
+                "x-preset-ref": true
+              }
+            ],
+            "title": "Endpoint",
+            "x-preset-only": true,
+            "x-preset-kind": "llm_endpoint"
+          }
+        },
+        "type": "object",
+        "title": "LLMConfig",
+        "description": "凭据放 Hot, 可在 UI 修改并热生效. 与 agent section 隔离."
+      },
+      "LLMEndpoint": {
+        "properties": {
+          "api_type": {
+            "$ref": "#/components/schemas/ApiType",
+            "default": "chat"
+          },
+          "base_url": {
+            "type": "string",
+            "title": "Base Url",
+            "default": "https://api.openai.com/v1"
+          },
           "api_key": {
             "anyOf": [
               {
@@ -10988,15 +11209,6 @@
               }
             ],
             "title": "Api Key"
-          },
-          "api_type": {
-            "$ref": "#/components/schemas/ApiType",
-            "default": "chat"
-          },
-          "base_url": {
-            "type": "string",
-            "title": "Base Url",
-            "default": "https://api.openai.com/v1"
           },
           "model": {
             "type": "string",
@@ -11009,11 +11221,28 @@
             "minimum": 0.1,
             "title": "Rate Limit",
             "default": 2.0
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentThinkingMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Max Tokens",
+            "default": 128000
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "title": "LLMConfig",
-        "description": "凭据放 Hot, 可在 UI 修改并热生效. 与 agent section 隔离."
+        "title": "LLMEndpoint",
+        "description": "模型供应商: 翻译与智能体共用同一结构体, 因此同一个预设两边都能引用.\n\n字段全是\"这个供应商 / 这个模型\"的属性, 换供应商时整组一起换. `thinking` 与 `max_tokens`\n跟着模型走 —— 不同模型支持的取值不同; `api_type` 同理, 由预设显式给出."
       },
       "Language": {
         "type": "string",
@@ -11093,15 +11322,25 @@
             "$ref": "#/components/schemas/MoveMode",
             "default": "move"
           },
-          "video_template": {
-            "type": "string",
-            "title": "Video Template",
-            "default": "{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}"
+          "templates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutputTemplates"
+              },
+              {
+                "$ref": "#/components/schemas/PresetRef_OutputTemplates_",
+                "x-preset-ref": true
+              }
+            ],
+            "title": "Templates",
+            "x-preset-kind": "output_templates"
           },
           "link_template": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "x-widget": "TemplateInput"
               },
               {
                 "type": "null"
@@ -11116,101 +11355,14 @@
           "strm_content_template": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "x-widget": "TemplateInput"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Strm Content Template"
-          },
-          "thumb_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thumb Template"
-          },
-          "poster_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Poster Template"
-          },
-          "fanart_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fanart Template"
-          },
-          "extrafanart_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart Template"
-          },
-          "extrafanart_name_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart Name Template"
-          },
-          "nfo_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nfo Template"
-          },
-          "trailer_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trailer Template"
-          },
-          "subtitle_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtitle Template"
           },
           "subtitle_extensions": {
             "items": {
@@ -11336,9 +11488,8 @@
           "move_mode": {
             "$ref": "#/components/schemas/MoveMode"
           },
-          "video_template": {
-            "type": "string",
-            "title": "Video Template"
+          "templates": {
+            "$ref": "#/components/schemas/LibraryTemplatesResponse"
           },
           "link_template": {
             "anyOf": [
@@ -11364,94 +11515,6 @@
               }
             ],
             "title": "Strm Content Template"
-          },
-          "thumb_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thumb Template"
-          },
-          "poster_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Poster Template"
-          },
-          "fanart_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fanart Template"
-          },
-          "extrafanart_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart Template"
-          },
-          "extrafanart_name_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart Name Template"
-          },
-          "nfo_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nfo Template"
-          },
-          "trailer_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trailer Template"
-          },
-          "subtitle_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtitle Template"
           },
           "subtitle_extensions": {
             "items": {
@@ -11497,7 +11560,6 @@
           "ingest",
           "recursive",
           "move_mode",
-          "video_template",
           "link_mode",
           "subtitle_extensions",
           "write_nfo",
@@ -11507,6 +11569,52 @@
           "min_file_size"
         ],
         "title": "LibraryResponse"
+      },
+      "LibraryTemplatesPreset": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "LibraryTemplatesPreset",
+        "description": "引用形态只给标识与展示名: 前端据此判断只读, 不需要展开后的值."
+      },
+      "LibraryTemplatesResponse": {
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryTemplatesPreset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "templates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutputTemplates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "LibraryTemplatesResponse",
+        "description": "读写两侧形态不同: 写入接受字面量与引用, 读取按是否引用分两种呈现."
       },
       "LibraryUpdateRequest": {
         "properties": {
@@ -11609,21 +11717,28 @@
               }
             ]
           },
-          "video_template": {
+          "templates": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/OutputTemplates"
+              },
+              {
+                "$ref": "#/components/schemas/PresetRef_OutputTemplates_",
+                "x-preset-ref": true
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Video Template"
+            "title": "Templates",
+            "x-preset-kind": "output_templates"
           },
           "link_template": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "x-widget": "TemplateInput"
               },
               {
                 "type": "null"
@@ -11644,101 +11759,14 @@
           "strm_content_template": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "x-widget": "TemplateInput"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Strm Content Template"
-          },
-          "thumb_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thumb Template"
-          },
-          "poster_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Poster Template"
-          },
-          "fanart_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fanart Template"
-          },
-          "extrafanart_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart Template"
-          },
-          "extrafanart_name_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart Name Template"
-          },
-          "nfo_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nfo Template"
-          },
-          "trailer_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trailer Template"
-          },
-          "subtitle_template": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtitle Template"
           },
           "subtitle_extensions": {
             "anyOf": [
@@ -13565,55 +13593,6 @@
         "type": "object",
         "title": "NetworkConfig"
       },
-      "OptionalPathTemplateDefaults": {
-        "properties": {
-          "thumb_template": {
-            "type": "string",
-            "title": "Thumb Template"
-          },
-          "poster_template": {
-            "type": "string",
-            "title": "Poster Template"
-          },
-          "fanart_template": {
-            "type": "string",
-            "title": "Fanart Template"
-          },
-          "extrafanart_template": {
-            "type": "string",
-            "title": "Extrafanart Template"
-          },
-          "extrafanart_name_template": {
-            "type": "string",
-            "title": "Extrafanart Name Template"
-          },
-          "nfo_template": {
-            "type": "string",
-            "title": "Nfo Template"
-          },
-          "trailer_template": {
-            "type": "string",
-            "title": "Trailer Template"
-          },
-          "subtitle_template": {
-            "type": "string",
-            "title": "Subtitle Template"
-          }
-        },
-        "type": "object",
-        "required": [
-          "thumb_template",
-          "poster_template",
-          "fanart_template",
-          "extrafanart_template",
-          "extrafanart_name_template",
-          "nfo_template",
-          "trailer_template",
-          "subtitle_template"
-        ],
-        "title": "OptionalPathTemplateDefaults",
-        "description": "附属模板缺省 (Library 对应列为 None 时 ORGANIZE 使用; 剧照文件名在写盘时按张数渲染)."
-      },
       "OrganizeConflict": {
         "properties": {
           "path": {
@@ -13770,6 +13749,76 @@
         ],
         "title": "OrganizeSubmission"
       },
+      "OutputTemplates": {
+        "properties": {
+          "video": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Video",
+            "default": "{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}",
+            "x-widget": "TemplateInput"
+          },
+          "thumb": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Thumb",
+            "default": "{link_dir}/thumb.jpg",
+            "x-widget": "TemplateInput"
+          },
+          "poster": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Poster",
+            "default": "{link_dir}/poster.jpg",
+            "x-widget": "TemplateInput"
+          },
+          "fanart": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Fanart",
+            "default": "{link_dir}/fanart.jpg",
+            "x-widget": "TemplateInput"
+          },
+          "extrafanart": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Extrafanart",
+            "default": "{link_dir}/extrafanart",
+            "x-widget": "TemplateInput"
+          },
+          "extrafanart_name": {
+            "type": "string",
+            "title": "Extrafanart Name",
+            "default": "{index}.jpg",
+            "x-widget": "TemplateInput"
+          },
+          "nfo": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Nfo",
+            "default": "{link_dir}/{video_name}.nfo",
+            "x-widget": "TemplateInput"
+          },
+          "trailer": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Trailer",
+            "default": "{link_dir}/trailer.mp4",
+            "x-widget": "TemplateInput"
+          },
+          "subtitle": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Subtitle",
+            "default": "{link_dir}/{raw_srt_name}.{ext}",
+            "x-widget": "TemplateInput"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "OutputTemplates",
+        "description": "整理写出的路径模板组: 一次成套切换的一组值.\n\n定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.\n库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.\n\n九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落."
+      },
       "PathTemplatePlaceholder": {
         "properties": {
           "name": {
@@ -13793,12 +13842,8 @@
       },
       "PathTemplateSchemaResponse": {
         "properties": {
-          "video_default": {
-            "type": "string",
-            "title": "Video Default"
-          },
-          "optional_defaults": {
-            "$ref": "#/components/schemas/OptionalPathTemplateDefaults"
+          "templates_default": {
+            "$ref": "#/components/schemas/OutputTemplates"
           },
           "placeholders": {
             "items": {
@@ -13817,8 +13862,7 @@
         },
         "type": "object",
         "required": [
-          "video_default",
-          "optional_defaults",
+          "templates_default",
           "placeholders",
           "subtitle_extensions_default"
         ],
@@ -14096,6 +14140,230 @@
           "config_schema"
         ],
         "title": "PluginResponse"
+      },
+      "PresetCreateRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "content": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "content"
+        ],
+        "title": "PresetCreateRequest"
+      },
+      "PresetKindResponse": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "content_schema": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Content Schema"
+          },
+          "defaults": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Defaults"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "content_schema",
+          "defaults"
+        ],
+        "title": "PresetKindResponse",
+        "description": "一个可选的预设类型; 内容结构供预设编辑页渲染表单.\n\n`key` 即展示名的翻译键: 界面按 `kind.<key>` 取文案, 后端不维护名称.\n字段不叫 `schema`: Pydantic 基类已有同名方法, 覆盖它会让类型检查器报不兼容."
+      },
+      "PresetListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PresetResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PresetListResponse"
+      },
+      "PresetRef_LLMEndpoint_": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "结构体标识, 与 PresetKind.key 对应"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "预设 ID, 创建后不可变"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "PresetRef[LLMEndpoint]"
+      },
+      "PresetRef_OutputTemplates_": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "结构体标识, 与 PresetKind.key 对应"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "预设 ID, 创建后不可变"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "PresetRef[OutputTemplates]"
+      },
+      "PresetResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "content": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Content"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/PresetUsageResponse"
+            },
+            "type": "array",
+            "title": "Usage",
+            "default": []
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "content",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PresetResponse"
+      },
+      "PresetUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "title": "PresetUpdateRequest"
+      },
+      "PresetUsageResponse": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "library",
+              "config"
+            ],
+            "title": "Target"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target",
+          "field"
+        ],
+        "title": "PresetUsageResponse",
+        "description": "一处引用方, 结构化给出\"谁在哪\".\n\n展示文案由前端按 `target` 与 `field` 组装: 后端拼接中文句子会绕开 i18n, 也无法翻译."
       },
       "R18Config": {
         "properties": {

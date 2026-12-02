@@ -64,6 +64,7 @@ nav:
       - 整理与路径模板: user/organize.md
       - 对接 Emby / Jellyfin: user/media-server.md
   - 扩展:
+      - 配置预设: user/presets.md
       - 插件: user/plugins.md
       - 播放: user/playback.md
   - 参考:

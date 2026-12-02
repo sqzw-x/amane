@@ -1,0 +1,111 @@
+{
+  "title": "Presets",
+  "emptyHint": "A preset is a switchable set of values; pick it where the field is configured to reference it.",
+  "add": "Add preset",
+  "newName": "Preset {{index}}",
+  "copyName": "{{name}} copy",
+  "rename": "Rename",
+  "duplicate": "Duplicate",
+  "delete": "Delete",
+  "deleteTitle": "Delete preset",
+  "deleteConfirm": "Delete {{name}}?",
+  "deleteBlocked": "Still referenced by {{usages}}; detach it first.",
+  "usageNone": "Not referenced",
+  "save": "Save",
+  "cancel": "Cancel",
+  "loadError": "Failed to load presets",
+  "field": {
+    "video": {
+      "label": "Video path template"
+    },
+    "thumb": {
+      "label": "Thumb template"
+    },
+    "poster": {
+      "label": "Poster template"
+    },
+    "fanart": {
+      "label": "Fanart template"
+    },
+    "extrafanart": {
+      "label": "Extrafanart directory"
+    },
+    "extrafanart_name": {
+      "label": "Extrafanart name"
+    },
+    "nfo": {
+      "label": "NFO template"
+    },
+    "trailer": {
+      "label": "Trailer template"
+    },
+    "subtitle": {
+      "label": "Subtitle template"
+    },
+    "usePreset": "Use a preset",
+    "usePresetHint": "Once selected, these fields come from the preset and are not edited here.",
+    "lockedByPreset": "Provided by a preset",
+    "editPreset": "Edit preset",
+    "api_key": {
+      "label": "API Key"
+    },
+    "api_type": {
+      "label": "API Type"
+    },
+    "base_url": {
+      "label": "API Endpoint"
+    },
+    "model": {
+      "label": "Model"
+    },
+    "rate_limit": {
+      "label": "Max requests per second"
+    },
+    "thinking": {
+      "label": "Thinking",
+      "description": "Default for new sessions; overridable per session",
+      "options": {
+        "off": "Off",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra high"
+      }
+    },
+    "max_tokens": {
+      "label": "Max output tokens",
+      "description": "Upper bound on output tokens per reply"
+    }
+  },
+  "select": {
+    "placeholder": "Use a preset",
+    "empty": "No matching preset",
+    "none": "No preset available yet.",
+    "manage": "Create one on the presets page"
+  },
+  "toast": {
+    "created": "Preset created",
+    "saved": "Preset saved",
+    "deleted": "Preset deleted"
+  },
+  "kind": {
+    "output_templates": "Library path templates",
+    "llm_endpoint": "Model provider"
+  },
+  "usageCount_one": "1 reference",
+  "usageCount_other": "{{count}} references",
+  "usageCount": "{{count}} references",
+  "usage": {
+    "library": "Library {{name}}",
+    "libraryUnnamed": "Library (unnamed)",
+    "config": "Setting {{name}}",
+    "configUnnamed": "Setting (unnamed)",
+    "configField": {
+      "llm.endpoint": "Translation model provider",
+      "agent.endpoint": "Agent model provider"
+    }
+  },
+  "expandAll": "Expand all",
+  "collapseAll": "Collapse all"
+}

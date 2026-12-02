@@ -10,6 +10,7 @@ from sys import platform
 from typing import NamedTuple
 
 import pytest
+from pydantic import ValidationError
 
 from amane.db.models import Library, Metadata
 from amane.enums import ActorGender, LinkMode
@@ -23,6 +24,12 @@ from amane.organize import (
     resolve_subtitle_path,
     validate_extrafanart_name_template,
     validate_path_template,
+)
+from amane.organize.path_templates import (
+    NFO_TEMPLATE_DEFAULT,
+    SUBTITLE_TEMPLATE_DEFAULT,
+    THUMB_TEMPLATE_DEFAULT,
+    OutputTemplates,
 )
 from amane.organize.template import (
     PATH_FIELD_ELLIPSIS,
@@ -222,7 +229,7 @@ RENDER_CASES: tuple[_RenderCase, ...] = (
 @pytest.mark.parametrize("case", RENDER_CASES, ids=lambda c: f"{c.source} -> {c.expected}")
 def test_render_from_file(case: _RenderCase, media: Path) -> None:
     """模板引擎核心表: source → FileInfo → template → 相对库根目录的路径."""
-    wp = Library(name="t", path=str(media), video_template=case.template)
+    wp = Library(name="t", path=str(media), templates=OutputTemplates(video=case.template))
     file_info = parse_file_info(case.source) if case.source is not None else None
     result = resolve_paths(wp, _meta(**(case.meta or {})), ext="mp4", file_info=file_info)
     assert result.video == media.joinpath(*case.expected.split("/"))
@@ -232,21 +239,27 @@ class TestResolvePathsBasic:
     """基本模板渲染."""
 
     def test_default_video_template(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.video == media / "StudioX" / "ABC-123" / "ABC-123.mp4"
 
     def test_relative_path_resolved_to_watch_path(self, media: Path):
-        wp = Library(name="t", path=str(media / "data" / "videos"), video_template="{number}/{number}.{ext}")
+        wp = Library(
+            name="t", path=str(media / "data" / "videos"), templates=OutputTemplates(video="{number}/{number}.{ext}")
+        )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mkv")
 
         assert result.video == media / "data" / "videos" / "ABC-123" / "ABC-123.mkv"
 
     def test_absolute_template(self, media: Path, other: Path):
-        wp = Library(name="t", path=str(media), video_template=str(other / "{studio}" / "{number}" / "{number}.{ext}"))
+        wp = Library(
+            name="t",
+            path=str(media),
+            templates=OutputTemplates(video=str(other / "{studio}" / "{number}" / "{number}.{ext}")),
+        )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4", safe_dirs=[other])
 
@@ -257,7 +270,7 @@ class TestOptionalGroups:
     """路径解析边界: 可选组经 `{video_name}` 进入 NFO 默认; 结构错误在写入时拒绝."""
 
     def test_group_reaches_nfo_via_video_name(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{number}/{number}[-CD{cd?}].{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{number}/{number}[-CD{cd?}].{ext}"))
         result = resolve_paths(wp, _meta(), ext="mp4", cd=1)
         assert result.nfo == media / "ABC-123" / "ABC-123-CD1.nfo"
 
@@ -416,7 +429,7 @@ class TestExtrafanartTemplates:
 
     def test_default_keeps_raw_names(self, media: Path):
         assert EXTRAFANART_NAME_TEMPLATE_DEFAULT == "{index}.jpg"
-        wp = Library(name="t", path=str(media), video_template="{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{number}/{number}.{ext}"))
         paths = resolve_paths(wp, _meta(), ext="mp4")
 
         names = render_extrafanart_names(EXTRAFANART_NAME_TEMPLATE_DEFAULT, paths.context, 12)
@@ -428,11 +441,10 @@ class TestExtrafanartTemplates:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
-            extrafanart_name_template="{video_name}-{index}.jpg",
+            templates=OutputTemplates(video="{number}/{number}.{ext}", extrafanart_name="{video_name}-{index}.jpg"),
         )
         paths = resolve_paths(wp, _meta(), ext="mp4")
-        template = wp.extrafanart_name_template
+        template = wp.templates.extrafanart_name
         assert template is not None
 
         assert render_extrafanart_names(template, paths.context, 2) == ["ABC-123-1.jpg", "ABC-123-2.jpg"]
@@ -442,49 +454,49 @@ class TestResolvePathsDefaults:
     """默认推导测试 (模板字段为 None)."""
 
     def test_thumb_default(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.thumb == media / "StudioX" / "ABC-123" / "thumb.jpg"
 
     def test_poster_default(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.poster == media / "StudioX" / "ABC-123" / "poster.jpg"
 
     def test_fanart_default(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.fanart == media / "StudioX" / "ABC-123" / "fanart.jpg"
 
     def test_extrafanart_default(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.extrafanart_dir == media / "StudioX" / "ABC-123" / "extrafanart"
 
     def test_nfo_default(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.nfo == media / "StudioX" / "ABC-123" / "ABC-123.nfo"
 
     def test_trailer_default(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.trailer == media / "StudioX" / "ABC-123" / "trailer.mp4"
 
     def test_subtitle_default_keeps_raw_name(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         meta = _meta()
         video = resolve_paths(wp, meta, ext="mp4")
         sub = resolve_subtitle_path(wp, meta, Path("/inbox/MIDV-123.zh.srt"), video_dir=video.video.parent)
@@ -498,8 +510,9 @@ class TestResolvePathsCustomTemplates:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{studio}/{number}/{number}.{ext}",
-            thumb_template=str(other / "{number}" / "thumb.jpg"),
+            templates=OutputTemplates(
+                video="{studio}/{number}/{number}.{ext}", thumb=str(other / "{number}" / "thumb.jpg")
+            ),
         )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4", safe_dirs=[other])
@@ -510,8 +523,7 @@ class TestResolvePathsCustomTemplates:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{studio}/{number}/{number}.{ext}",
-            thumb_template="{video_dir}/images/thumb.jpg",
+            templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}", thumb="{video_dir}/images/thumb.jpg"),
         )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
@@ -522,8 +534,7 @@ class TestResolvePathsCustomTemplates:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
-            nfo_template="{video_dir}/metadata/{number}.nfo",
+            templates=OutputTemplates(video="{number}/{number}.{ext}", nfo="{video_dir}/metadata/{number}.nfo"),
         )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
@@ -534,8 +545,7 @@ class TestResolvePathsCustomTemplates:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
-            extrafanart_template="gallery/{number}",
+            templates=OutputTemplates(video="{number}/{number}.{ext}", extrafanart="gallery/{number}"),
         )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
@@ -547,14 +557,14 @@ class TestResolvePathsEdgeCases:
     """边界情况."""
 
     def test_missing_metadata_fields(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{series}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{series}/{number}.{ext}"))
         meta = _meta(studio=None, series=None)
         result = resolve_paths(wp, meta, ext="mp4")
 
         assert result.video == media / "Unknown" / "Unknown" / "ABC-123.mp4"
 
     def test_empty_ext(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{number}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="")
 
@@ -562,15 +572,20 @@ class TestResolvePathsEdgeCases:
         # 段尾的点按 Windows 创建结果剥除, 各平台结果一致.
         assert result.video.name == "ABC-123"
 
-    @pytest.mark.parametrize("template", ["", "{raw_relpath}"])
+    @pytest.mark.parametrize("template", ["{raw_relpath}"])
     def test_video_target_library_root_raises(self, media: Path, template: str):
-        """视频路径不能退化为库根目录: 空模板或唯一占位符取值落空时报错, 不按库根名在库外落盘."""
-        wp = Library(name="t", path=str(media), video_template=template)
+        """视频路径不能退化为库根目录: 占位符取值落空时报错, 不按库根名在库外落盘.
+
+        空模板本身已在构造期被拒 (见 `TestTemplateDefaultsAreConcrete`), 到不了这里.
+        """
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video=template))
         with pytest.raises(ValueError, match="库根目录"):
             resolve_paths(wp, _meta(), ext="mp4")
 
     def test_video_dir_computed_from_absolute_video(self, media: Path, other: Path):
-        wp = Library(name="t", path=str(media), video_template=str(other / "{number}" / "{number}.{ext}"))
+        wp = Library(
+            name="t", path=str(media), templates=OutputTemplates(video=str(other / "{number}" / "{number}.{ext}"))
+        )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4", safe_dirs=[other])
 
@@ -578,7 +593,7 @@ class TestResolvePathsEdgeCases:
         assert result.thumb == other / "ABC-123" / "thumb.jpg"
 
     def test_year_variable(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{year}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{year}/{number}/{number}.{ext}"))
         meta = _meta(release="2024-05-01")
         result = resolve_paths(wp, meta, ext="mp4")
 
@@ -591,14 +606,16 @@ class TestSourceVariables:
     def test_raw_dir_is_source_parent_name(self, media: Path):
         """{raw_dir}: A/B/C.mp4 → B."""
         arch = media / "archive"
-        wp = Library(name="t", path=str(arch), video_template=str(arch / "{raw_dir}" / "{number}.{ext}"))
+        wp = Library(
+            name="t", path=str(arch), templates=OutputTemplates(video=str(arch / "{raw_dir}" / "{number}.{ext}"))
+        )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4", source_path=media / "A" / "B" / "C.mp4")
         assert result.video == arch / "B" / "ABC-123.mp4"
 
     def test_raw_name_is_source_stem(self, media: Path):
         """{raw_name}: A/B.mp4 → B."""
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{raw_name}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{raw_name}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4", source_path=media / "A" / "B.mp4")
         assert result.video == media / "StudioX" / "ABC-123" / "B.mp4"
@@ -612,26 +629,26 @@ class TestSourceVariables:
     )
     def test_raw_relpath_is_source_relative_to_library_root(self, media: Path, source_rel: str, expected: str):
         """{raw_relpath}: 保留库根之下的完整相对路径, 含文件名与扩展名."""
-        wp = Library(name="t", path=str(media), video_template="{raw_relpath}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{raw_relpath}"))
         result = resolve_paths(wp, _meta(), ext="mp4", source_path=media / source_rel)
         assert result.video == media / expected
 
     def test_raw_relpath_empty_when_no_source_path(self, media: Path):
         """不传 source_path 时 {raw_relpath} 降级为空串 (非首段, 多余分隔符被 resolve 折叠)."""
-        wp = Library(name="t", path=str(media), video_template="sub/{raw_relpath}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="sub/{raw_relpath}/{number}.{ext}"))
         result = resolve_paths(wp, _meta(), ext="mp4")
         assert result.video == media / "sub" / "ABC-123.mp4"
 
     def test_raw_relpath_empty_when_source_outside_library(self, media: Path):
         """源在库根之外时无法取相对路径, 降级为空串 (非首段, 多余分隔符被 resolve 折叠)."""
-        wp = Library(name="t", path=str(media), video_template="sub/{raw_relpath}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="sub/{raw_relpath}/{number}.{ext}"))
         result = resolve_paths(wp, _meta(), ext="mp4", source_path=media.parent / "outside" / "C.mp4")
         assert result.video == media / "sub" / "ABC-123.mp4"
 
     def test_raw_relpath_keeps_video_and_sidecars_at_source(self, media: Path):
         """只引用 {raw_relpath} 时视频原地不动, 附属模板默认落在源目录."""
         source = media / "A" / "B" / "MIDV-123.mp4"
-        wp = Library(name="t", path=str(media), video_template="{raw_relpath}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{raw_relpath}"))
         result = resolve_paths(wp, _meta(), ext="mp4", source_path=source)
         assert result.video == source
         assert result.poster == source.parent / "poster.jpg"
@@ -641,10 +658,7 @@ class TestSourceVariables:
         """字幕模板里的 {raw_relpath} 仍取视频源 (含视频文件名), {ext} 取字幕扩展名."""
         source = media / "A" / "C.mp4"
         wp = Library(
-            name="t",
-            path=str(media),
-            video_template="{raw_relpath}",
-            subtitle_template="{raw_relpath}.{ext}",
+            name="t", path=str(media), templates=OutputTemplates(video="{raw_relpath}", subtitle="{raw_relpath}.{ext}")
         )
         sub = resolve_subtitle_path(
             wp,
@@ -663,20 +677,20 @@ class TestSourceVariables:
         (target / "C.mp4").write_text("x")
         (media / "link").symlink_to(target, target_is_directory=True)
         source = media / "link" / "C.mp4"
-        wp = Library(name="t", path=str(media), video_template="{raw_relpath}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{raw_relpath}"))
         result = resolve_paths(wp, _meta(), ext="mp4", source_path=source)
         assert result.video == source
 
     def test_raw_dir_empty_when_no_source_path(self, media: Path):
         """不传 source_path 时 {raw_dir} 降级为空串 (非首段, 多余分隔符被 resolve 折叠)."""
-        wp = Library(name="t", path=str(media), video_template="sub/{raw_dir}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="sub/{raw_dir}/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
         assert result.video == media / "sub" / "ABC-123.mp4"
 
     def test_raw_name_empty_when_no_source_path(self, media: Path):
         """不传 source_path 时 {raw_name} 降级为空串."""
-        wp = Library(name="t", path=str(media), video_template="sub/{raw_name}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="sub/{raw_name}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
         assert result.video == media / "sub" / ".mp4"
@@ -684,7 +698,7 @@ class TestSourceVariables:
     def test_dir_alias_matches_raw_dir(self, media: Path):
         """{dir} 与 {raw_dir} 同值."""
         arch = media / "archive"
-        wp = Library(name="t", path=str(arch), video_template=str(arch / "{dir}" / "{number}.{ext}"))
+        wp = Library(name="t", path=str(arch), templates=OutputTemplates(video=str(arch / "{dir}" / "{number}.{ext}")))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4", source_path=media / "A" / "B" / "C.mp4")
         assert result.video == arch / "B" / "ABC-123.mp4"
@@ -695,14 +709,16 @@ class TestPathTraversalProtection:
 
     def test_relative_template_with_dotdot_raises(self, media: Path):
         """相对模板中含 .. 导致逃逸时抛出 ValueError"""
-        wp = Library(name="t", path=str(media / "incoming"), video_template="../../etc/{number}.{ext}")
+        wp = Library(
+            name="t", path=str(media / "incoming"), templates=OutputTemplates(video="../../etc/{number}.{ext}")
+        )
         meta = _meta()
         with pytest.raises(ValueError, match="路径越界"):
             resolve_paths(wp, meta, ext="mp4")
 
     def test_metadata_title_sanitized_no_escape(self, media: Path):
         """元数据字段中的 ../ 被 _safe 清理, 不会导致逃逸"""
-        wp = Library(name="t", path=str(media / "incoming"), video_template="{title}/{number}.{ext}")
+        wp = Library(name="t", path=str(media / "incoming"), templates=OutputTemplates(video="{title}/{number}.{ext}"))
         meta = _meta(title="../../escape")
         result = resolve_paths(wp, meta, ext="mp4")
         # _safe 将 / 替换为空格, 结果安全地在 base 内
@@ -710,47 +726,59 @@ class TestPathTraversalProtection:
 
     def test_absolute_template_rejected_without_safe_dir(self, media: Path, other: Path):
         """绝对路径模板逃逸 base 且无 safe_dirs 覆盖时, 抛出 ValueError"""
-        wp = Library(name="t", path=str(media), video_template=str(other / "{number}" / "{number}.{ext}"))
+        wp = Library(
+            name="t", path=str(media), templates=OutputTemplates(video=str(other / "{number}" / "{number}.{ext}"))
+        )
         meta = _meta()
         with pytest.raises(ValueError, match="路径越界"):
             resolve_paths(wp, meta, ext="mp4")
 
     def test_absolute_template_allowed_within_safe_dir(self, media: Path, other: Path):
         """绝对路径模板位于 safe_dirs 内时允许 (多盘分存场景)"""
-        wp = Library(name="t", path=str(media), video_template=str(other / "{number}" / "{number}.{ext}"))
+        wp = Library(
+            name="t", path=str(media), templates=OutputTemplates(video=str(other / "{number}" / "{number}.{ext}"))
+        )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4", safe_dirs=[other])
         assert result.video == other / "ABC-123" / "ABC-123.mp4"
 
     def test_absolute_template_escaping_safe_dir_rejected(self, media: Path, other: Path, etc: Path):
         """绝对路径模板逃逸所有 safe_dirs 时, 仍抛出 ValueError"""
-        wp = Library(name="t", path=str(media), video_template=str(etc / "{number}" / "{number}.{ext}"))
+        wp = Library(
+            name="t", path=str(media), templates=OutputTemplates(video=str(etc / "{number}" / "{number}.{ext}"))
+        )
         meta = _meta()
         with pytest.raises(ValueError, match="路径越界"):
             resolve_paths(wp, meta, ext="mp4", safe_dirs=[other])
 
     def test_absolute_template_allow_all_skips_extra_boundary(self, media: Path, other: Path):
         """ALLOW_ALL (safe_dirs=None) 时绝对模板可在库外."""
-        wp = Library(name="t", path=str(media), video_template=str(other / "{number}" / "{number}.{ext}"))
+        wp = Library(
+            name="t", path=str(media), templates=OutputTemplates(video=str(other / "{number}" / "{number}.{ext}"))
+        )
         result = resolve_paths(wp, _meta(), ext="mp4", safe_dirs=None)
         assert result.video == other / "ABC-123" / "ABC-123.mp4"
 
     def test_relative_template_still_rejects_escape_when_allow_all(self, media: Path):
         """相对模板含 .. 时 ALLOW_ALL 仍拒绝逃出本库."""
-        wp = Library(name="t", path=str(media / "incoming"), video_template="../../etc/{number}.{ext}")
+        wp = Library(
+            name="t", path=str(media / "incoming"), templates=OutputTemplates(video="../../etc/{number}.{ext}")
+        )
         with pytest.raises(ValueError, match="路径越界"):
             resolve_paths(wp, _meta(), ext="mp4", safe_dirs=None)
 
     def test_absolute_template_within_base_ok(self, media: Path):
         """绝对路径模板位于 base_path 内时无需 safe_dirs"""
-        wp = Library(name="t", path=str(media), video_template=str(media / "{number}" / "{number}.{ext}"))
+        wp = Library(
+            name="t", path=str(media), templates=OutputTemplates(video=str(media / "{number}" / "{number}.{ext}"))
+        )
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
         assert result.video == media / "ABC-123" / "ABC-123.mp4"
 
     def test_relative_template_within_base_ok(self, media: Path):
         """相对模板在 base 内正常工作"""
-        wp = Library(name="t", path=str(media), video_template="sub/dir/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="sub/dir/{number}.{ext}"))
         meta = _meta()
         result = resolve_paths(wp, meta, ext="mp4")
         assert result.video == media / "sub" / "dir" / "ABC-123.mp4"
@@ -760,7 +788,7 @@ class TestPathTraversalProtection:
         """库根带 ``//`` 时, 折叠空段不得把前缀压成单个 ``/``, 否则附属产物被判成逃逸."""
         media = Path(f"//{tmp_path.resolve().relative_to('/')}") / "media"
         media.mkdir(parents=True)
-        wp = Library(name="t", path=str(media), video_template=VIDEO_TEMPLATE_DEFAULT)
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video=VIDEO_TEMPLATE_DEFAULT))
         result = resolve_paths(wp, _meta(), ext="mp4")
 
         assert result.video == media / "StudioX" / "ABC-123" / "ABC-123.mp4"
@@ -777,7 +805,7 @@ class TestPathTraversalProtection:
         dest_dir.mkdir(parents=True)
         dest = dest_dir / "ABC-123.mp4"
         dest.symlink_to(src)
-        wp = Library(name="t", path=str(media), video_template=VIDEO_TEMPLATE_DEFAULT)
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video=VIDEO_TEMPLATE_DEFAULT))
         result = resolve_paths(wp, _meta(), ext="mp4")
         assert result.video == dest
         assert result.thumb == dest_dir / "thumb.jpg"
@@ -788,7 +816,7 @@ class TestPathTraversalProtection:
         media.mkdir()
         etc.mkdir()
         (media / "leak").symlink_to(etc)
-        wp = Library(name="t", path=str(media), video_template="leak/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="leak/{number}/{number}.{ext}"))
         with pytest.raises(ValueError, match="路径越界"):
             resolve_paths(wp, _meta(), ext="mp4")
 
@@ -801,7 +829,7 @@ class TestPathTraversalProtection:
         dest_dir = media / "StudioX" / "ABC-123"
         dest_dir.mkdir(parents=True)
         (dest_dir / "ABC-123.mp4").symlink_to(outside)
-        wp = Library(name="t", path=str(media), video_template=VIDEO_TEMPLATE_DEFAULT)
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video=VIDEO_TEMPLATE_DEFAULT))
         with pytest.raises(ValueError, match="路径越界"):
             resolve_paths(wp, _meta(), ext="mp4")
 
@@ -825,7 +853,7 @@ class TestResolvePathsLink:
     """link_template 渲染: 库外入口 + {link_dir} 换根."""
 
     def test_unset_link_matches_video_dir(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"))
         result = resolve_paths(wp, _meta(), ext="mp4")
         assert result.link is None
         assert result.nfo == result.video.parent / "ABC-123.nfo"
@@ -834,9 +862,9 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{studio}/{number}/{number}.{ext}",
             link_template=str(other / "{studio}" / "{number}" / "{number}.{ext}"),
             link_mode=LinkMode.STRM,
+            templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"),
         )
         result = resolve_paths(wp, _meta(), ext="mp4", safe_dirs=[other])
         assert result.video == media / "StudioX" / "ABC-123" / "ABC-123.mp4"
@@ -848,9 +876,9 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
             link_template=str(other / "{number}" / "{number}.{ext}"),
             link_mode=LinkMode.SYMLINK,
+            templates=OutputTemplates(video="{number}/{number}.{ext}"),
         )
         result = resolve_paths(wp, _meta(), ext="mkv", safe_dirs=[other])
         assert result.link == other / "ABC-123" / "ABC-123.mkv"
@@ -859,9 +887,9 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}[-CD{cd?}].{ext}",
             link_template=str(other / "{number}" / "{number}[-CD{cd?}].{ext}"),
             link_mode=LinkMode.STRM,
+            templates=OutputTemplates(video="{number}/{number}[-CD{cd?}].{ext}"),
         )
         result = resolve_paths(wp, _meta(), ext="mp4", cd=2, safe_dirs=[other])
         assert result.video == media / "ABC-123" / "ABC-123-CD2.mp4"
@@ -871,9 +899,8 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
             link_template=str(other / "{number}" / "{number}.{ext}"),
-            nfo_template="{video_dir}/{number}.nfo",
+            templates=OutputTemplates(video="{number}/{number}.{ext}", nfo="{video_dir}/{number}.nfo"),
         )
         result = resolve_paths(wp, _meta(), ext="mp4", safe_dirs=[other])
         assert result.nfo == media / "ABC-123" / "ABC-123.nfo"
@@ -883,8 +910,8 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
             link_template="{number}/{number}.{ext}",
+            templates=OutputTemplates(video="{number}/{number}.{ext}"),
         )
         with pytest.raises(ValueError, match="库根之外"):
             resolve_paths(wp, _meta(), ext="mp4")
@@ -893,8 +920,8 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
             link_template=str(media / "links" / "{number}.{ext}"),
+            templates=OutputTemplates(video="{number}/{number}.{ext}"),
         )
         with pytest.raises(ValueError, match="库根之外"):
             resolve_paths(wp, _meta(), ext="mp4")
@@ -907,9 +934,9 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{studio}/{number}/{number}.{ext}",
             link_template=str(other / "{number}" / "{number}.{ext}"),
             link_mode=LinkMode.SYMLINK,
+            templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"),
         )
         first = resolve_paths(wp, _meta(), ext="mp4", safe_dirs=[other])
         assert first.link is not None
@@ -933,9 +960,9 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
             link_template=str(into_library / "{number}.{ext}"),
             link_mode=LinkMode.SYMLINK,
+            templates=OutputTemplates(video="{number}/{number}.{ext}"),
         )
         with pytest.raises(ValueError, match="库根之外"):
             resolve_paths(wp, _meta(), ext="mp4", safe_dirs=[other])
@@ -944,8 +971,8 @@ class TestResolvePathsLink:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{studio}/{number}/{number}.{ext}",
             link_template=str(other / "{studio}" / "{number}" / "{number}.{ext}"),
+            templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"),
         )
         video = resolve_paths(wp, _meta(), ext="mp4", safe_dirs=[other])
         assert video.link is not None
@@ -967,8 +994,9 @@ class TestRenderedNamePlaceholders:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}[-CD{cd?}][-{sub?}].{ext}",
-            nfo_template="{video_dir}/{video_name}.nfo",
+            templates=OutputTemplates(
+                video="{number}/{number}[-CD{cd?}][-{sub?}].{ext}", nfo="{video_dir}/{video_name}.nfo"
+            ),
         )
         source = media / "inbox" / "MIDV-123-CD2-C.mp4"
         info = parse_file_info(source)
@@ -980,10 +1008,9 @@ class TestRenderedNamePlaceholders:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}[-CD{cd?}].{ext}",
             link_template=str(other / "{number}" / "{video_name}.{ext}"),
             link_mode=LinkMode.STRM,
-            nfo_template="{link_dir}/{link_name}.nfo",
+            templates=OutputTemplates(video="{number}/{number}[-CD{cd?}].{ext}", nfo="{link_dir}/{link_name}.nfo"),
         )
         result = resolve_paths(wp, _meta(), ext="mp4", cd=2, safe_dirs=[other])
         assert result.video == media / "ABC-123" / "ABC-123-CD2.mp4"
@@ -994,9 +1021,9 @@ class TestRenderedNamePlaceholders:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{studio}/{number}/{number}.{ext}",
             link_template=str(other / "{video_relpath}"),
             link_mode=LinkMode.STRM,
+            templates=OutputTemplates(video="{studio}/{number}/{number}.{ext}"),
         )
         result = resolve_paths(wp, _meta(), ext="mp4", safe_dirs=[other])
         assert result.video == media / "StudioX" / "ABC-123" / "ABC-123.mp4"
@@ -1006,15 +1033,14 @@ class TestRenderedNamePlaceholders:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}[-CD{cd?}].{ext}",
-            nfo_template="{link_dir}/{link_name}.nfo",
+            templates=OutputTemplates(video="{number}/{number}[-CD{cd?}].{ext}", nfo="{link_dir}/{link_name}.nfo"),
         )
         result = resolve_paths(wp, _meta(), ext="mp4", cd=2)
         assert result.link is None
         assert result.nfo == media / "ABC-123" / "ABC-123-CD2.nfo"
 
     def test_video_name_in_video_template_is_unknown(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{video_name}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{video_name}/{number}.{ext}"))
         result = resolve_paths(wp, _meta(), ext="mp4")
         assert result.video == media / "Unknown" / "ABC-123.mp4"
 
@@ -1022,9 +1048,9 @@ class TestRenderedNamePlaceholders:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}.{ext}",
             link_template=str(other / "{link_name}.{ext}"),
             link_mode=LinkMode.SYMLINK,
+            templates=OutputTemplates(video="{number}/{number}.{ext}"),
         )
         result = resolve_paths(wp, _meta(), ext="mp4", safe_dirs=[other])
         assert result.link == other / "Unknown.mp4"
@@ -1033,8 +1059,9 @@ class TestRenderedNamePlaceholders:
         wp = Library(
             name="t",
             path=str(media),
-            video_template="{number}/{number}[-CD{cd?}].{ext}",
-            subtitle_template="{link_dir}/{video_name}.{ext}",
+            templates=OutputTemplates(
+                video="{number}/{number}[-CD{cd?}].{ext}", subtitle="{link_dir}/{video_name}.{ext}"
+            ),
         )
         video = resolve_paths(wp, _meta(), ext="mp4", cd=2)
         sub = resolve_subtitle_path(
@@ -1147,9 +1174,7 @@ def test_path_engine_clips_title_actor_actors(case: _FieldClipCase) -> None:
 def test_resolve_paths_clips_long_title(media: Path) -> None:
     """resolve_paths 走 PathEngine.fill, 超长 title 在填值时截断, 分集标记仍在."""
     wp = Library(
-        name="t",
-        path=str(media),
-        video_template="{actor}/{title}/{number}-{title}[-CD{cd?}].{ext}",
+        name="t", path=str(media), templates=OutputTemplates(video="{actor}/{title}/{number}-{title}[-CD{cd?}].{ext}")
     )
     result = resolve_paths(wp, _meta(title=_JP_90, actors=[_JP_90]), ext="mp4", cd=2)
     assert result.video.parent.name == _CLIPPED_JP
@@ -1305,7 +1330,9 @@ class TestSegmentSanitize:
     """清洗结果就是落在磁盘上的名字: 目录段含控制字符或段尾的 . 时, 建目录不再失败或改名."""
 
     def test_metadata_title_and_studio(self, media: Path):
-        wp = Library(name="t", path=str(media), video_template="{studio}/{number} {title}/{number}.{ext}")
+        wp = Library(
+            name="t", path=str(media), templates=OutputTemplates(video="{studio}/{number} {title}/{number}.{ext}")
+        )
         result = resolve_paths(wp, _meta(title="line1\nline2...", studio="Studio..."), ext="mp4")
 
         result.video.parent.mkdir(parents=True)
@@ -1315,7 +1342,7 @@ class TestSegmentSanitize:
 
     def test_raw_dir_from_source_path(self, media: Path):
         """{raw_dir} 不经过字段清洗, 由路径段规范化兜底."""
-        wp = Library(name="t", path=str(media), video_template="{raw_dir}/{number}.{ext}")
+        wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{raw_dir}/{number}.{ext}"))
         result = resolve_paths(wp, _meta(), ext="mp4", source_path=media / "A\nB" / "C.mp4")
 
         assert result.video == media / "A B" / "ABC-123.mp4"
@@ -1380,13 +1407,13 @@ def test_from_metadata_actress_placeholders(
     ids=["hyphen", "zero-pad", "compound-prefix", "fc2"],
 )
 def test_prefix_suffix_placeholders(media: Path, number: str, prefix: str, suffix: str) -> None:
-    wp = Library(name="t", path=str(media), video_template="{prefix}/{suffix}/{number}.{ext}")
+    wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{prefix}/{suffix}/{number}.{ext}"))
     result = resolve_paths(wp, _meta(number=number), ext="mp4")
     assert result.video == media / prefix / suffix / f"{number}.mp4"
 
 
 def test_resolve_paths_uses_actress_placeholder(media: Path) -> None:
-    wp = Library(name="t", path=str(media), video_template="{actresses}/{number}.{ext}")
+    wp = Library(name="t", path=str(media), templates=OutputTemplates(video="{actresses}/{number}.{ext}"))
     result = resolve_paths(
         wp,
         _meta(actors=["F", "M"]),
@@ -1394,3 +1421,51 @@ def test_resolve_paths_uses_actress_placeholder(media: Path) -> None:
         actor_genders={"F": ActorGender.FEMALE, "M": ActorGender.MALE},
     )
     assert result.video == media / "F" / "ABC-123.mp4"
+
+
+class TestTemplateDefaultsAreConcrete:
+    """九个模板项都已非空: 缺省值即生效值, 使用方不再各自回落.
+
+    历史形态是「字段可空 + 调用处 or DEFAULT」, 那种写法要求每个使用方都记得回落,
+    漏一处就是空路径.
+    """
+
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            ({}, VIDEO_TEMPLATE_DEFAULT),
+            ({"video": "{number}.{ext}"}, "{number}.{ext}"),
+        ],
+        ids=["缺键取缺省", "有值照搬"],
+    )
+    def test_video_normalization(self, payload: dict[str, object], expected: str) -> None:
+        assert OutputTemplates.model_validate(payload).video == expected
+
+    @pytest.mark.parametrize(
+        ("blank", "error_type"),
+        [
+            # 空串由 schema 层的 min_length 拦下 —— 界面因此能在输入时提示, 不必等 422.
+            ("", "string_too_short"),
+            # 全空白长度不为零, 落到语义校验器.
+            ("   ", "value_error"),
+        ],
+        ids=["空串", "空白"],
+    )
+    def test_blank_video_rejected(self, blank: str, error_type: str) -> None:
+        """空串渲染成空路径, 与基准目录拼接后落在库根: 九个模板项一律拒绝."""
+        with pytest.raises(ValidationError) as exc:
+            OutputTemplates(video=blank)
+        assert exc.value.errors()[0]["type"] == error_type
+
+    def test_accessory_templates_default_non_null(self) -> None:
+        """附属模板也必须是具体值: 它们的 None 曾经触发调用处回落."""
+        templates = OutputTemplates()
+        assert templates.thumb == THUMB_TEMPLATE_DEFAULT
+        assert templates.nfo == NFO_TEMPLATE_DEFAULT
+        assert templates.subtitle == SUBTITLE_TEMPLATE_DEFAULT
+        assert all(value is not None for value in templates.model_dump().values())
+
+    @pytest.mark.parametrize("blank", ["", "   "], ids=["空串", "空白"])
+    def test_extrafanart_name_blank_uses_default(self, blank: str) -> None:
+        """剧照文件名只能是文件名, 空白没有可表达的语义, 取缺省."""
+        assert OutputTemplates(extrafanart_name=blank).extrafanart_name == EXTRAFANART_NAME_TEMPLATE_DEFAULT

@@ -359,7 +359,7 @@ async def run_agent_agui(
                         deps=deps,
                         capabilities=[_RequestUsageRows(store=store)],
                         model_settings=resolve_model_settings(
-                            service.config, session_thinking=service.session_thinking(session_id)
+                            service.endpoint, session_thinking=service.session_thinking(session_id)
                         ),
                         usage_limits=UNLIMITED_USAGE,
                         on_complete=on_complete,

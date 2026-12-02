@@ -25,6 +25,7 @@ from ..media import ResourceStore
 from ..observability import setup_logging
 from ..playback import PlaybackFactory, PlaybackState
 from ..plugins.manager import PluginManager
+from ..presets import require_resolved
 from ..release import ReleaseChecker
 from ..scheduler.cron import CronScheduler
 from ..scheduler.feeds import FeedService
@@ -109,10 +110,20 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
     """按约定顺序组装并启动完整进程, 返回可 ``aclose`` 的会话."""
     config = config if config is not None else ConfigManager.with_cold()
     cold = config.cold
-    hot = config.hot
 
     # 事件总线须先于日志, 以便日志转发到 WS
     event_bus = EventBus()
+
+    db_log_policy = DbLogPolicy()
+    engine = await create_async_engine_from_path(cold.db_path, policy=db_log_policy)
+    # 向量 sidecar, 不纳入 Alembic; 删除该文件即清空索引. 惰性建立连接, 未使用语义检索时不创建文件.
+    embeddings = EmbeddingStore(cold.data_dir / "embeddings.db")
+    repo = Repository(engine, embeddings=embeddings)
+
+    # 预设读自数据库, 因此配置的展开必须等数据库就绪: 之后 ``config.hot`` 才第一次求值.
+    config.set_presets({preset.id: preset for preset in await repo.list_presets()})
+    hot = config.hot
+
     setup_logging(hot.logging.level, event_bus=event_bus, log_dir=cold.log_dir)
 
     logger.info("starting amane service", data_dir=str(cold.data_dir))
@@ -126,12 +137,6 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
             error=failure.error,
         )
     plugin_manager.validate_hot_settings(hot, require_available=False)
-
-    db_log_policy = DbLogPolicy()
-    engine = await create_async_engine_from_path(cold.db_path, policy=db_log_policy)
-    # 向量 sidecar, 不纳入 Alembic; 删除该文件即清空索引. 惰性建立连接, 未使用语义检索时不创建文件.
-    embeddings = EmbeddingStore(cold.data_dir / "embeddings.db")
-    repo = Repository(engine, embeddings=embeddings)
 
     # 会话级只读引擎, 不纳入 Alembic; dsn 变更经 _rebuild() 重建
     r18_db = build_r18_db(hot.r18)
@@ -163,6 +168,7 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
         repo=repo,
         cache=ResultCache(ttl_s=hot.agent.result_cache_ttl_s, max_entries=hot.agent.result_cache_max_entries),
         config=hot.agent,
+        endpoint=require_resolved(hot.agent.endpoint, location="agent.endpoint"),
     )
 
     # 信任边界: 安全目录 + API token

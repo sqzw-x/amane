@@ -10,7 +10,9 @@ from sqlmodel import col, select
 from sqlmodel.sql.expression import SelectOfScalar
 
 from ..enums import ActorGender, DownloadableResource, LibraryAutomation, LibraryIngest, LinkMode, MoveMode
+from ..organize.path_templates import OutputTemplates
 from ..parsing import ContentType, Mosaic
+from ..presets import PresetRef
 from ..utils.dates import normalize_calendar_date
 from .models import (
     ActorSortField,
@@ -369,18 +371,11 @@ class LibraryUpdates(TypedDict, total=False):
     recursive: bool
     patterns: list[str]
     move_mode: MoveMode
-    video_template: str
+    templates: OutputTemplates | PresetRef[OutputTemplates] | dict[str, Any]
+    """PATCH 走 partial 模型时这里是普通 dict; 仓储负责归一, 见 `_normalized_templates`."""
     link_template: str | None
     link_mode: LinkMode
     strm_content_template: str | None
-    thumb_template: str | None
-    poster_template: str | None
-    fanart_template: str | None
-    extrafanart_template: str | None
-    extrafanart_name_template: str | None
-    nfo_template: str | None
-    trailer_template: str | None
-    subtitle_template: str | None
     subtitle_extensions: list[str]
     write_nfo: bool
     copy_resources: list[DownloadableResource]

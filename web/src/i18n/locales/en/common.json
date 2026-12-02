@@ -38,6 +38,7 @@
   "nav": {
     "library": "Library",
     "plugins": "Plugins",
+    "presets": "Presets",
     "tasks": "Tasks",
     "schedules": "Schedules",
     "settings": "Settings",

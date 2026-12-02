@@ -50,9 +50,8 @@ class TestLibraries:
         assert body["blacklist_patterns"] == []
         assert body["min_file_size"] == 0
         assert body["subtitle_extensions"] == [".srt", ".ass", ".ssa", ".vtt", ".sub"]
-        assert body["video_template"] == VIDEO_TEMPLATE_DEFAULT
-        assert body["thumb_template"] is None
-        assert body["poster_template"] is None
+        assert body["templates"]["templates"]["video"] == VIDEO_TEMPLATE_DEFAULT
+        assert "preset" in body["templates"]
         lib_id = body["id"]
 
         listed = await client.get("libraries")
@@ -73,10 +72,12 @@ class TestLibraries:
                 "recursive": False,
                 "patterns": ["*.mp4"],
                 "move_mode": "hardlink",
-                "video_template": "/out/{number}/{number}.mp4",
-                "poster_template": "/out/{number}/poster.jpg",
-                "thumb_template": "/out/{number}/thumb.jpg",
-                "fanart_template": "/out/{number}/fanart.jpg",
+                "templates": {
+                    "video": "/out/{number}/{number}.mp4",
+                    "poster": "/out/{number}/poster.jpg",
+                    "thumb": "/out/{number}/thumb.jpg",
+                    "fanart": "/out/{number}/fanart.jpg",
+                },
                 "blacklist_patterns": ["广告", "(?i)ads[0-9]+"],
                 "min_file_size": 10485760,
                 "scan": False,
@@ -86,7 +87,7 @@ class TestLibraries:
         fbody = full.json()
         assert fbody["name"] == "Full Library"
         assert fbody["move_mode"] == "hardlink"
-        assert fbody["video_template"] == "/out/{number}/{number}.mp4"
+        assert fbody["templates"]["templates"]["video"] == "/out/{number}/{number}.mp4"
         assert fbody["blacklist_patterns"] == ["广告", "(?i)ads[0-9]+"]
         assert fbody["min_file_size"] == 10485760
 
@@ -163,11 +164,13 @@ class TestLibraries:
             await client.post("libraries", json={**base, "subtitle_extensions": [".srt", "bad ext"]})
         ).status_code == 422
         assert (
-            await client.post("libraries", json={**base, "video_template": "{number}[-CD{cd?}.{ext}"})
+            await client.post("libraries", json={**base, "templates": {"video": "{number}[-CD{cd?}.{ext}"}})
         ).status_code == 422
-        assert (await client.post("libraries", json={**base, "video_template": "{number}].{ext}"})).status_code == 422
         assert (
-            await client.post("libraries", json={**base, "video_template": "{mosaic?|uncencored=U}"})
+            await client.post("libraries", json={**base, "templates": {"video": "{number}].{ext}"}})
+        ).status_code == 422
+        assert (
+            await client.post("libraries", json={**base, "templates": {"video": "{mosaic?|uncencored=U}"}})
         ).status_code == 422
         assert (
             await client.post("libraries", json={**base, "strm_content_template": "/{video_relpath}\n"})
@@ -293,31 +296,28 @@ class TestLibraries:
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_extrafanart_name_template_round_trip(client: AsyncClient, safe_path: Path):
-    """剧照文件名模板: 存取值往返, 空值回落默认, 非法写法 422."""
+    """剧照文件名模板: 存取值往返, 空白写回默认值, 非法写法 422."""
     target = safe_path / "still"
     target.mkdir()
     base = {"path": str(target), "scan": False}
 
-    created = await client.post("libraries", json={**base, "extrafanart_name_template": "{number}-{index_padded}.jpg"})
+    created = await client.post(
+        "libraries", json={**base, "templates": {"extrafanart_name": "{number}-{index_padded}.jpg"}}
+    )
     assert created.status_code == 201
-    assert created.json()["extrafanart_name_template"] == "{number}-{index_padded}.jpg"
+    assert created.json()["templates"]["templates"]["extrafanart_name"] == "{number}-{index_padded}.jpg"
 
-    cleared = await client.patch(f"libraries/{created.json()['id']}", json={"extrafanart_name_template": "  "})
+    cleared = await client.patch(f"libraries/{created.json()['id']}", json={"templates": {"extrafanart_name": "  "}})
     assert cleared.status_code == 200
-    assert cleared.json()["extrafanart_name_template"] is None
+    # 字段非空: 空白归一成默认值, 库里存的也必须是具体值, 读取方不再回落.
+    assert cleared.json()["templates"]["templates"]["extrafanart_name"] == "{index}.jpg"
 
-    for payload in (
-        {"extrafanart_name_template": "1.jpg"},
-        {"extrafanart_name_template": "gallery/{index}.jpg"},
-        {"extrafanart_name_template": "{video_dir}-{index}.jpg"},
-    ):
-        rejected = await client.post("libraries", json={**base, **payload})
-        assert rejected.status_code == 422, payload
+    for extrafanart_name in ("1.jpg", "gallery/{index}.jpg", "{video_dir}-{index}.jpg"):
+        rejected = await client.post("libraries", json={**base, "templates": {"extrafanart_name": extrafanart_name}})
+        assert rejected.status_code == 422, extrafanart_name
 
-    for payload, detail in (
-        ({"extrafanart_name_template": "1.jpg"}, "必须含"),
-        ({"extrafanart_name_template": "{video_dir}-{index}.jpg"}, "取值是路径"),
-    ):
+    for extrafanart_name, detail in (("1.jpg", "必须含"), ("{video_dir}-{index}.jpg", "取值是路径")):
+        payload = {"templates": {"extrafanart_name": extrafanart_name}}
         patched = await client.patch(f"libraries/{created.json()['id']}", json=payload)
         assert patched.status_code == 422, payload
         assert detail in patched.text

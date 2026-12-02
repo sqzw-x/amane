@@ -18,7 +18,7 @@ from amane.agent.metadata_ops import build_metadata_ops_capability
 from amane.agent.runtime import build_agent
 from amane.agent.sql import ReadonlySqlSandbox
 from amane.agent.tools import TOOL_OK, AgentDeps, build_explore_toolset
-from amane.config import AgentConfig
+from amane.config import LLMEndpoint
 from amane.db.repository import Repository
 from amane.enums import MetadataField
 from amane.parsing import ContentType
@@ -53,7 +53,11 @@ async def write_deps(tmp_path: Path, repo: Repository) -> AgentDeps:
 
 
 def test_build_agent_wires_explore_and_metadata_ops() -> None:
-    agent = build_agent(AgentConfig(api_key="sk-test", model="gpt-4o", base_url="https://example.com/v1"))
+    agent = build_agent(
+        LLMEndpoint(api_key="sk-test", model="gpt-4o", base_url="https://example.com/v1"),
+        retry_initial_s=1.0,
+        retry_max_s=60.0,
+    )
     assert agent is not None
     assert any(getattr(c, "id", None) == "metadata-ops" for c in agent.root_capability.capabilities)
 

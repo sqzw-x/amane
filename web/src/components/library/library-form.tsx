@@ -18,6 +18,7 @@ import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { getPathTemplateSchemaOptions } from "@/client/@tanstack/react-query.gen";
 import { LibraryCreateRequestSchema, LibraryResponseSchema } from "@/client/schemas.gen";
@@ -28,10 +29,12 @@ import type {
   LibraryIngest,
   LibraryResponse,
   LibraryUpdateRequest,
-  OptionalPathTemplateDefaults,
+  OutputTemplates,
   PathTemplateSchemaResponse,
 } from "@/client/types.gen";
 import { PathPicker } from "@/components/path-picker";
+import { PresetSelect } from "@/components/presets/preset-select";
+import { usePresets } from "@/hooks/use-presets";
 import { copyText } from "@/lib/clipboard";
 import { encodeFormBody } from "@/components/schema-form/encode";
 import { EnumToggle } from "@/components/common/enum-toggle";
@@ -58,15 +61,15 @@ function parseCopyResources(values: string[]): DownloadableResource[] {
 }
 
 const OPTIONAL_TEMPLATE_KEYS = [
-  "thumb_template",
-  "poster_template",
-  "fanart_template",
-  "extrafanart_template",
-  "extrafanart_name_template",
-  "nfo_template",
-  "trailer_template",
-  "subtitle_template",
-] as const satisfies readonly (keyof OptionalPathTemplateDefaults)[];
+  "thumb",
+  "poster",
+  "fanart",
+  "extrafanart",
+  "extrafanart_name",
+  "nfo",
+  "trailer",
+  "subtitle",
+] as const satisfies readonly (keyof OutputTemplates)[];
 
 const MOVE_MODES: readonly LibraryResponse["move_mode"][] = ["move", "copy", "hardlink", "symlink"];
 
@@ -101,15 +104,10 @@ export interface LibraryFormState {
   blacklist_patterns: string;
   min_file_size: number;
   subtitle_extensions: string;
-  video_template: string;
-  thumb_template: string;
-  poster_template: string;
-  fanart_template: string;
-  extrafanart_template: string;
-  extrafanart_name_template: string;
-  nfo_template: string;
-  trailer_template: string;
-  subtitle_template: string;
+  /** 模板组的字面量取值; `templates_preset` 非空时只读. */
+  templates: OutputTemplatesForm;
+  /** 引用的预设 ID; 非空表示该库跟随预设, 本地取值不参与提交. */
+  templates_preset: string | null;
   automation: LibraryAutomation;
   auto_organize: boolean;
   ingest: LibraryIngest;
@@ -117,8 +115,53 @@ export interface LibraryFormState {
   scan: boolean;
 }
 
-export function emptyLibraryForm(schema?: PathTemplateSchemaResponse | null): LibraryFormState {
-  const defaults = schema?.optional_defaults;
+export interface OutputTemplatesForm {
+  video: string;
+  thumb: string;
+  poster: string;
+  fanart: string;
+  extrafanart: string;
+  extrafanart_name: string;
+  nfo: string;
+  trailer: string;
+  subtitle: string;
+}
+
+/** schema 未就绪时表单的占位: 全空, 由路由层保证 schema 到达后才建表单. */
+const EMPTY_TEMPLATES: OutputTemplatesForm = {
+  video: "",
+  thumb: "",
+  poster: "",
+  fanart: "",
+  extrafanart: "",
+  extrafanart_name: "",
+  nfo: "",
+  trailer: "",
+  subtitle: "",
+};
+
+/** 后端给出的模板组已含全部九项: 直接映射, 不在前端补默认值. */
+function templatesFormFrom(source: OutputTemplates): OutputTemplatesForm {
+  return {
+    video: source.video ?? "",
+    thumb: source.thumb ?? "",
+    poster: source.poster ?? "",
+    fanart: source.fanart ?? "",
+    extrafanart: source.extrafanart ?? "",
+    extrafanart_name: source.extrafanart_name ?? "",
+    nfo: source.nfo ?? "",
+    trailer: source.trailer ?? "",
+    subtitle: source.subtitle ?? "",
+  };
+}
+
+/**
+ * 新建表单的初值.
+ *
+ * schema 必须已就绪: 模板组与字幕扩展名的初值都由后端给出, 前端不另存一份默认值.
+ * 调用方须等 `getPathTemplateSchema` 返回后再建表单, 否则会填进空值.
+ */
+export function emptyLibraryForm(schema: PathTemplateSchemaResponse): LibraryFormState {
   return {
     name: "",
     path: "",
@@ -133,18 +176,9 @@ export function emptyLibraryForm(schema?: PathTemplateSchemaResponse | null): Li
     trailer_pattern: "(?i)trailer",
     blacklist_patterns: "",
     min_file_size: 0,
-    subtitle_extensions: (
-      schema?.subtitle_extensions_default ?? [".srt", ".ass", ".ssa", ".vtt", ".sub"]
-    ).join(", "),
-    video_template: schema?.video_default ?? "{studio}/{number}/{number}[-CD{cd?}][-{sub?}].{ext}",
-    thumb_template: defaults?.thumb_template ?? "",
-    poster_template: defaults?.poster_template ?? "",
-    fanart_template: defaults?.fanart_template ?? "",
-    extrafanart_template: defaults?.extrafanart_template ?? "",
-    extrafanart_name_template: defaults?.extrafanart_name_template ?? "",
-    nfo_template: defaults?.nfo_template ?? "",
-    trailer_template: defaults?.trailer_template ?? "",
-    subtitle_template: defaults?.subtitle_template ?? "",
+    subtitle_extensions: schema.subtitle_extensions_default.join(", "),
+    templates: templatesFormFrom(schema.templates_default),
+    templates_preset: null,
     automation: "scrape",
     auto_organize: false,
     ingest: "native",
@@ -169,15 +203,12 @@ export function libraryFormFromResponse(lib: LibraryResponse): LibraryFormState 
     blacklist_patterns: lib.blacklist_patterns?.join("\n") ?? "",
     min_file_size: lib.min_file_size ?? 0,
     subtitle_extensions: lib.subtitle_extensions?.join(", ") ?? "",
-    video_template: lib.video_template,
-    thumb_template: lib.thumb_template ?? "",
-    poster_template: lib.poster_template ?? "",
-    fanart_template: lib.fanart_template ?? "",
-    extrafanart_template: lib.extrafanart_template ?? "",
-    extrafanart_name_template: lib.extrafanart_name_template ?? "",
-    nfo_template: lib.nfo_template ?? "",
-    trailer_template: lib.trailer_template ?? "",
-    subtitle_template: lib.subtitle_template ?? "",
+    // 引用形态只保留 ID; 字面量形态才填充本地取值, 两者互斥.
+    // 引用形态下本地取值为空, 显示由 presetTemplates 提供; 回退只用于尚未加载 schema 的瞬间.
+    templates: lib.templates?.templates
+      ? templatesFormFrom(lib.templates.templates)
+      : EMPTY_TEMPLATES,
+    templates_preset: lib.templates?.preset?.id ?? null,
     automation: lib.automation,
     auto_organize: lib.auto_organize,
     ingest: lib.ingest,
@@ -201,6 +232,43 @@ export function parseBlacklistPatterns(s: string): string[] {
     .filter(Boolean);
 }
 
+/** 模板组已就绪: 引用预设时不需要本地视频模板. */
+export function templatesReady(form: LibraryFormState): boolean {
+  return form.templates_preset !== null || form.templates.video.trim() !== "";
+}
+
+/**
+ * 模板组字段的展示值: 引用预设时整组都取预设的值, 否则取本地草稿.
+ *
+ * 引用与本地取值互斥, 因此不存在"部分字段来自预设、部分来自本地"的中间态;
+ * 表单只需按 `templates_preset` 决定显示哪一份与是否只读.
+ */
+export function templatesValue(
+  form: LibraryFormState,
+  presetTemplates: OutputTemplates | null,
+  key: keyof OutputTemplates,
+): string {
+  const source =
+    form.templates_preset === null ? form.templates : (presetTemplates ?? form.templates);
+  const value = source[key];
+  return typeof value === "string" ? value : "";
+}
+
+/** 引用状态下提交引用对象; 字面量状态下提交结构体. 两者的判别交给后端. */
+export function templatesFormToBody(
+  form: LibraryFormState,
+): OutputTemplates | { kind: "output_templates"; id: string } {
+  if (form.templates_preset !== null) {
+    return { kind: "output_templates", id: form.templates_preset };
+  }
+  const filled = Object.fromEntries(
+    Object.entries(form.templates)
+      .map(([key, value]) => [key, value.trim()])
+      .filter(([, value]) => value !== ""),
+  );
+  return filled as unknown as OutputTemplates;
+}
+
 function libraryFormValues(form: LibraryFormState): Record<string, unknown> {
   return {
     name: form.name.trim(),
@@ -217,15 +285,7 @@ function libraryFormValues(form: LibraryFormState): Record<string, unknown> {
     blacklist_patterns: parseBlacklistPatterns(form.blacklist_patterns),
     min_file_size: form.min_file_size,
     subtitle_extensions: parseLibraryPatterns(form.subtitle_extensions),
-    video_template: form.video_template.trim(),
-    thumb_template: form.thumb_template.trim(),
-    poster_template: form.poster_template.trim(),
-    fanart_template: form.fanart_template.trim(),
-    extrafanart_template: form.extrafanart_template.trim(),
-    extrafanart_name_template: form.extrafanart_name_template.trim(),
-    nfo_template: form.nfo_template.trim(),
-    trailer_template: form.trailer_template.trim(),
-    subtitle_template: form.subtitle_template.trim(),
+    templates: templatesFormToBody(form),
     automation: form.automation,
     auto_organize: form.auto_organize,
     ingest: form.ingest,
@@ -249,15 +309,16 @@ export function libraryFormToUpdateBody(form: LibraryFormState): LibraryUpdateRe
 }
 
 const TPL_I18N = {
-  thumb_template: "tpl.thumb",
-  poster_template: "tpl.poster",
-  fanart_template: "tpl.fanart",
-  extrafanart_template: "tpl.extrafanart",
-  extrafanart_name_template: "tpl.extrafanartName",
-  nfo_template: "tpl.nfo",
-  trailer_template: "tpl.trailer",
-  subtitle_template: "tpl.subtitle",
-} as const satisfies Record<keyof OptionalPathTemplateDefaults, string>;
+  video: "tpl.video",
+  thumb: "tpl.thumb",
+  poster: "tpl.poster",
+  fanart: "tpl.fanart",
+  extrafanart: "tpl.extrafanart",
+  extrafanart_name: "tpl.extrafanartName",
+  nfo: "tpl.nfo",
+  trailer: "tpl.trailer",
+  subtitle: "tpl.subtitle",
+} as const satisfies Record<keyof OutputTemplates, string>;
 
 interface LibraryFormFieldsProps {
   value: LibraryFormState;
@@ -276,7 +337,12 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
     () => templateCatalogFromPlaceholders(schema?.placeholders ?? []),
     [schema?.placeholders],
   );
-  const optionalDefaults = schema?.optional_defaults;
+  const presetsQuery = usePresets();
+  const presetTemplates = useMemo(() => {
+    const selected = presetsQuery.data?.items.find((item) => item.id === value.templates_preset);
+    // 后端返回的 content 已补齐缺省值, 直接映射即可.
+    return selected ? templatesFormFrom(selected.content as OutputTemplates) : null;
+  }, [presetsQuery.data, value.templates_preset]);
 
   const copyPlaceholder = async (name: string) => {
     const text = `{${name}}`;
@@ -430,40 +496,109 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
           ))}
         </Group>
       </Checkbox.Group>
-      <TemplateInput
-        label={t("fieldVideoTemplate")}
-        description={t("fieldVideoTemplateHint")}
-        catalog={catalog}
-        value={value.video_template}
-        onChange={(e) => onChange({ ...value, video_template: e.currentTarget.value })}
-      />
-      <TemplateInput
-        label={t("fieldLinkTemplate")}
-        description={t("fieldLinkTemplateHint")}
-        placeholder={t("fieldLinkTemplatePlaceholder")}
-        catalog={catalog}
-        value={value.link_template}
-        onChange={(e) => onChange({ ...value, link_template: e.currentTarget.value })}
-      />
-      {value.link_template.trim() !== "" && (
-        <FieldChrome label={t("fieldLinkMode")}>
-          <EnumToggle
-            options={LINK_MODES}
-            value={value.link_mode}
-            onChange={(link_mode) => onChange({ ...value, link_mode })}
-            getLabel={(mode) => t(`linkMode.${mode}`)}
-          />
-        </FieldChrome>
-      )}
-      {value.link_template.trim() !== "" && value.link_mode === "strm" && (
-        <TemplateInput
-          label={t("fieldStrmContentTemplate")}
-          description={t("fieldStrmContentTemplateHint")}
-          catalog={catalog}
-          value={value.strm_content_template}
-          onChange={(e) => onChange({ ...value, strm_content_template: e.currentTarget.value })}
+      {/* 预设管理的整组模板: 选择器与它决定的字段连在一起, 中间不夹别的配置. */}
+      <Stack gap="sm" className={classes.section}>
+        <Text size="xs" fw={600} c="dimmed">
+          {t("templateGroup.title")}
+        </Text>
+        <PresetSelect
+          kind="output_templates"
+          label={t("templatesPreset.label")}
+          value={value.templates_preset}
+          onChange={(presetId) => onChange({ ...value, templates_preset: presetId })}
         />
-      )}
+        {/* 说明带跳转: 没有可用预设时, 用户需要一条去创建的路. */}
+        <Text size="xs" c="dimmed">
+          {t("templatesPreset.hint")}
+          <Anchor component={Link} to="/presets" size="xs">
+            {t("templatesPreset.manage")}
+          </Anchor>
+          {t("templatesPreset.hintSuffix")}
+        </Text>
+        <TemplateInput
+          label={t("fieldVideoTemplate")}
+          description={t("fieldVideoTemplateHint")}
+          catalog={catalog}
+          value={templatesValue(value, presetTemplates, "video")}
+          readOnly={value.templates_preset !== null}
+          onChange={(e) =>
+            onChange({ ...value, templates: { ...value.templates, video: e.currentTarget.value } })
+          }
+        />
+        <Accordion
+          variant="contained"
+          radius="sm"
+          chevronPosition="left"
+          disableChevronRotation
+          chevron={
+            sidecarOpen === "templates" ? (
+              <IconChevronDown size={16} />
+            ) : (
+              <IconChevronRight size={16} />
+            )
+          }
+          value={sidecarOpen}
+          onChange={setSidecarOpen}
+        >
+          <Accordion.Item value="templates">
+            <Accordion.Control>{t("advancedTemplates")}</Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                  {OPTIONAL_TEMPLATE_KEYS.map((key) => (
+                    <TemplateInput
+                      key={key}
+                      label={t(TPL_I18N[key])}
+                      catalog={catalog}
+                      value={templatesValue(value, presetTemplates, key)}
+                      readOnly={value.templates_preset !== null}
+                      onChange={(e) =>
+                        onChange({
+                          ...value,
+                          templates: { ...value.templates, [key]: e.currentTarget.value },
+                        })
+                      }
+                    />
+                  ))}
+                </SimpleGrid>
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        </Accordion>
+      </Stack>
+      {/* 链接配置不属于模板组: 按库单独设定, 与预设无关. */}
+      <Stack gap="sm" className={classes.section}>
+        <Text size="xs" fw={600} c="dimmed">
+          {t("linkGroup.title")}
+        </Text>
+        <TemplateInput
+          label={t("fieldLinkTemplate")}
+          description={t("fieldLinkTemplateHint")}
+          placeholder={t("fieldLinkTemplatePlaceholder")}
+          catalog={catalog}
+          value={value.link_template}
+          onChange={(e) => onChange({ ...value, link_template: e.currentTarget.value })}
+        />
+        {value.link_template.trim() !== "" && (
+          <FieldChrome label={t("fieldLinkMode")}>
+            <EnumToggle
+              options={LINK_MODES}
+              value={value.link_mode}
+              onChange={(link_mode) => onChange({ ...value, link_mode })}
+              getLabel={(mode) => t(`linkMode.${mode}`)}
+            />
+          </FieldChrome>
+        )}
+        {value.link_template.trim() !== "" && value.link_mode === "strm" && (
+          <TemplateInput
+            label={t("fieldStrmContentTemplate")}
+            description={t("fieldStrmContentTemplateHint")}
+            catalog={catalog}
+            value={value.strm_content_template}
+            onChange={(e) => onChange({ ...value, strm_content_template: e.currentTarget.value })}
+          />
+        )}
+      </Stack>
 
       {placeholders.length > 0 && (
         <Stack gap={4}>
@@ -504,50 +639,6 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
           </Group>
         </Stack>
       )}
-
-      <Accordion
-        variant="contained"
-        radius="sm"
-        chevronPosition="left"
-        disableChevronRotation
-        chevron={
-          sidecarOpen === "templates" ? (
-            <IconChevronDown size={16} />
-          ) : (
-            <IconChevronRight size={16} />
-          )
-        }
-        value={sidecarOpen}
-        onChange={setSidecarOpen}
-      >
-        <Accordion.Item value="templates">
-          <Accordion.Control>{t("advancedTemplates")}</Accordion.Control>
-          <Accordion.Panel>
-            <Stack gap="sm">
-              <Text size="xs" c="dimmed">
-                {t("advancedTemplatesHint")}
-              </Text>
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-                {OPTIONAL_TEMPLATE_KEYS.map((key) => (
-                  <TemplateInput
-                    key={key}
-                    label={t(TPL_I18N[key])}
-                    description={
-                      optionalDefaults?.[key]
-                        ? t("optionalTemplateDefault", { default: optionalDefaults[key] })
-                        : undefined
-                    }
-                    placeholder={optionalDefaults?.[key]}
-                    catalog={catalog}
-                    value={value[key]}
-                    onChange={(e) => onChange({ ...value, [key]: e.currentTarget.value })}
-                  />
-                ))}
-              </SimpleGrid>
-            </Stack>
-          </Accordion.Panel>
-        </Accordion.Item>
-      </Accordion>
 
       <SimpleGrid cols={{ base: 1, sm: showCreateOnly ? 2 : 1 }} spacing="sm">
         <FieldChrome label={t("automation.label")} description={t("automation.hint")}>

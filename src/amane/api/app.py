@@ -1,9 +1,11 @@
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
 
 from ..app.bootstrap import start_app
+from ..presets.schema import annotate_preset_refs
 from ..version import get_version
 from .middleware import CORSPolicyMiddleware, LoggingMiddleware, TokenAuthMiddleware
 from .routes import router
@@ -31,11 +33,27 @@ def generate_operation_id(route: APIRoute) -> str:
     return route.name
 
 
+class AmaneAPI(FastAPI):
+    """在 schema 出口补引用标记, 使文档、OpenAPI 导出与客户端生成看到同一份结构."""
+
+    def openapi(self) -> dict[str, Any]:
+        if self.openapi_schema is None:
+            self.openapi_schema = get_openapi(
+                title=self.title,
+                version=self.version,
+                openapi_version=self.openapi_version,
+                description=self.description,
+                routes=self.routes,
+            )
+            annotate_preset_refs(self.openapi_schema)
+        return self.openapi_schema
+
+
 def create_app() -> FastAPI:
     # 文档与 schema 都放在 /api 下, 从而复用同一道 token 校验 (中间件只拦 /api/*):
     # 它们完整暴露接口结构, 不该对匿名开放. 不再提供根级 /openapi.json 与 /redoc.
     # 顶层路径也会让 SPA catch-all 抢走, 放 /api 下顺带避开.
-    app = FastAPI(
+    app = AmaneAPI(
         title="Amane API",
         version=get_version(),
         docs_url="/api/docs",
@@ -46,6 +64,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         generate_unique_id_function=generate_operation_id,
     )
+
     app.state.exit_code = 0
     app.state.server = None
     app.include_router(router)
