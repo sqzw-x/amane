@@ -144,6 +144,8 @@ export interface ActorTableProps {
   page: number;
   sortBy: ActorSortField | undefined;
   order: SortOrder | undefined;
+  /** 可见集合的标识; 变化时清空多选. 见 useIdSelection. */
+  selectionScope: string;
   onPageChange: (page: number) => void;
   onSort: (field: ActorSortField) => void;
 }
@@ -203,6 +205,7 @@ export function ActorTable({
   page,
   sortBy,
   order,
+  selectionScope,
   onPageChange,
   onSort,
 }: ActorTableProps) {
@@ -221,7 +224,9 @@ export function ActorTable({
     onChange: setActorColumnWidths,
   });
 
-  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
+  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection(
+    `${selectionScope}:${limit}`,
+  );
   const identity = useFacetIdentityActions({
     kind,
     listQueryKey: listActorsQueryKey(),

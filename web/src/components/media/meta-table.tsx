@@ -101,6 +101,8 @@ export interface MetaTableProps {
   page: number;
   sortBy: MetadataSortField | undefined;
   order: SortOrder | undefined;
+  /** 可见集合的标识; 变化时清空多选. 见 useIdSelection. */
+  selectionScope: string;
   onPageChange: (page: number) => void;
   onSort: (field: MetadataSortField) => void;
 }
@@ -153,6 +155,7 @@ export function MetaTable({
   page,
   sortBy,
   order,
+  selectionScope,
   onPageChange,
   onSort,
 }: MetaTableProps) {
@@ -173,7 +176,9 @@ export function MetaTable({
     return effectiveWidth(key);
   }
   const pageIds = items.map((i) => i.id);
-  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
+  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection(
+    `${selectionScope}:${limit}`,
+  );
   const [tagModalOpen, setTagModalOpen] = useState(false);
   const [tagIds, setTagIds] = useState<string[]>([]);
 

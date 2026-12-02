@@ -138,6 +138,15 @@ function LibraryDetailPage() {
       }),
   });
 
+  // 可见集合的标识: 须与列表请求的筛选参数保持一致.
+  const selectionScope = JSON.stringify({
+    library_id: id,
+    q: search.q ?? "",
+    status: search.status ?? "",
+    sort_by: search.sort_by ?? "updated_at",
+    order: search.order ?? "desc",
+  });
+
   const total = mediaQuery.data?.total ?? 0;
   const hasStatusFilter = search.status != null;
   const statusOptions = useMemo(
@@ -308,7 +317,7 @@ function LibraryDetailPage() {
         )}
 
         <LibraryMediaTable
-          key={listLimit}
+          selectionScope={selectionScope}
           libraryId={library.id}
           libraryPath={library.path}
           items={mediaQuery.data?.items ?? []}

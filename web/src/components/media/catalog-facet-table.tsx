@@ -54,6 +54,8 @@ export interface CatalogFacetTableProps {
   page: number;
   sortBy: FacetSortField | undefined;
   order: SortOrder | undefined;
+  /** 可见集合的标识; 变化时清空多选. 见 useIdSelection. */
+  selectionScope: string;
   onPageChange: (page: number) => void;
   onSort: (field: FacetSortField) => void;
 }
@@ -66,6 +68,7 @@ export function CatalogFacetTable({
   page,
   sortBy,
   order,
+  selectionScope,
   onPageChange,
   onSort,
 }: CatalogFacetTableProps) {
@@ -74,7 +77,9 @@ export function CatalogFacetTable({
   const queryClient = useQueryClient();
   const pageIds = items.map((i) => i.id);
 
-  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
+  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection(
+    `${selectionScope}:${limit}`,
+  );
   const identity = useFacetIdentityActions({
     kind,
     listQueryKey: listFacetsQueryKey({ path: { kind } }),
