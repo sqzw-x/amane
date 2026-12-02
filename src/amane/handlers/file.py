@@ -444,8 +444,8 @@ async def _download_images_via_store(
     if extrafanart:
         location = f"library[{library.id}].templates" if library is not None else "library.templates"
         templates = require_resolved(library.templates, location=location) if library is not None else None
-        template = templates.extrafanart_name if templates is not None else None
-        names = render_extrafanart_names(template or EXTRAFANART_NAME_TEMPLATE_DEFAULT, paths.context, len(extrafanart))
+        template = templates.extrafanart_name if templates is not None else EXTRAFANART_NAME_TEMPLATE_DEFAULT
+        names = render_extrafanart_names(template, paths.context, len(extrafanart))
         extrafanart_targets = list(zip(names, extrafanart, strict=True))
 
     await _place_library_images(

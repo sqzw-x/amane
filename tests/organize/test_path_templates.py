@@ -24,7 +24,12 @@ from amane.organize import (
     validate_extrafanart_name_template,
     validate_path_template,
 )
-from amane.organize.path_templates import OutputTemplates
+from amane.organize.path_templates import (
+    NFO_TEMPLATE_DEFAULT,
+    SUBTITLE_TEMPLATE_DEFAULT,
+    THUMB_TEMPLATE_DEFAULT,
+    OutputTemplates,
+)
 from amane.organize.template import (
     PATH_FIELD_ELLIPSIS,
     PATH_FIELD_MAX_BYTES,
@@ -1412,3 +1417,39 @@ def test_resolve_paths_uses_actress_placeholder(media: Path) -> None:
         actor_genders={"F": ActorGender.FEMALE, "M": ActorGender.MALE},
     )
     assert result.video == media / "F" / "ABC-123.mp4"
+
+
+class TestTemplateDefaultsAreConcrete:
+    """九个模板项都已非空: 缺省值即生效值, 使用方不再各自回落.
+
+    历史形态是「字段可空 + 调用处 or DEFAULT」, 那种写法要求每个使用方都记得回落,
+    漏一处就是空路径; 归一校验器把旧数据与用户手写 JSON 里的 null 一并收进缺省值.
+    """
+
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            ({}, VIDEO_TEMPLATE_DEFAULT),
+            # 旧数据里 null 表示「用默认」, 不是「不生成」.
+            ({"video": None}, VIDEO_TEMPLATE_DEFAULT),
+            # 空串是校验允许的显式值, 语义与缺省不同, 不替换.
+            ({"video": ""}, ""),
+            ({"video": "{number}.{ext}"}, "{number}.{ext}"),
+        ],
+        ids=["缺键取缺省", "null 取缺省", "空串保留", "有值照搬"],
+    )
+    def test_video_normalization(self, payload: dict[str, object], expected: str) -> None:
+        assert OutputTemplates.model_validate(payload).video == expected
+
+    def test_accessory_templates_default_non_null(self) -> None:
+        """附属模板也必须是具体值: 它们的 None 曾经触发调用处回落."""
+        templates = OutputTemplates()
+        assert templates.thumb == THUMB_TEMPLATE_DEFAULT
+        assert templates.nfo == NFO_TEMPLATE_DEFAULT
+        assert templates.subtitle == SUBTITLE_TEMPLATE_DEFAULT
+        assert all(value is not None for value in templates.model_dump().values())
+
+    @pytest.mark.parametrize("blank", ["", "   "], ids=["空串", "空白"])
+    def test_extrafanart_name_blank_uses_default(self, blank: str) -> None:
+        """剧照文件名只能是文件名, 空白没有可表达的语义, 取缺省."""
+        assert OutputTemplates(extrafanart_name=blank).extrafanart_name == EXTRAFANART_NAME_TEMPLATE_DEFAULT

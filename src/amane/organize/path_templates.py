@@ -4,9 +4,9 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..enums import ActorGender, LinkMode
 from ..parsing.file_info import FileInfo
@@ -116,41 +116,55 @@ class OutputTemplates(BaseModel):
 
     定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.
     库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.
+
+    九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落. 旧数据里的 `null` 由下面的
+    归一校验器补成缺省值 —— 它曾经表示「用默认」, 而不是「不生成」.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     video: PathTemplate = VIDEO_TEMPLATE_DEFAULT
-    thumb: PathTemplate | None = None
-    poster: PathTemplate | None = None
-    fanart: PathTemplate | None = None
-    extrafanart: PathTemplate | None = None
-    extrafanart_name: ExtrafanartNameTemplate | None = None
-    """剧照文件名; 空白等价于未设置, 由写盘阶段回落默认值."""
+    thumb: PathTemplate = THUMB_TEMPLATE_DEFAULT
+    poster: PathTemplate = POSTER_TEMPLATE_DEFAULT
+    fanart: PathTemplate = FANART_TEMPLATE_DEFAULT
+    extrafanart: PathTemplate = EXTRAFANART_TEMPLATE_DEFAULT
+    extrafanart_name: ExtrafanartNameTemplate = EXTRAFANART_NAME_TEMPLATE_DEFAULT
+    """剧照文件名; 空白取缺省值, 它必须是文件名而不是目录."""
+    nfo: PathTemplate = NFO_TEMPLATE_DEFAULT
+    trailer: PathTemplate = TRAILER_TEMPLATE_DEFAULT
+    subtitle: PathTemplate = SUBTITLE_TEMPLATE_DEFAULT
+
+    @model_validator(mode="before")
+    @classmethod
+    def _null_means_default(cls, data: Any) -> Any:
+        """把旧数据里的 `null` 补成缺省值.
+
+        字段曾经可空, 且空表示「用默认」; 现在缺省值即实际值, 归一后使用方不必再回落.
+        只补 `None`, 空串是用户显式写的值 (模板校验允许空串), 语义不同.
+        """
+        if not isinstance(data, dict):
+            return data
+        defaults = _TEMPLATE_DEFAULTS
+        return {key: (defaults.get(key) if value is None else value) for key, value in data.items()}
 
     @field_validator("extrafanart_name")
     @classmethod
-    def _blank_name_is_unset(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        return value.strip() or None
-
-    nfo: PathTemplate | None = None
-    trailer: PathTemplate | None = None
-    subtitle: PathTemplate | None = None
+    def _blank_name_is_default(cls, value: str) -> str:
+        """空白取缺省值: 该字段只能是文件名, 空串没有可表达的语义."""
+        return value.strip() or EXTRAFANART_NAME_TEMPLATE_DEFAULT
 
 
-OUTPUT_TEMPLATE_DEFAULTS = OutputTemplates(
-    thumb=THUMB_TEMPLATE_DEFAULT,
-    poster=POSTER_TEMPLATE_DEFAULT,
-    fanart=FANART_TEMPLATE_DEFAULT,
-    extrafanart=EXTRAFANART_TEMPLATE_DEFAULT,
-    extrafanart_name=EXTRAFANART_NAME_TEMPLATE_DEFAULT,
-    nfo=NFO_TEMPLATE_DEFAULT,
-    trailer=TRAILER_TEMPLATE_DEFAULT,
-    subtitle=SUBTITLE_TEMPLATE_DEFAULT,
-)
-"""附属模板的缺省值; 库列为 None 时由 `resolve_paths` 使用."""
+_TEMPLATE_DEFAULTS: dict[str, str] = {
+    "video": VIDEO_TEMPLATE_DEFAULT,
+    "thumb": THUMB_TEMPLATE_DEFAULT,
+    "poster": POSTER_TEMPLATE_DEFAULT,
+    "fanart": FANART_TEMPLATE_DEFAULT,
+    "extrafanart": EXTRAFANART_TEMPLATE_DEFAULT,
+    "extrafanart_name": EXTRAFANART_NAME_TEMPLATE_DEFAULT,
+    "nfo": NFO_TEMPLATE_DEFAULT,
+    "trailer": TRAILER_TEMPLATE_DEFAULT,
+    "subtitle": SUBTITLE_TEMPLATE_DEFAULT,
+}
 
 
 def render_extrafanart_names(template: str, context: TemplateContext | None, count: int) -> list[str]:
@@ -216,14 +230,12 @@ def resolve_paths(
     link = _resolve_link_path(library, ctx, base_path, safe_dirs)
     ctx.apply_link(link)
 
-    thumb = PathEngine(templates.thumb or THUMB_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    poster = PathEngine(templates.poster or POSTER_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    fanart = PathEngine(templates.fanart or FANART_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    extrafanart_dir = PathEngine(templates.extrafanart or EXTRAFANART_TEMPLATE_DEFAULT).resolve(
-        ctx, base_path, safe_dirs
-    )
-    nfo = PathEngine(templates.nfo or NFO_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
-    trailer = PathEngine(templates.trailer or TRAILER_TEMPLATE_DEFAULT).resolve(ctx, base_path, safe_dirs)
+    thumb = PathEngine(templates.thumb).resolve(ctx, base_path, safe_dirs)
+    poster = PathEngine(templates.poster).resolve(ctx, base_path, safe_dirs)
+    fanart = PathEngine(templates.fanart).resolve(ctx, base_path, safe_dirs)
+    extrafanart_dir = PathEngine(templates.extrafanart).resolve(ctx, base_path, safe_dirs)
+    nfo = PathEngine(templates.nfo).resolve(ctx, base_path, safe_dirs)
+    trailer = PathEngine(templates.trailer).resolve(ctx, base_path, safe_dirs)
 
     return ResolvedPaths(
         video=video,
@@ -302,5 +314,4 @@ def resolve_subtitle_path(
         ctx.variables["link_name"] = link_name
     ctx.apply_subtitle(subtitle_source)
     templates = require_resolved(library.templates, location=f"library:{library.id}.templates")
-    template = templates.subtitle or SUBTITLE_TEMPLATE_DEFAULT
-    return PathEngine(template).resolve(ctx, base_path, safe_dirs)
+    return PathEngine(templates.subtitle).resolve(ctx, base_path, safe_dirs)

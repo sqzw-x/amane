@@ -76,7 +76,8 @@ export function PresetSection({ kind, presets }: PresetSectionProps) {
       sequence += 1;
       name = t("newName", { index: sequence });
     }
-    await createPreset.mutateAsync({ body: { kind: kind.key, name, content: {} } });
+    // 从内置默认值起步: 空对象会让用户在空白表单里从零填, 而默认值本来就是可用的起点.
+    await createPreset.mutateAsync({ body: { kind: kind.key, name, content: kind.defaults } });
   };
 
   return (

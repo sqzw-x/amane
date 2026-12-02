@@ -13654,106 +13654,58 @@
             "x-widget": "TemplateInput"
           },
           "thumb": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thumb"
+            "type": "string",
+            "title": "Thumb",
+            "default": "{link_dir}/thumb.jpg",
+            "x-widget": "TemplateInput"
           },
           "poster": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Poster"
+            "type": "string",
+            "title": "Poster",
+            "default": "{link_dir}/poster.jpg",
+            "x-widget": "TemplateInput"
           },
           "fanart": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fanart"
+            "type": "string",
+            "title": "Fanart",
+            "default": "{link_dir}/fanart.jpg",
+            "x-widget": "TemplateInput"
           },
           "extrafanart": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart"
+            "type": "string",
+            "title": "Extrafanart",
+            "default": "{link_dir}/extrafanart",
+            "x-widget": "TemplateInput"
           },
           "extrafanart_name": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extrafanart Name"
+            "type": "string",
+            "title": "Extrafanart Name",
+            "default": "{index}.jpg",
+            "x-widget": "TemplateInput"
           },
           "nfo": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nfo"
+            "type": "string",
+            "title": "Nfo",
+            "default": "{link_dir}/{video_name}.nfo",
+            "x-widget": "TemplateInput"
           },
           "trailer": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trailer"
+            "type": "string",
+            "title": "Trailer",
+            "default": "{link_dir}/trailer.mp4",
+            "x-widget": "TemplateInput"
           },
           "subtitle": {
-            "anyOf": [
-              {
-                "type": "string",
-                "x-widget": "TemplateInput"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Subtitle"
+            "type": "string",
+            "title": "Subtitle",
+            "default": "{link_dir}/{raw_srt_name}.{ext}",
+            "x-widget": "TemplateInput"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "OutputTemplates",
-        "description": "整理写出的路径模板组: 一次成套切换的一组值.\n\n定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.\n库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型."
+        "description": "整理写出的路径模板组: 一次成套切换的一组值.\n\n定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.\n库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.\n\n九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落. 旧数据里的 `null` 由下面的\n归一校验器补成缺省值 —— 它曾经表示「用默认」, 而不是「不生成」."
       },
       "PathTemplatePlaceholder": {
         "properties": {
@@ -14113,12 +14065,18 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Content Schema"
+          },
+          "defaults": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Defaults"
           }
         },
         "type": "object",
         "required": [
           "key",
-          "content_schema"
+          "content_schema",
+          "defaults"
         ],
         "title": "PresetKindResponse",
         "description": "一个可选的预设类型; 内容结构供预设编辑页渲染表单.\n\n`key` 即展示名的翻译键: 界面按 `kind.<key>` 取文案, 后端不维护名称.\n字段不叫 `schema`: Pydantic 基类已有同名方法, 覆盖它会让类型检查器报不兼容."

@@ -62,6 +62,8 @@ class PresetKindResponse(BaseModel):
 
     key: str
     content_schema: dict[str, Any]
+    defaults: dict[str, Any]
+    """该类型的内置默认值; 新建预设时作为表单初值, 让用户从可用起点改而不是从空白填."""
 
 
 PresetName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]

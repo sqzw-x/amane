@@ -3433,6 +3433,9 @@ export type OrganizeSubmission = {
  *
  * 定义在本模块而不是 `amane.presets`: 模板字段的校验器在这里, 放到 presets 会让两边互相导入.
  * 库列与预设结构体共用同一个模型, 因此预设内容可以直接写进库列, 不需要两层类型.
+ *
+ * 九个字段都非空: 缺省值就是实际生效值, 使用方不再各自回落. 旧数据里的 `null` 由下面的
+ * 归一校验器补成缺省值 —— 它曾经表示「用默认」, 而不是「不生成」.
  */
 export type OutputTemplates = {
     /**
@@ -3442,35 +3445,35 @@ export type OutputTemplates = {
     /**
      * Thumb
      */
-    thumb?: string | null;
+    thumb?: string;
     /**
      * Poster
      */
-    poster?: string | null;
+    poster?: string;
     /**
      * Fanart
      */
-    fanart?: string | null;
+    fanart?: string;
     /**
      * Extrafanart
      */
-    extrafanart?: string | null;
+    extrafanart?: string;
     /**
      * Extrafanart Name
      */
-    extrafanart_name?: string | null;
+    extrafanart_name?: string;
     /**
      * Nfo
      */
-    nfo?: string | null;
+    nfo?: string;
     /**
      * Trailer
      */
-    trailer?: string | null;
+    trailer?: string;
     /**
      * Subtitle
      */
-    subtitle?: string | null;
+    subtitle?: string;
 };
 
 /**
@@ -3733,6 +3736,12 @@ export type PresetKindResponse = {
      * Content Schema
      */
     content_schema: {
+        [key: string]: unknown;
+    };
+    /**
+     * Defaults
+     */
+    defaults: {
         [key: string]: unknown;
     };
 };

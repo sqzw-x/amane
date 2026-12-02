@@ -89,6 +89,14 @@ class PresetKind[M: BaseModel]:
         """写入前的规范形: 剔除 None 与默认值, 与 TOML 持久化口径一致."""
         return model.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
 
+    def defaults(self) -> dict[str, Any]:
+        """结构体的内置默认值, 供「从默认值新建」预填表单.
+
+        与 `canonical` 相反, 这里保留默认值本身: 全部剔除会得到空对象, 界面拿不到可编辑的起点.
+        `None` 仍然剔除 —— 它是「未设置」的规范形态, 留空由界面自己决定如何呈现.
+        """
+        return self.model().model_dump(mode="json", exclude_none=True)
+
 
 # ---------------------------------------------------------------------------
 # 注册表

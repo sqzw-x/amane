@@ -57,7 +57,11 @@ async def list_presets(repo: RepoDep, runtime: RuntimeDep) -> PresetListResponse
 async def list_preset_kinds() -> list[PresetKindResponse]:
     """可选类型与各自的 JSON Schema, 供预设编辑页按类型渲染表单."""
     return [
-        PresetKindResponse(key=kind.key, content_schema=annotate_preset_refs(kind.model.model_json_schema()))
+        PresetKindResponse(
+            key=kind.key,
+            content_schema=annotate_preset_refs(kind.model.model_json_schema()),
+            defaults=kind.defaults(),
+        )
         for kind in PRESET_REGISTRY.kinds()
     ]
 

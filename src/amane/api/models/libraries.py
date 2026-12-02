@@ -14,7 +14,6 @@ from ...library import (
     resolve_ingest_cloud_path,
 )
 from ...organize.path_templates import (
-    OUTPUT_TEMPLATE_DEFAULTS,
     PLACEHOLDER_MAP_KEYS,
     PLACEHOLDERS,
     OutputTemplates,
@@ -157,7 +156,7 @@ class PathTemplateSchemaResponse(BaseModel):
 
 def path_template_schema() -> PathTemplateSchemaResponse:
     return PathTemplateSchemaResponse(
-        templates_default=OUTPUT_TEMPLATE_DEFAULTS,
+        templates_default=OutputTemplates(),
         placeholders=[
             PathTemplatePlaceholder(name=name, map_keys=list(PLACEHOLDER_MAP_KEYS.get(name, ())))
             for name in PLACEHOLDERS

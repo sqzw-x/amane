@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from amane.organize.path_templates import VIDEO_TEMPLATE_DEFAULT
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -45,6 +47,41 @@ class TestPresetCrud:
             {"type": "string"},
             {"type": "null"},
         ]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_kinds_carry_defaults(self, client: AsyncClient):
+        """新建预设的初值来自这里: 空对象会让用户从空白表单填, 默认值才是可用起点."""
+        kinds = {kind["key"]: kind for kind in (await client.get("presets/kinds")).json()}
+        templates = kinds["output_templates"]["defaults"]
+        assert templates["video"] == VIDEO_TEMPLATE_DEFAULT
+        # 九个模板项都非空, 初值即实际生效值, 用户新建后不必再逐项补.
+        assert set(templates) == {
+            "video",
+            "thumb",
+            "poster",
+            "fanart",
+            "extrafanart",
+            "extrafanart_name",
+            "nfo",
+            "trailer",
+            "subtitle",
+        }
+
+        endpoint = kinds["llm_endpoint"]["defaults"]
+        assert endpoint["api_type"] == "chat"
+        assert endpoint["base_url"] == "https://api.openai.com/v1"
+        # 凭据没有默认值, 不能让空串混进初值.
+        assert "api_key" not in endpoint
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_defaults_are_valid_content(self, client: AsyncClient):
+        """默认值必须能直接写入: 否则「从默认值新建」会立刻被 422 拒绝."""
+        for kind in (await client.get("presets/kinds")).json():
+            response = await client.post(
+                "presets",
+                json={"kind": kind["key"], "name": f"默认 {kind['key']}", "content": kind["defaults"]},
+            )
+            assert response.status_code == 201, response.text
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_unknown_kind_rejected(self, client: AsyncClient):

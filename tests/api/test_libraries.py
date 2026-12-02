@@ -296,7 +296,7 @@ class TestLibraries:
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_extrafanart_name_template_round_trip(client: AsyncClient, safe_path: Path):
-    """剧照文件名模板: 存取值往返, 空值回落默认, 非法写法 422."""
+    """剧照文件名模板: 存取值往返, 空白写回默认值, 非法写法 422."""
     target = safe_path / "still"
     target.mkdir()
     base = {"path": str(target), "scan": False}
@@ -309,7 +309,8 @@ async def test_extrafanart_name_template_round_trip(client: AsyncClient, safe_pa
 
     cleared = await client.patch(f"libraries/{created.json()['id']}", json={"templates": {"extrafanart_name": "  "}})
     assert cleared.status_code == 200
-    assert cleared.json()["templates"]["templates"]["extrafanart_name"] is None
+    # 字段非空: 空白归一成默认值, 库里存的也必须是具体值, 读取方不再回落.
+    assert cleared.json()["templates"]["templates"]["extrafanart_name"] == "{index}.jpg"
 
     for extrafanart_name in ("1.jpg", "gallery/{index}.jpg", "{video_dir}-{index}.jpg"):
         rejected = await client.post("libraries", json={**base, "templates": {"extrafanart_name": extrafanart_name}})
