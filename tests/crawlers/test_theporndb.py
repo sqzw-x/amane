@@ -71,6 +71,16 @@ _OTHER_STUDIO_SAME_DAY = _record(
     date="2023-10-17",
     site="Hustler Unlimited",
 )
+_APOSTROPHE = SceneRecord.model_validate(
+    {
+        "id": "18034cf2",
+        "external_id": "blacked:natural-stunner-borrows-bffs-secret-boy-toy",
+        "title": "Natural Stunner Borrows BFF's Secret Boy-Toy",
+        "date": "2026-03-29",
+        "type": "Scene",
+        "site": {"name": "Blacked"},
+    }
+)
 _GALORE_2 = _record(
     "4675481",
     title="Double Penetration Galore 2",
@@ -159,7 +169,9 @@ async def test_fetch(
         assert metadata is None
         return
     assert metadata is not None
-    assert metadata.number == expected["external_id"]
+    # 源级 number 是检索用的番号, 站内键在 external_id; 两者不得分叉
+    assert metadata.number == number
+    assert metadata.external_id == expected["id"]
     assert web.get_json.await_count == 1
 
 
@@ -276,7 +288,7 @@ async def test_fingerprint_404_falls_back_to_number_search() -> None:
     metadata = await crawler.fetch(SearchQuery(number="MIDV-123", content_type=ContentType.CENSORED, file_hash="abc"))
 
     assert metadata is not None
-    assert metadata.number == "midv-123"
+    assert metadata.number == "MIDV-123"
     assert web.get_json.await_count == 2
 
 
@@ -303,6 +315,9 @@ TOKEN_CASES: list[tuple[str, set[str]]] = [
     ("Ménage à Trois", {"menage", "trois"}),
     # 单字符仍丢弃
     ("A B Cd", {"cd"}),
+    # 撇号剔除后再切分: 标题常写 BFF's, 文件名常写 BFFs, 两者必须同形
+    ("Borrows BFF's Secret", {"borrows", "bffs", "secret"}),
+    ("Borrows BFF’s Secret", {"borrows", "bffs", "secret"}),
 ]
 
 
@@ -316,6 +331,8 @@ NARROW_CASES: list[tuple[list[dict[str, Any]], str | None, int | None]] = [
     ([_GALORE_2], "/x/Dpdiva.23.10.17 Double Penetration Galore 3.mp4", None),
     # 番次对得上才命中
     ([_GALORE_2], "/x/Dpdiva.23.10.17 Double Penetration Galore 2.mp4", 0),
+    # 候选标题带撇号、文件名不带时仍要命中 (真实欧美标题的常见形态)
+    ([_APOSTROPHE], "/x/Blacked.26.03.29 Natural Stunner Borrows BFFs Secret Boy-Toy.mp4", 0),
     # 无文件路径时无法消歧
     ([_GALORE_2], None, None),
 ]
@@ -356,21 +373,23 @@ async def test_endpoint_routing(content_type: ContentType, expected: str) -> Non
 
 # --- 应答解析 ---
 
-PARSE_CASES: list[tuple[object, int]] = [
-    (None, 0),
-    ({}, 0),
-    ({"data": {}}, 0),
-    ({"data": []}, 0),
-    ({"data": [None, 1, "x"]}, 0),
-    # 单条脏数据只跳过该条, 不毁掉整次检索
-    ({"data": [{"external_id": 7}, {"external_id": "ok"}]}, 1),
+PARSE_CASES: list[tuple[object, int, bool]] = [
+    (None, 0, True),
+    ({}, 0, True),
+    ({"data": {}}, 0, True),
+    ({"data": []}, 0, False),
+    ({"data": [None, 1, "x"]}, 0, True),
+    # 单条脏数据只跳过该条, 不毁掉整次检索; 丢弃原因要能说出来
+    ({"data": [{"external_id": 7}, {"external_id": "ok"}]}, 1, True),
 ]
 
 
-@pytest.mark.parametrize(("payload", "expected"), PARSE_CASES)
-def test_parse_records(payload: object, expected: int) -> None:
-    """结构不符给空表; 单条校验失败只丢该条."""
-    assert len(parse_records(payload)) == expected
+@pytest.mark.parametrize(("payload", "expected", "has_reason"), PARSE_CASES)
+def test_parse_records(payload: object, expected: int, has_reason: bool) -> None:
+    """结构不符给空表; 单条校验失败只丢该条, 并交出丢弃原因."""
+    records, reason = parse_records(payload)
+    assert len(records) == expected
+    assert bool(reason) == has_reason
 
 
 def test_projection_keeps_site_scale() -> None:
@@ -379,7 +398,7 @@ def test_projection_keeps_site_scale() -> None:
     `rating` 原样透传, 没有可测的分支, 表测试只会重述实现.
     """
     record = SceneRecord.model_validate({**_JAV_MIDV, "rating": 4.5})
-    metadata = ThePornDBCrawler._to_metadata(record)
+    metadata = ThePornDBCrawler._to_metadata(record, "MIDV-123")
     assert (metadata.score, metadata.score_max) == (4.5, 5.0)
 
 
@@ -419,6 +438,16 @@ POSTER_CASES: list[tuple[dict[str, object], str]] = [
     ({"image": "I"}, "I"),
     # 竖版缺 full 档时逐级回退
     ({"posters": {"medium": "M", "small": "S"}}, "M"),
+    # movie 池的 posters 与 background 同源 (都是横版), 此时让位给真正的竖版封面
+    (
+        {"posters": {"full": "BG"}, "background": {"full": "BG"}, "image": "PORTRAIT"},
+        "PORTRAIT",
+    ),
+    # 两者不同源时仍以 posters 为准
+    (
+        {"posters": {"full": "P"}, "background": {"full": "BG"}, "image": "PORTRAIT"},
+        "P",
+    ),
 ]
 
 

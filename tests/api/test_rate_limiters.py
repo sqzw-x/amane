@@ -7,6 +7,7 @@ from amane.app.runtime import build_network_stack
 from amane.config import HotSettings
 from amane.config.manager import SiteConfig
 from amane.crawlers import registry
+from amane.crawlers.actor import actor_registry
 from amane.net.http import RateLimiters
 
 
@@ -63,8 +64,6 @@ def test_build_network_stack_propagates_default_rate():
 @pytest.mark.asyncio
 async def test_dual_role_site_registers_both_hosts():
     """双料站的影片与演员入口主机可以不同 (theporndb 影片走 REST, 演员走 GraphQL), 两者都要限速."""
-    from amane.crawlers.actor import actor_registry
-
     hot = HotSettings()
     for site in registry.sites():
         hot.scraping.site_config[site] = SiteConfig(rate_limit=5.0)
