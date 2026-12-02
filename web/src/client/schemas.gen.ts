@@ -3547,6 +3547,19 @@ export const HotSettingsSchema = {
                         use_browser: 'auto',
                         use_proxy: true
                     },
+                    gamma: {
+                        cookie: {},
+                        languages: [
+                            'zh',
+                            'ja',
+                            'en'
+                        ],
+                        official_routes: {},
+                        rate_limit: 2,
+                        trailer_mode: 'all',
+                        use_browser: 'auto',
+                        use_proxy: true
+                    },
                     getchu: {
                         cookie: {},
                         languages: [
