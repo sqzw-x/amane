@@ -3530,6 +3530,7 @@ export const HotSettingsSchema = {
                         official_routes: {},
                         rate_limit: 2,
                         trailer_mode: 'all',
+<<<<<<< HEAD
                         use_browser: 'auto',
                         use_proxy: true
                     },
@@ -3543,6 +3544,8 @@ export const HotSettingsSchema = {
                         official_routes: {},
                         rate_limit: 2,
                         trailer_mode: 'all',
+=======
+>>>>>>> 454dbeb (fix(i18n): 补多预告片与 trailer_mode 的设置项文案)
                         use_browser: 'auto',
                         use_proxy: true
                     },
