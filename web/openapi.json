@@ -9986,7 +9986,8 @@
                 ],
                 "western": [
                   "theporndb",
-                  "data18"
+                  "data18",
+                  "gamma"
                 ]
               },
               "field_priority": {},
@@ -10185,6 +10186,19 @@
                   "use_proxy": true
                 },
                 "freejavbt": {
+                  "cookie": {},
+                  "languages": [
+                    "zh",
+                    "ja",
+                    "en"
+                  ],
+                  "official_routes": {},
+                  "rate_limit": 2.0,
+                  "trailer_mode": "all",
+                  "use_browser": "auto",
+                  "use_proxy": true
+                },
+                "gamma": {
                   "cookie": {},
                   "languages": [
                     "zh",
@@ -15472,6 +15486,7 @@
                   "fc2club",
                   "fc2ppvdb",
                   "freejavbt",
+                  "gamma",
                   "getchu",
                   "giga",
                   "h0930",
@@ -15523,6 +15538,7 @@
                   "fc2club",
                   "fc2ppvdb",
                   "freejavbt",
+                  "gamma",
                   "getchu",
                   "giga",
                   "h0930",
@@ -15574,6 +15590,7 @@
                   "fc2club",
                   "fc2ppvdb",
                   "freejavbt",
+                  "gamma",
                   "getchu",
                   "giga",
                   "h0930",
@@ -16255,6 +16272,7 @@
           "fc2club",
           "fc2ppvdb",
           "freejavbt",
+          "gamma",
           "getchu",
           "gfriends",
           "giga",

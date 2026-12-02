@@ -3321,7 +3321,8 @@ export const HotSettingsSchema = {
                     ],
                     western: [
                         'theporndb',
-                        'data18'
+                        'data18',
+                        'gamma'
                     ]
                 },
                 field_priority: {},
@@ -3520,6 +3521,19 @@ export const HotSettingsSchema = {
                         use_proxy: true
                     },
                     freejavbt: {
+                        cookie: {},
+                        languages: [
+                            'zh',
+                            'ja',
+                            'en'
+                        ],
+                        official_routes: {},
+                        rate_limit: 2,
+                        trailer_mode: 'all',
+                        use_browser: 'auto',
+                        use_proxy: true
+                    },
+                    gamma: {
                         cookie: {},
                         languages: [
                             'zh',
@@ -8904,6 +8918,7 @@ export const ScrapingConfigSchema = {
                         'fc2club',
                         'fc2ppvdb',
                         'freejavbt',
+                        'gamma',
                         'getchu',
                         'giga',
                         'h0930',
@@ -8955,6 +8970,7 @@ export const ScrapingConfigSchema = {
                         'fc2club',
                         'fc2ppvdb',
                         'freejavbt',
+                        'gamma',
                         'getchu',
                         'giga',
                         'h0930',
@@ -9006,6 +9022,7 @@ export const ScrapingConfigSchema = {
                         'fc2club',
                         'fc2ppvdb',
                         'freejavbt',
+                        'gamma',
                         'getchu',
                         'giga',
                         'h0930',
@@ -9701,6 +9718,7 @@ export const SiteNameSchema = {
         'fc2club',
         'fc2ppvdb',
         'freejavbt',
+        'gamma',
         'getchu',
         'gfriends',
         'giga',
