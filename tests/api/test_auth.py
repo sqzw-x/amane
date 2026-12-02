@@ -47,8 +47,9 @@ def make_token_app(tmp_path: Path, token_env: str | None, image_token_env: str |
     (tmp_path / "files").mkdir(parents=True, exist_ok=True)
     (tmp_path / "logs").mkdir(parents=True, exist_ok=True)
     copy_schema(tmp_path / "data" / "amane.db")
+    # 显式 utf-8: 配置含中文默认值时, Windows 的 write_text 会退回 cp1252 并抛 UnicodeEncodeError.
     (tmp_path / "data" / "config.toml").write_text(
-        tomli_w.dumps(hot_for_tests().model_dump(mode="json", exclude_none=True))
+        tomli_w.dumps(hot_for_tests().model_dump(mode="json", exclude_none=True)), encoding="utf-8"
     )
     return create_app()
 
