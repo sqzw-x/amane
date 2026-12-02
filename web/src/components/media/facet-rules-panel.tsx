@@ -35,6 +35,7 @@ export function FacetRulesPanel({
   const { data: rulesData } = useQuery(listFacetRulesOptions({ path: { kind } }));
   const rules = rulesData?.items ?? [];
   const ruleIds = rules.map((rule) => rule.id);
+  // 不传 scope: 规则表无筛选与排序, 可见集合恒等于全集; 也因此不会被父表的筛选动作清空.
   const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
 
   // 删除成功才清空勾选; 失败时保留, 用户不必重挑.

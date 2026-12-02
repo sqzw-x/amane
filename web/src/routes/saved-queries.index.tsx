@@ -57,10 +57,10 @@ function SavedQueriesPage() {
   const { t } = useTranslation(["savedQueries", "common"]);
   const queryClient = useQueryClient();
   const navigate = Route.useNavigate();
-  const selection = useIdSelection();
-
   const [search, setSearch] = useState("");
   const [entityFilter, setEntityFilter] = useState<EntityFilter>("all");
+  // 本页是纯前端过滤: 可见集合由搜索词与实体筛选决定, 变化时清空多选.
+  const selection = useIdSelection(JSON.stringify({ search, entityFilter }));
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState<SavedQueryFormState>(emptySavedQueryForm);
   const [editing, setEditing] = useState<SavedQueryResponse | null>(null);

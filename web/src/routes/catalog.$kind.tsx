@@ -311,8 +311,8 @@ function CatalogKindPage() {
     >
       {isList ? (
         <CatalogFacetTable
-          // 覆盖除翻页外的全部可见集合状态; 翻页由表格内部清空多选.
-          key={`${kind}:${listLimit}:${search.q ?? ""}:${search.favorite ?? ""}:${search.sort_by ?? "name"}:${search.order ?? "asc"}`}
+          // 可见集合变了就清空多选, 但组件不重挂载: 局部状态 (新建标签名) 不该被筛选动作抹掉.
+          selectionScope={`${kind}:${search.q ?? ""}:${supportsFavorite ? (search.favorite ?? "") : ""}:${search.sort_by ?? "name"}:${search.order ?? "asc"}`}
           kind={kind}
           items={data?.items ?? []}
           isLoading={isLoading}

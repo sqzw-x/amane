@@ -271,6 +271,8 @@ export interface MetaTableProps {
   page: number;
   sortBy: MetadataSortField | undefined;
   order: SortOrder | undefined;
+  /** 可见集合的标识; 变化时清空多选. 见 useIdSelection. */
+  selectionScope: string;
   onPageChange: (page: number) => void;
   onSort: (field: MetadataSortField) => void;
 }
@@ -323,6 +325,7 @@ export function MetaTable({
   page,
   sortBy,
   order,
+  selectionScope,
   onPageChange,
   onSort,
 }: MetaTableProps) {
@@ -343,7 +346,9 @@ export function MetaTable({
     return effectiveWidth(key);
   }
   const pageIds = items.map((i) => i.id);
-  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
+  const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection(
+    `${selectionScope}:${limit}`,
+  );
   // 合并需要最新的已选集, 但用 state 做依赖会让行内回调每次渲染都换新, 击穿行的 memo.
   const selectedIdsRef = useLatestRef(selectedIds);
   const [tagModalOpen, setTagModalOpen] = useState(false);

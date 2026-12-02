@@ -115,6 +115,14 @@ function FeedSourcesPage() {
   const total = filtered.length;
   const offset = (search.page - 1) * limit;
   const pageItems = filtered.slice(offset, offset + limit);
+  // 可见集合的标识: 由筛选与排序派生, 变化时清空多选.
+  const selectionScope = JSON.stringify({
+    q: search.q ?? "",
+    enabled: search.enabled ?? "",
+    auto_enqueue: search.auto_enqueue ?? "",
+    sort_by: search.sort_by,
+    order: search.order,
+  });
   const locateKey =
     search.feed == null
       ? ""
@@ -296,6 +304,7 @@ function FeedSourcesPage() {
           </Text>
         ) : (
           <FeedSourcesTable
+            selectionScope={selectionScope}
             items={pageItems}
             isLoading={isLoading}
             total={total}
