@@ -69,8 +69,12 @@ class MetadataListItem(BaseModel):
 
     file_count: int = 0
     file_phase: FilePhaseSummary = Field(default_factory=FilePhaseSummary)
-    is_favorite: bool = False
-    """收藏态由功能标签表达, 不是条目列; 列表按页一次查完, 详情单独查."""
+    is_favorite: bool | None = None
+    """收藏态由功能标签表达, 不是条目列; 列表按页一次查完, 详情单独查.
+
+    三态: 只有列表与详情查询会填它, 单条写接口原样回条目而不查标签, 因此留空表示「本次响应不为
+    收藏态背书」, 与「明确未收藏」的 false 区分开. 客户端写后一律重取列表, 不按响应回填.
+    """
     created_at: datetime | None = None
     updated_at: datetime | None = None
 

@@ -253,8 +253,8 @@ async def finish_task(repo: Repository, task_id: int, result: dict[str, object] 
 def write_text(path: Path, text: str) -> None:
     """按 utf-8 写文本文件.
 
-    Windows 的默认编码是 cp1252, 不指定时写中文会抛 UnicodeEncodeError. 配置与状态文件里出现
-    中文是常态 (例如收藏标签默认名), 测试里一律经此写入, 不要直接调 Path.write_text.
+    Windows 的默认编码是 cp1252, 不指定时写中文会抛 UnicodeEncodeError. 写含非 ASCII 的内容时
+    经此写入 (或给 Path.write_text 显式传 encoding); 纯 ASCII 的字面量直接调原方法即可.
     """
     path.write_text(text, encoding="utf-8")
 

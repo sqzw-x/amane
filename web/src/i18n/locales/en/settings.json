@@ -16,7 +16,7 @@
     "feature_tags": "Feature tags"
   },
   "sections": {
-    "feature_tags": "Some features (such as favoriting) are built on user tags; pick the tag they use here. Renaming only affects future marks — the existing tag and already marked entries stay unchanged"
+    "feature_tags": "Some features (such as favoriting movies and actors) are built on user tags; pick the tag they use here. Renaming only affects future marks — the existing tag and already marked entries stay unchanged"
   },
   "config": {
     "loadError": "Failed to load configuration"

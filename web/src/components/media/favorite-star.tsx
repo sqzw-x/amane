@@ -11,8 +11,8 @@ import { useTranslation } from "react-i18next";
 import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 
 export interface FavoriteStarButtonProps {
-  /** 列表与详情的响应字段为可选, 缺省按未收藏处理. */
-  isFavorite: boolean | undefined;
+  /** 后端三态: 列表与详情给出 true/false, 写接口回 null 表示不确定; 缺省与 null 都按未收藏显示. */
+  isFavorite: boolean | null | undefined;
   /** 提交中; 列表按行归属, 详情取该页 mutation 的 isPending. */
   loading: boolean;
   onToggle: () => void;
@@ -29,14 +29,15 @@ export function FavoriteStarButton({
   disabled,
 }: FavoriteStarButtonProps) {
   const { t } = useTranslation(["metadata", "common"]);
+  const active = isFavorite === true;
   return (
     <HintedActionIcon
       variant="subtle"
-      color={isFavorite ? "yellow" : "gray"}
+      color={active ? "yellow" : "gray"}
       loading={loading}
       disabled={disabled}
-      aria-pressed={isFavorite}
-      label={isFavorite ? t("favorite.remove") : t("favorite.add")}
+      aria-pressed={active}
+      label={active ? t("favorite.remove") : t("favorite.add")}
       onClick={onToggle}
     >
       {isFavorite ? <IconStar size={iconSize} fill="currentColor" /> : <IconStar size={iconSize} />}

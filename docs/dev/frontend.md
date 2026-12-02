@@ -27,7 +27,7 @@
 | **Ops** | `/network` | `routes/network.tsx` | `components/network-check/`, `hooks/use-network-check.ts` |
 | **Settings** | `/settings` | `routes/settings.tsx` | `components/schema-form/`, `hooks/use-config.ts` |
 
-Settings 的分节由 `HotSettings` schema 自动生成, 新增一节必须同步 `settings.json` 的 `tabs` 与 `fields` 两组文案 — 缺任一 key 时 `pnpm check` 的编译期断言直接失败.
+Settings 的分节由 `HotSettings` schema 自动生成, 新增一节要同步 `settings.json` 的 `tabs` 与 `fields` 两组文案. 只有 `fields` 与枚举有编译期断言 (`i18n/check/setting-schema.ts`); `tabs` / `sections` 缺 key 不会被 `pnpm check` 挡住, 界面直接回退显示原始 key, 因此这两组要人工核.
 
 路由由 `@tanstack/router-vite-plugin` 从 `routes/` 生成 (`routeTree.gen.ts` 不手改): 文件名的点号即路径层级, 需要独立 URL 又共享布局的一层写成 `xxx.tsx` + `xxx.index.tsx`, 叶页与父级同段时用尾随 `_`. `tanstackRouter()` 必须排在 JSX 转换插件之前, 顺序颠倒时构建失败.
 

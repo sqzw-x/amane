@@ -617,7 +617,7 @@ export function MetaTable({
               size="xs"
               variant="light"
               leftSection={<IconStar size={14} />}
-              loading={busy}
+              loading={batchFavorite.isPending}
               disabled={selected.size === 0}
               onClick={() =>
                 batchFavorite.mutate({ body: { ids: selectedIds, action: "favorite" } })
@@ -629,7 +629,7 @@ export function MetaTable({
               size="xs"
               variant="light"
               leftSection={<IconStarOff size={14} />}
-              loading={busy}
+              loading={batchFavorite.isPending}
               disabled={selected.size === 0}
               onClick={() =>
                 batchFavorite.mutate({ body: { ids: selectedIds, action: "unfavorite" } })

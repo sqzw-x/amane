@@ -58,6 +58,11 @@ export const ActorBatchResponseSchema = {
             type: 'integer',
             title: 'Missing',
             default: 0
+        },
+        skipped: {
+            type: 'integer',
+            title: 'Skipped',
+            default: 0
         }
     },
     type: 'object',
@@ -457,9 +462,15 @@ export const ActorResponseSchema = {
             default: []
         },
         is_favorite: {
-            type: 'boolean',
-            title: 'Is Favorite',
-            default: false
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Is Favorite'
         },
         updated_at: {
             anyOf: [
@@ -6045,9 +6056,15 @@ export const MetadataListItemSchema = {
             $ref: '#/components/schemas/FilePhaseSummary'
         },
         is_favorite: {
-            type: 'boolean',
-            title: 'Is Favorite',
-            default: false
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Is Favorite'
         },
         created_at: {
             anyOf: [
@@ -6631,9 +6648,15 @@ export const MetadataResponseSchema = {
             $ref: '#/components/schemas/FilePhaseSummary'
         },
         is_favorite: {
-            type: 'boolean',
-            title: 'Is Favorite',
-            default: false
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Is Favorite'
         },
         created_at: {
             anyOf: [

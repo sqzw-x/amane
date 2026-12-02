@@ -52,8 +52,12 @@ class ActorResponse(BaseModel):
     field_sources: dict[str, str] = Field(default_factory=dict)
     raw: dict[str, dict[str, Any]] = Field(default_factory=dict)
     locked_fields: list[ActorField] = []
-    is_favorite: bool = False
-    """收藏态由功能标签表达, 不是演员列; 列表按页一次查完, 详情单独查."""
+    is_favorite: bool | None = None
+    """收藏态由功能标签表达, 不是演员列; 列表按页一次查完, 详情单独查.
+
+    三态: 只有列表与详情查询会填它, 单条写接口原样回演员而不查标签, 因此留空表示「本次响应不为
+    收藏态背书」, 与「明确未收藏」的 false 区分开. 客户端写后一律重取列表, 不按响应回填.
+    """
     updated_at: datetime | None = None
 
     @field_validator("locked_fields", mode="before")
@@ -113,6 +117,8 @@ class ActorBatchResponse(BaseModel):
     """clear_person: 清空人物档案的演员数."""
     missing: int = 0
     """不存在的演员 id 数."""
+    skipped: int = 0
+    """请求内重复的演员 id 数; 已去重."""
 
 
 class ActorUserTagsRequest(BaseModel):
@@ -133,17 +139,6 @@ class ActorGenderBatchResponse(BaseModel):
     missing: int = Field(description="不存在的演员 id 数")
 
 
-class ActorClearPersonBatchRequest(BaseModel):
-    """批量清空人物档案并解除全部锁 (保留 ``name`` / ``gender``)."""
-
-    ids: list[int] = Field(min_length=1, max_length=1000, description="演员 ID 列表; 上限防 SQLite 绑定变量超限")
-
-
-class ActorClearPersonBatchResponse(BaseModel):
-    cleared: int = Field(description="清空的演员数")
-    missing: int = Field(description="不存在的演员 id 数")
-
-
 class CropAvatarRequest(CropBoxRequest):
     """从当前主图按像素框裁切头像 (相对 image_urls[0] 当前本地文件像素; 含就地超分后尺寸)."""
 
@@ -161,8 +156,6 @@ ActorUpdateRequest = create_partial_model(
 )
 
 __all__ = [
-    "ActorClearPersonBatchRequest",
-    "ActorClearPersonBatchResponse",
     "ActorGenderBatchRequest",
     "ActorGenderBatchResponse",
     "ActorListResponse",

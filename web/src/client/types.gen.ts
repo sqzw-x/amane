@@ -54,6 +54,10 @@ export type ActorBatchResponse = {
      * Missing
      */
     missing?: number;
+    /**
+     * Skipped
+     */
+    skipped?: number;
 };
 
 /**
@@ -310,7 +314,7 @@ export type ActorResponse = {
     /**
      * Is Favorite
      */
-    is_favorite?: boolean;
+    is_favorite?: boolean | null;
     /**
      * Updated At
      */
@@ -3001,7 +3005,7 @@ export type MetadataListItem = {
     /**
      * Is Favorite
      */
-    is_favorite?: boolean;
+    is_favorite?: boolean | null;
     /**
      * Created At
      */
@@ -3277,7 +3281,7 @@ export type MetadataResponse = {
     /**
      * Is Favorite
      */
-    is_favorite?: boolean;
+    is_favorite?: boolean | null;
     /**
      * Created At
      */

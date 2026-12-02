@@ -57,6 +57,7 @@ from .facet_helpers import (
     LINK_FACETS,
     SCALAR_FACETS,
     add_one_actor_alias,
+    any_entity_exists,
     apply_user_tags_to_actors,
     apply_user_tags_to_metadata,
     delete_link_facet,
@@ -679,17 +680,22 @@ class FacetsRepoMixin(RepositoryMixinBase):
         """按名称解析功能标签并在同一次写事务内挂载或卸载.
 
         标签取自名称锚点: 挂载时不存在即新建, 因此改名后新标记落在新名上, 既有标记留在旧名.
-        卸载只按名查找, 不因取消订阅式的操作凭空建出标签行.
+        卸载只按名查找; 挂载在没有命中任何实体时同样不建标签 — 请求既然什么都没匹配到, 就不该
+        在标签表里留下需要人工清理的零计数行.
         """
         async with self._session() as session:
             await acquire_write_lock(session)
+            entity_ids = unique_ids(ids)
+            apply = apply_user_tags_to_metadata if scope == "metadata" else apply_user_tags_to_actors
+            if not await any_entity_exists(session, entity_ids, scope):
+                await session.commit()
+                return UserTagLinkResult(changed=0, unchanged=0, missing=len(entity_ids))
             if action == "attach":
                 tags, _created = await _ensure_user_tags_once(session, [name])
             else:
                 tags = list((await session.exec(select(UserTag).where(col(UserTag.name) == name))).all())
             tag_ids = [tag.id for tag in tags if tag.id is not None]
-            apply = apply_user_tags_to_metadata if scope == "metadata" else apply_user_tags_to_actors
-            result = await apply(session, ids, tag_ids, action)
+            result = await apply(session, entity_ids, tag_ids, action)
             await session.commit()
             return result
 

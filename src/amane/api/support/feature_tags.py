@@ -11,8 +11,11 @@ from ...db.repo_types import UserTagScope
 from ...db.repository import Repository
 
 
-async def favorite_tag_id(repo: Repository, hot: HotSettings, *, scope: UserTagScope = "metadata") -> int | None:
-    """收藏功能占用的标签 id; 标签尚未建立时为空 (无人收藏)."""
+async def favorite_tag_id(repo: Repository, hot: HotSettings) -> int | None:
+    """收藏功能占用的标签 id; 标签尚未建立时为空 (无人收藏).
+
+    标签按名称解析, 影片与演员共用同一行, 因此没有 scope.
+    """
     tag = await repo.find_user_tag(hot.feature_tags.favorite)
     return tag.id if tag is not None else None
 
@@ -25,7 +28,7 @@ async def favorited_ids(
     scope: UserTagScope = "metadata",
 ) -> set[int]:
     """这批条目中已收藏的 id; 供列表与详情填 ``is_favorite``."""
-    tag_id = await favorite_tag_id(repo, hot, scope=scope)
+    tag_id = await favorite_tag_id(repo, hot)
     if tag_id is None:
         return set()
     return await repo.list_user_tag_marked_ids(user_tag_id=tag_id, entity_ids=ids, scope=scope)

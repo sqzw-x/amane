@@ -98,7 +98,10 @@ async def _actor_user_tags(repo: RepoDep, actor_id: int) -> list[UserTagResponse
 
 
 async def _detail_response(repo: RepoDep, actor: Actor) -> ActorResponse:
-    """详情全量响应: count / 别名 / 用户标签 / raw 均补齐."""
+    """详情全量响应: count / 别名 / 用户标签 / raw 均补齐.
+
+    不含收藏态: 该字段三态, 只有列表与详情查询填它, 写接口原样回条目 (见 ActorResponse).
+    """
     assert actor.id is not None
     item = await repo.get_facet(FacetKind.ACTOR, actor.id)
     count = item.count if item is not None else 0
@@ -153,6 +156,7 @@ async def batch_actors(req: ActorBatchRequest, repo: RepoDep, config: ConfigDep)
     ``clear_person`` 清空人物档案并解除全部锁 (保留 name / gender).
     """
     ids = unique_ids(req.ids)
+    skipped = len(req.ids) - len(ids)
     match req.action:
         case ActorBatchAction.FAVORITE | ActorBatchAction.UNFAVORITE:
             result = await repo.apply_feature_user_tag(
@@ -168,11 +172,16 @@ async def batch_actors(req: ActorBatchRequest, repo: RepoDep, config: ConfigDep)
                 unchanged=result.unchanged,
                 missing=result.missing,
             )
-            return ActorBatchResponse(changed=result.changed, unchanged=result.unchanged, missing=result.missing)
+            return ActorBatchResponse(
+                changed=result.changed,
+                unchanged=result.unchanged,
+                missing=result.missing,
+                skipped=skipped,
+            )
         case ActorBatchAction.CLEAR_PERSON:
             cleared, missing = await repo.batch_clear_actor_person(ids)
             logger.info("actor person batch cleared", cleared=cleared, missing=missing)
-            return ActorBatchResponse(cleared=cleared, missing=missing)
+            return ActorBatchResponse(cleared=cleared, missing=missing, skipped=skipped)
 
 
 @router.get("/{actor_id}")
@@ -181,8 +190,8 @@ async def get_actor(actor_id: int, repo: RepoDep, config: ConfigDep) -> ActorRes
     actor = await repo.get_actor(actor_id)
     if item is None or actor is None:
         raise HTTPException(status_code=404, detail="演员不存在")
-    favorites = await favorited_ids(repo, config.hot, [actor_id], scope="actor")
     response = await _detail_response(repo, actor)
+    favorites = await favorited_ids(repo, config.hot, [actor_id], scope="actor")
     return response.model_copy(update={"is_favorite": actor_id in favorites})
 
 

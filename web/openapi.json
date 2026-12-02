@@ -6858,6 +6858,11 @@
             "type": "integer",
             "title": "Missing",
             "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
           }
         },
         "type": "object",
@@ -7248,9 +7253,15 @@
             "default": []
           },
           "is_favorite": {
-            "type": "boolean",
-            "title": "Is Favorite",
-            "default": false
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Favorite"
           },
           "updated_at": {
             "anyOf": [
@@ -12721,9 +12732,15 @@
             "$ref": "#/components/schemas/FilePhaseSummary"
           },
           "is_favorite": {
-            "type": "boolean",
-            "title": "Is Favorite",
-            "default": false
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Favorite"
           },
           "created_at": {
             "anyOf": [
@@ -13302,9 +13319,15 @@
             "$ref": "#/components/schemas/FilePhaseSummary"
           },
           "is_favorite": {
-            "type": "boolean",
-            "title": "Is Favorite",
-            "default": false
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Favorite"
           },
           "created_at": {
             "anyOf": [

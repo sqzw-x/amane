@@ -203,6 +203,42 @@ class TestMetadataBatchHttp:
         assert (await client.get(f"metadata/{m2.id}")).json()["metadata"]["is_favorite"] is True
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_favorite_all_missing_creates_no_tag(self, client: AsyncClient, repo: Repository):
+        """全部 id 都不存在时不留下标签行: 与 unfavorite 分支一致, 不凭空建标签."""
+        resp = await client.post("metadata/batch", json={"ids": [999_998, 999_999], "action": "favorite"})
+        assert resp.json() == {
+            "changed": 0,
+            "unchanged": 0,
+            "deleted": 0,
+            "missing": 2,
+            "skipped": 0,
+        }
+        assert await repo.find_user_tag("收藏") is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_favorite_is_tri_state(self, client: AsyncClient, repo: Repository):
+        """只有列表与详情填收藏态; 写接口留空, 表示本次响应不为该字段背书, 而不是「未收藏」."""
+        m1 = await repo.upsert_metadata(number="FAV-ALL-001")
+        assert m1.id is not None
+        await client.post("metadata/batch", json={"ids": [m1.id], "action": "favorite"})
+
+        listing = await client.get("metadata", params={"limit": 100})
+        by_number = {item["number"]: item["is_favorite"] for item in listing.json()["items"]}
+        assert by_number["FAV-ALL-001"] is True
+
+        detail = await client.get(f"metadata/{m1.id}")
+        assert detail.json()["metadata"]["is_favorite"] is True
+
+        # 写接口不查标签, 因此回空而不是回 false — false 会被客户端当成「已取消收藏」.
+        patched = await client.patch(f"metadata/{m1.id}", json={"title": "t"})
+        assert patched.status_code == 200
+        assert patched.json()["is_favorite"] is None
+
+        locked = await client.put(f"metadata/{m1.id}/locks", json={"fields": []})
+        assert locked.status_code == 200
+        assert locked.json()["is_favorite"] is None
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_batch_rejects_unknown_action_and_extra_fields(self, client: AsyncClient, repo: Repository):
         """动作名缺失或非法、空 id 列表、超上限都是 422."""
         m1 = await repo.upsert_metadata(number="FAV-BAD-001")
