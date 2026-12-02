@@ -252,6 +252,13 @@ CASES: list[object] = [
     _Case("/media/SSNI00321.mp4", number="SSNI-321", content_type=ContentType.CENSORED),
     _Case("/media/Mywife No.1234.mp4", number="Mywife No.1234", content_type=ContentType.CENSORED),
     _Case("/media/Vixen.23.04.15.mp4", content_type=ContentType.WESTERN),
+    # 片商名带 `.` 与成对括号时不截断: 截断会把检索词变成 Com / SEXTURYVIDEO-20
+    _Case("/欧美/Tushy/Tushy.com.23.12.05.mp4", number="Tushycom.23.12.05", content_type=ContentType.WESTERN),
+    _Case(
+        "/欧美/21 Sextury/21SexturyVideo(Pulse).20.05.12.mp4",
+        number="21sexturyvideo(pulse).20.05.12",
+        content_type=ContentType.WESTERN,
+    ),
     # --- 完整路径: 马赛克可从目录名整段补; 分辨率仍只看文件名 ---
     _Case(
         "/media/uncensored/4K/MIDV-123.mp4",
@@ -424,6 +431,8 @@ PREFIX_SUFFIX_CASES: list[tuple[str, str, str]] = [
     ("HEYZO-1234", "HEYZO", "1234"),
     ("HEYDOUGA-4037-1002", "HEYDOUGA", "4037-1002"),
     ("vixen.23.04.15", "VIXEN", "23.04.15"),
+    ("tushycom.23.12.05", "TUSHYCOM", "23.12.05"),
+    ("21sexturyvideo(pulse).20.05.12", "21SEXTURYVIDEO(PULSE)", "20.05.12"),
     ("MKY-HS-001", "MKY-HS", "001"),
     ("H4610-ki123456", "H4610", "ki123456"),
     ("R18-292", "R18", "292"),
