@@ -46,6 +46,7 @@ from ..repo_types import (
     FacetItem,
     UserTagLinkAction,
     UserTagLinkResult,
+    UserTagScope,
     UserTagUpdates,
     WriteMode,
     _utcnow,
@@ -62,6 +63,7 @@ from .facet_helpers import (
     delete_scalar_facet,
     get_facet,
     list_facets,
+    list_user_tag_marked_ids,
     merge_link_facets,
     merge_scalar_facets,
     normalize_names,
@@ -646,6 +648,48 @@ class FacetsRepoMixin(RepositoryMixinBase):
         async with self._session() as session:
             await acquire_write_lock(session)
             result = await apply_user_tags_to_metadata(session, ids, user_tag_ids, action)
+            await session.commit()
+            return result
+
+    async def find_user_tag(self, name: str) -> UserTag | None:
+        """按名称取用户标签; 收藏等功能标签用它判断标签是否已建立."""
+        async with self._session() as session:
+            stmt = select(UserTag).where(col(UserTag.name) == name)
+            return (await session.exec(stmt)).first()
+
+    async def list_user_tag_marked_ids(
+        self,
+        *,
+        user_tag_id: int,
+        entity_ids: Sequence[int],
+        scope: UserTagScope = "metadata",
+    ) -> set[int]:
+        """这批条目中挂载了该标签的 id; 供 ``is_favorite`` 一次查完一页."""
+        async with self._session() as session:
+            return await list_user_tag_marked_ids(session, user_tag_id=user_tag_id, entity_ids=entity_ids, scope=scope)
+
+    async def apply_feature_user_tag(
+        self,
+        ids: Sequence[int],
+        *,
+        name: str,
+        action: UserTagLinkAction,
+        scope: UserTagScope = "metadata",
+    ) -> UserTagLinkResult:
+        """按名称解析功能标签并在同一次写事务内挂载或卸载.
+
+        标签取自名称锚点: 挂载时不存在即新建, 因此改名后新标记落在新名上, 既有标记留在旧名.
+        卸载只按名查找, 不因取消订阅式的操作凭空建出标签行.
+        """
+        async with self._session() as session:
+            await acquire_write_lock(session)
+            if action == "attach":
+                tags, _created = await _ensure_user_tags_once(session, [name])
+            else:
+                tags = list((await session.exec(select(UserTag).where(col(UserTag.name) == name))).all())
+            tag_ids = [tag.id for tag in tags if tag.id is not None]
+            apply = apply_user_tags_to_metadata if scope == "metadata" else apply_user_tags_to_actors
+            result = await apply(session, ids, tag_ids, action)
             await session.commit()
             return result
 

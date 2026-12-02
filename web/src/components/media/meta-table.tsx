@@ -14,13 +14,21 @@ import {
   type MantineBreakpoint,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconArrowMerge, IconDots, IconRefresh, IconTag, IconTrash } from "@tabler/icons-react";
+import {
+  IconArrowMerge,
+  IconDots,
+  IconRefresh,
+  IconStar,
+  IconStarOff,
+  IconTag,
+  IconTrash,
+} from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  batchDeleteMetadataMutation,
+  batchMetadataMutation,
   batchMetadataUserTagsMutation,
   batchScrapeMetadataMutation,
   deleteMetadataMutation,
@@ -36,6 +44,7 @@ import { ListToolbar } from "@/components/common/list-toolbar";
 import { SortableTh } from "@/components/common/sortable-th";
 import { SelectionBar } from "@/components/common/selection-bar";
 import { MergeNotice } from "@/components/media/merge-notice";
+import { useFavoritePending } from "@/hooks/use-favorite-pending";
 import { useIdSelection } from "@/hooks/use-id-selection";
 import { useResizableColumns } from "@/hooks/use-resizable-columns";
 import { extractErrorMessage } from "@/lib/api-error";
@@ -213,7 +222,7 @@ export function MetaTable({
   });
 
   const batchDelete = useMutation({
-    ...batchDeleteMetadataMutation(),
+    ...batchMetadataMutation(),
     onSuccess: () => {
       notifications.show({
         message: t("common:toast.metadataDeleted"),
@@ -229,6 +238,38 @@ export function MetaTable({
       }),
   });
 
+  const favoriteFail = (err: unknown) =>
+    notifications.show({
+      message: extractErrorMessage(err, t("common:toast.operationFailed")),
+      color: "red",
+    });
+
+  /** 行内星标: loading 按条目 id 归属, 不阻塞同页其它行. */
+  const rowFavorite = useMutation({ ...batchMetadataMutation(), onError: favoriteFail });
+  const { pendingIds: favoritePendingIds, run: runFavorite } = useFavoritePending();
+
+  /** 批量按钮: 独立实例, 只让批量按钮进入 loading. */
+  const batchFavorite = useMutation({
+    ...batchMetadataMutation(),
+    onSuccess: (res) => {
+      notifications.show({
+        message: t("favorite.batchUpdated", { count: res.changed }),
+        color: "blue",
+      });
+      invalidate();
+    },
+    onError: favoriteFail,
+  });
+
+  function toggleFavorite(item: MetadataListItem) {
+    void runFavorite(item.id, async () => {
+      await rowFavorite.mutateAsync({
+        body: { ids: [item.id], action: item.is_favorite ? "unfavorite" : "favorite" },
+      });
+      invalidate();
+    });
+  }
+
   async function handleBatchDelete() {
     const ok = await confirm({
       title: t("actions.confirmBatchDeleteTitle"),
@@ -236,7 +277,7 @@ export function MetaTable({
       confirmLabel: t("common:actions.delete"),
     });
     if (!ok) return;
-    batchDelete.mutate({ body: { ids: selectedIds } });
+    batchDelete.mutate({ body: { ids: selectedIds, action: "delete" } });
   }
 
   async function handleDeleteOne(metadataId: number) {
@@ -290,7 +331,11 @@ export function MetaTable({
   });
 
   const busy =
-    batchScrape.isPending || batchDelete.isPending || batchTags.isPending || mergeEntries.isPending;
+    batchScrape.isPending ||
+    batchDelete.isPending ||
+    batchFavorite.isPending ||
+    batchTags.isPending ||
+    mergeEntries.isPending;
 
   async function handleMergeEntries(target: MetadataListItem) {
     const sourceIds = selectedIds.filter((id) => id !== target.id);
@@ -378,6 +423,30 @@ export function MetaTable({
               onClick={() => setTagModalOpen(true)}
             >
               {t("detail.userTags")}
+            </Button>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconStar size={14} />}
+              loading={busy}
+              disabled={selected.size === 0}
+              onClick={() =>
+                batchFavorite.mutate({ body: { ids: selectedIds, action: "favorite" } })
+              }
+            >
+              {t("favorite.add")}
+            </Button>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconStarOff size={14} />}
+              loading={busy}
+              disabled={selected.size === 0}
+              onClick={() =>
+                batchFavorite.mutate({ body: { ids: selectedIds, action: "unfavorite" } })
+              }
+            >
+              {t("favorite.remove")}
             </Button>
             <Button
               size="xs"
@@ -489,6 +558,20 @@ export function MetaTable({
                 <Table.Td>
                   {/* 窄屏动作列只容得下一个按钮, 全部动作移入菜单. */}
                   <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
+                    <HintedActionIcon
+                      variant="subtle"
+                      color={item.is_favorite ? "yellow" : "gray"}
+                      loading={favoritePendingIds.has(item.id)}
+                      aria-pressed={item.is_favorite}
+                      label={item.is_favorite ? t("favorite.remove") : t("favorite.add")}
+                      onClick={() => void toggleFavorite(item)}
+                    >
+                      {item.is_favorite ? (
+                        <IconStar size={16} fill="currentColor" />
+                      ) : (
+                        <IconStar size={16} />
+                      )}
+                    </HintedActionIcon>
                     <Menu shadow="md" position="bottom-start">
                       <Menu.Target>
                         <HintedActionIcon variant="subtle" label={t("actions.scrape")}>
@@ -531,6 +614,18 @@ export function MetaTable({
                         </ActionIcon>
                       </Menu.Target>
                       <Menu.Dropdown>
+                        <Menu.Item
+                          leftSection={
+                            item.is_favorite ? (
+                              <IconStarOff size={14} />
+                            ) : (
+                              <IconStar size={14} fill="currentColor" />
+                            )
+                          }
+                          onClick={() => void toggleFavorite(item)}
+                        >
+                          {item.is_favorite ? t("favorite.remove") : t("favorite.add")}
+                        </Menu.Item>
                         <Menu.Sub>
                           <Menu.Sub.Target>
                             <Menu.Sub.Item leftSection={<IconRefresh size={14} />}>

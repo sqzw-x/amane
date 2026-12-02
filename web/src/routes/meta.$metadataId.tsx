@@ -42,6 +42,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import {
+  batchMetadataMutation,
   batchMetadataUserTagsMutation,
   createUserTagsMutation,
   deleteMetadataMutation,
@@ -60,6 +61,7 @@ import { FacetBadge } from "@/components/media/facet-badge";
 import { LockChip, LockToggle, type LockProps } from "@/components/media/field-lock";
 import { UserTagActions } from "@/components/media/user-tag-add";
 import { VrBadge } from "@/components/media/vr-badge";
+import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { FanartLightbox, FanartStrip } from "@/components/media/fanart-lightbox";
 import { FilePhaseBadges, FilePhaseOverlay } from "@/components/media/file-phase-badges";
 import { PosterCropDialog } from "@/components/media/poster-crop-dialog";
@@ -272,6 +274,19 @@ function TitleDetailPage() {
 
   const ensureTagsMutation = useMutation(createUserTagsMutation());
   const applyTagsMutation = useMutation(batchMetadataUserTagsMutation());
+
+  const favoriteMutation = useMutation({
+    ...batchMetadataMutation(),
+    onSuccess: () => {
+      invalidateDetail();
+      void queryClient.invalidateQueries({ queryKey: listMetadataQueryKey() });
+    },
+    onError: (err) =>
+      notifications.show({
+        message: extractErrorMessage(err, t("common:toast.operationFailed")),
+        color: "red",
+      }),
+  });
 
   const [pendingLock, setPendingLock] = useState<MetadataField | null>(null);
   const [lockTarget, setLockTarget] = useState<{ id: number; fields: MetadataField[] } | null>(
@@ -634,9 +649,33 @@ function TitleDetailPage() {
 
         <Stack gap="sm" style={{ flex: "2 1 280px", minWidth: 260 }}>
           <div>
-            <Title order={2} ff="monospace">
-              {item.number}
-            </Title>
+            <Group gap="xs" align="center" wrap="nowrap">
+              <Title order={2} ff="monospace">
+                {item.number}
+              </Title>
+              <HintedActionIcon
+                variant="subtle"
+                color={item.is_favorite ? "yellow" : "gray"}
+                size="md"
+                loading={favoriteMutation.isPending}
+                aria-pressed={item.is_favorite}
+                label={item.is_favorite ? t("favorite.remove") : t("favorite.add")}
+                onClick={() =>
+                  favoriteMutation.mutate({
+                    body: {
+                      ids: [id],
+                      action: item.is_favorite ? "unfavorite" : "favorite",
+                    },
+                  })
+                }
+              >
+                {item.is_favorite ? (
+                  <IconStar size={20} fill="currentColor" />
+                ) : (
+                  <IconStar size={20} />
+                )}
+              </HintedActionIcon>
+            </Group>
             {item.title && (
               <Group gap={4} align="center" wrap="nowrap">
                 <Text c="dimmed">{item.title}</Text>

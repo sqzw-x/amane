@@ -1,4 +1,7 @@
 from .actors import (
+    ActorBatchAction,
+    ActorBatchRequest,
+    ActorBatchResponse,
     ActorClearPersonBatchRequest,
     ActorClearPersonBatchResponse,
     ActorGenderBatchRequest,
@@ -61,8 +64,9 @@ from .metadata import (
     CropPosterRequest,
     FilePhaseSummary,
     MergeRequest,
-    MetadataBatchDeleteResponse,
-    MetadataBatchIdsRequest,
+    MetadataBatchAction,
+    MetadataBatchRequest,
+    MetadataBatchResponse,
     MetadataBatchScrapeRequest,
     MetadataBatchScrapeResponse,
     MetadataDetailResponse,
@@ -128,6 +132,9 @@ from .tasks import (
 from .user_tags import UserTagLinksResponse, UserTagResponse
 
 __all__ = [
+    "ActorBatchAction",
+    "ActorBatchRequest",
+    "ActorBatchResponse",
     "ActorClearPersonBatchRequest",
     "ActorClearPersonBatchResponse",
     "ActorGenderBatchRequest",
@@ -185,8 +192,9 @@ __all__ = [
     "MediaFileUpdateRequest",
     "MediaListResponse",
     "MergeRequest",
-    "MetadataBatchDeleteResponse",
-    "MetadataBatchIdsRequest",
+    "MetadataBatchAction",
+    "MetadataBatchRequest",
+    "MetadataBatchResponse",
     "MetadataBatchScrapeRequest",
     "MetadataBatchScrapeResponse",
     "MetadataDetailResponse",

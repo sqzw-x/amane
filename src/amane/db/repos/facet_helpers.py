@@ -58,6 +58,7 @@ from ..repo_types import (
     FacetItem,
     UserTagLinkAction,
     UserTagLinkResult,
+    UserTagScope,
     _facet_primary_order,
     _utcnow,
 )
@@ -321,6 +322,25 @@ async def apply_user_tags_to_actors(
     action: UserTagLinkAction,
 ) -> UserTagLinkResult:
     return await _apply_user_tags(session, _ACTOR_USER_TAG_LINK, actor_ids, user_tag_ids, action)
+
+
+async def list_user_tag_marked_ids(
+    session: AsyncSession,
+    *,
+    user_tag_id: int,
+    entity_ids: Sequence[int],
+    scope: UserTagScope,
+) -> set[int]:
+    """这批条目中挂载了该标签的 id; 供列表与详情一次查完 ``is_favorite``."""
+    ids = unique_ids(entity_ids)
+    if not ids:
+        return set()
+    spec = _METADATA_USER_TAG_LINK if scope == "metadata" else _ACTOR_USER_TAG_LINK
+    stmt = select(spec.entity_col).where(
+        col(spec.entity_col).in_(ids),
+        col(spec.link.user_tag_id) == user_tag_id,
+    )
+    return {row for row in (await session.exec(stmt)).all() if row is not None}
 
 
 async def _move_links_for_target_tag(

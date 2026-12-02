@@ -23,6 +23,8 @@ import {
   IconEraser,
   IconPencil,
   IconRefresh,
+  IconStar,
+  IconStarOff,
   IconTag,
   IconTrash,
   IconUser,
@@ -34,10 +36,11 @@ import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   batchActorUserTagsMutation,
+  batchActorsMutation,
   listActorsQueryKey,
   listFacetsOptions,
 } from "@/client/@tanstack/react-query.gen";
-import { batchActorGender, batchClearActorPerson, batchSubmitTasks } from "@/client/sdk.gen";
+import { batchActorGender, batchActors, batchSubmitTasks } from "@/client/sdk.gen";
 import type {
   ActorGender,
   ActorResponse,
@@ -51,6 +54,7 @@ import { ResizableTh, SortableTh } from "@/components/common/sortable-th";
 import { SelectionBar } from "@/components/common/selection-bar";
 import { FacetRulesPanel } from "./facet-rules-panel";
 import { type FacetNamedTarget, useFacetIdentityActions } from "@/hooks/use-facet-identity-actions";
+import { useFavoritePending } from "@/hooks/use-favorite-pending";
 import { useIdSelection } from "@/hooks/use-id-selection";
 import { useResizableColumns } from "@/hooks/use-resizable-columns";
 import { extractErrorMessage } from "@/lib/api-error";
@@ -241,6 +245,41 @@ export function ActorTable({
     label: tag.name,
   }));
 
+  const favoriteFail = (err: unknown) =>
+    notifications.show({
+      message: extractErrorMessage(err, t("common:toast.operationFailed")),
+      color: "red",
+    });
+
+  const invalidateActors = () =>
+    void queryClient.invalidateQueries({ queryKey: listActorsQueryKey() });
+
+  /** 行内星标: loading 按演员 id 归属, 不阻塞同页其它行. */
+  const rowFavorite = useMutation({ ...batchActorsMutation(), onError: favoriteFail });
+  const { pendingIds: favoritePendingIds, run: runFavorite } = useFavoritePending();
+
+  /** 批量按钮: 独立实例, 只让批量按钮进入 loading. */
+  const batchFavorite = useMutation({
+    ...batchActorsMutation(),
+    onSuccess: (res) => {
+      notifications.show({
+        message: t("favorite.batchUpdated", { count: res.changed }),
+        color: "blue",
+      });
+      invalidateActors();
+    },
+    onError: favoriteFail,
+  });
+
+  function toggleFavorite(actor: ActorResponse) {
+    void runFavorite(actor.id, async () => {
+      await rowFavorite.mutateAsync({
+        body: { ids: [actor.id], action: actor.is_favorite ? "unfavorite" : "favorite" },
+      });
+      invalidateActors();
+    });
+  }
+
   const batchTags = useMutation({
     ...batchActorUserTagsMutation(),
     onSuccess: (_res, variables) => {
@@ -369,21 +408,24 @@ export function ActorTable({
     if (!ok) return;
     setBatchClearing(true);
     try {
-      const { data } = await batchClearActorPerson({ body: { ids }, throwOnError: true });
-      if (data.cleared > 0) {
+      const { data } = await batchActors({
+        body: { ids, action: "clear_person" },
+        throwOnError: true,
+      });
+      if ((data.cleared ?? 0) > 0) {
         notifications.show({
           message:
             ids.length === 1
               ? t("actors.clearPersonDone")
-              : t("actors.batchClearPersonDone", { count: data.cleared }),
+              : t("actors.batchClearPersonDone", { count: data.cleared ?? 0 }),
           color: "blue",
         });
         if (opts?.clearSelection) clear();
         void queryClient.invalidateQueries({ queryKey: listActorsQueryKey() });
       }
-      if (data.missing > 0) {
+      if ((data.missing ?? 0) > 0) {
         notifications.show({
-          message: t("actors.batchClearPersonFailed", { count: data.missing }),
+          message: t("actors.batchClearPersonFailed", { count: data.missing ?? 0 }),
           color: "red",
         });
       }
@@ -401,7 +443,13 @@ export function ActorTable({
   const effectiveOrder = order ?? "asc";
   const allSelected = isAllSelected(pageIds);
   const busy =
-    batchScraping || batchGendering || batchClearing || identity.busy || batchTags.isPending;
+    batchScraping ||
+    batchGendering ||
+    batchClearing ||
+    identity.busy ||
+    batchTags.isPending ||
+    batchFavorite.isPending;
+  // 行内星标不并入 busy: 它只影响自身, 不应禁用批量区与其它行的动作.
 
   function handlePageChange(p: number) {
     clear();
@@ -497,6 +545,30 @@ export function ActorTable({
               onClick={() => setTagModalOpen(true)}
             >
               {t("detail.userTags")}
+            </Button>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconStar size={14} />}
+              loading={batchFavorite.isPending}
+              disabled={selected.size === 0}
+              onClick={() =>
+                batchFavorite.mutate({ body: { ids: selectedIds, action: "favorite" } })
+              }
+            >
+              {t("favorite.add")}
+            </Button>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconStarOff size={14} />}
+              loading={batchFavorite.isPending}
+              disabled={selected.size === 0}
+              onClick={() =>
+                batchFavorite.mutate({ body: { ids: selectedIds, action: "unfavorite" } })
+              }
+            >
+              {t("favorite.remove")}
             </Button>
             <Button
               size="xs"
@@ -646,6 +718,20 @@ export function ActorTable({
                   <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
                     <HintedActionIcon
                       variant="subtle"
+                      color={actor.is_favorite ? "yellow" : "gray"}
+                      loading={favoritePendingIds.has(actor.id)}
+                      aria-pressed={actor.is_favorite}
+                      label={actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
+                      onClick={() => toggleFavorite(actor)}
+                    >
+                      {actor.is_favorite ? (
+                        <IconStar size={16} fill="currentColor" />
+                      ) : (
+                        <IconStar size={16} />
+                      )}
+                    </HintedActionIcon>
+                    <HintedActionIcon
+                      variant="subtle"
                       label={t("common:actions.edit")}
                       onClick={() => identity.openRename({ id: actor.id, name: actor.name })}
                     >
@@ -687,6 +773,18 @@ export function ActorTable({
                         </ActionIcon>
                       </Menu.Target>
                       <Menu.Dropdown>
+                        <Menu.Item
+                          leftSection={
+                            actor.is_favorite ? (
+                              <IconStarOff size={14} />
+                            ) : (
+                              <IconStar size={14} fill="currentColor" />
+                            )
+                          }
+                          onClick={() => toggleFavorite(actor)}
+                        >
+                          {actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
+                        </Menu.Item>
                         <Menu.Item
                           leftSection={<IconPencil size={14} />}
                           onClick={() => identity.openRename({ id: actor.id, name: actor.name })}
