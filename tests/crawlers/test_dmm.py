@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock
 import pytest
 from parsel import Selector
 
+from amane.config.manager import SiteConfig
 from amane.crawlers.http import HttpClient
+from amane.crawlers.models import MediaMetadata, SearchQuery
 from amane.crawlers.sites.dmm import DmmCrawler, _dmm_release_date, _extrafanart_urls, _strip_cid_prefix
 from amane.crawlers.sites.dmm_cdn import image_candidates, poster_candidates
 
@@ -280,3 +282,89 @@ def test_selection_prefers_plain_cid_over_variant(urls: list[str], expected: str
     exact_ids = frozenset({"sgki00013", "sgki013", "abp00313", "abp313"})
     chosen = max(urls, key=lambda u: DmmCrawler._selection_key(u, exact_ids))
     assert chosen == expected
+
+
+def _sibling_candidate_set(urls: list[str], exact_ids: frozenset[str]) -> list[str]:
+    chosen = max(urls, key=lambda u: DmmCrawler._selection_key(u, exact_ids))
+    chosen_cid = DmmCrawler._url_content_id(chosen)
+    found = []
+    for url in urls:
+        cid = DmmCrawler._url_content_id(url)
+        if not cid or not chosen_cid or cid == chosen_cid:
+            continue
+        if cid.startswith(chosen_cid) and len(cid) == len(chosen_cid) + 1 and cid[-1].isalpha():
+            found.append(cid)
+    return sorted(set(found))
+
+
+def test_variant_siblings_are_single_letter_suffixes() -> None:
+    """只认「正片 cid + 单个字母」的分卷旁支; 特典版 dod 性质不同, 不入列."""
+    urls = [
+        "https://video.dmm.co.jp/av/content/?id=1sgki00013",
+        "https://video.dmm.co.jp/av/content/?id=1sgki00013a",
+        "https://video.dmm.co.jp/av/content/?id=1sgki00013b",
+        "https://video.dmm.co.jp/av/content/?id=1sgki00013c",
+        # 短番号是通販柜台, 分类优先级低于配信, 不会抢走正片.
+        "https://www.dmm.co.jp/mono/dvd/-/detail/=/cid=1sgki013",
+    ]
+    exact_ids = frozenset({"sgki00013", "sgki013"})
+    assert _sibling_candidate_set(urls, exact_ids) == ["1sgki00013a", "1sgki00013b", "1sgki00013c"]
+
+
+def test_variant_siblings_exclude_deluxe_edition() -> None:
+    urls = [
+        "https://www.dmm.co.jp/mono/dvd/-/detail/=/cid=118abp313/",
+        "https://www.dmm.co.jp/mono/dvd/-/detail/=/cid=118abp313dod/",
+    ]
+    exact_ids = frozenset({"abp00313", "abp313"})
+    assert _sibling_candidate_set(urls, exact_ids) == []
+
+
+@pytest.mark.asyncio
+async def test_variant_stills_merge_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """开关打开时把旁支的剧照并到正片之后, 重复的不再追加."""
+
+    async def fake_search(query, options=None):
+        return "https://video.dmm.co.jp/av/content/?id=1sgki00013", ["1sgki00013a", "1sgki00013b"]
+
+    async def fake_scrape(url, options=None):
+        return MediaMetadata(number="SGKI-013", title="t", extrafanart=["https://x/main-1.jpg"])
+
+    async def fake_stills(cid):
+        return ["https://x/main-1.jpg", f"https://x/{cid}.jpg"]
+
+    crawler = DmmCrawler(AsyncMock(spec=HttpClient), config=SiteConfig(merge_variant_stills=True))
+    monkeypatch.setattr(crawler, "_search_with_siblings", fake_search)
+    monkeypatch.setattr(crawler, "_scrape", fake_scrape)
+    monkeypatch.setattr(crawler, "_variant_stills", fake_stills)
+
+    result = await crawler.fetch(SearchQuery(number="SGKI-013"))
+    assert result is not None
+    assert result.extrafanart == [
+        "https://x/main-1.jpg",
+        "https://x/1sgki00013a.jpg",
+        "https://x/1sgki00013b.jpg",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_variant_stills_skipped_when_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """默认关闭: 旁支的剧照不合并, 也不多发一次请求."""
+
+    async def fake_search(query, options=None):
+        return "https://video.dmm.co.jp/av/content/?id=1sgki00013", ["1sgki00013a"]
+
+    async def fake_scrape(url, options=None):
+        return MediaMetadata(number="SGKI-013", title="t", extrafanart=["https://x/main-1.jpg"])
+
+    async def boom(cid):
+        raise AssertionError("关闭时不该请求旁支")
+
+    crawler = DmmCrawler(AsyncMock(spec=HttpClient), config=SiteConfig())
+    monkeypatch.setattr(crawler, "_search_with_siblings", fake_search)
+    monkeypatch.setattr(crawler, "_scrape", fake_scrape)
+    monkeypatch.setattr(crawler, "_variant_stills", boom)
+
+    result = await crawler.fetch(SearchQuery(number="SGKI-013"))
+    assert result is not None
+    assert result.extrafanart == ["https://x/main-1.jpg"]

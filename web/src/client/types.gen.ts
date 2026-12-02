@@ -5038,6 +5038,10 @@ export type SiteConfig = {
         [key: string]: string;
     };
     /**
+     * Merge Variant Stills
+     */
+    merge_variant_stills?: boolean;
+    /**
      * Api Token
      */
     api_token?: string | null;

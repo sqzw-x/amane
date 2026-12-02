@@ -435,6 +435,10 @@
                 "en": "English"
               }
             }
+          },
+          "merge_variant_stills": {
+            "label": "Merge variant stills",
+            "description": "Part pages of the same number each carry a still set the main page lacks; merging roughly doubles it. One extra API call per part."
           }
         }
       },

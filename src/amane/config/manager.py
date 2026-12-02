@@ -60,6 +60,8 @@ LANG_METADATA_FIELD_SET: frozenset[MetadataField] = frozenset(
 _SITES_WITH_API_TOKEN: list[Any] = [SiteName.THEPORNDB]
 # 当前只有维基消费该字段, 因此只在该站点卡片展示; 其它来源要使用时去掉此项即可.
 _SITES_WITH_LANGUAGES: list[Any] = [SiteName.WIKIPEDIA]
+#: 番号旁支有独立剧照的站点. 搜索页把旁支一并列出, 合并它们的剧照能翻倍.
+_SITES_WITH_VARIANT_STILLS: list[Any] = [SiteName.DMM]
 
 
 def _languages_schema(schema: dict[str, Any]) -> None:
@@ -335,6 +337,12 @@ class SiteConfig(BaseModel):
     @classmethod
     def _override_engine_available(cls, v: BrowserBackendName | None) -> BrowserBackendName | None:
         return None if v is None else _require_browser_engine(v, strict=False)
+
+    merge_variant_stills: bool = Field(default=False, json_schema_extra={"x-visible-keys": _SITES_WITH_VARIANT_STILLS})
+    """合并同番号旁支页面的剧照: 旁支页各有整组剧照而正片页没有 (SGKI-013 正片 15 张, 三个旁支再加 24 张).
+
+    每个旁支多一次接口调用, 因此默认关闭. 只认同前缀的单字母旁支 (``...13a``), 特典版 (``...313dod``) 不算.
+    """
 
     api_token: str | None = Field(default=None, json_schema_extra={"x-visible-keys": _SITES_WITH_API_TOKEN})
     official_routes: dict[str, Manufacturer] = Field(

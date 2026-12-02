@@ -156,13 +156,59 @@ class DmmCrawler(Crawler):
         )
 
     async def _search(self, query: SearchQuery, options: FetchOptions | None = None) -> str | None:
+        url, _ = await self._search_with_siblings(query, options)
+        return url
+
+    async def fetch(self, query: SearchQuery, options: FetchOptions | None = None) -> MediaMetadata | None:
+        """在正片结果之上合并分卷旁支的剧照.
+
+        正片页只放一部分剧照, 旁支各带一组 (SGKI-013 正片 15 张, 三个旁支再加 24 张).
+        旁支从检索结果里取, 不额外搜索; 每个旁支多一次接口调用, 因此由
+        ``scraping.site_config.dmm.merge_variant_stills`` 控制, 默认关闭.
+        """
+        url, siblings = await self._search_with_siblings(query, options)
+        if not url:
+            self.logger.warning("search miss", number=query.number)
+            return None
+        result = await self._scrape(url, options)
+        if result is None or not siblings or not self._merges_variant_stills():
+            return result
+
+        merged = list(result.extrafanart)
+        for cid in siblings:
+            merged.extend(url for url in await self._variant_stills(cid) if url not in merged)
+        return result.model_copy(update={"extrafanart": merged})
+
+    def _merges_variant_stills(self) -> bool:
+        return bool(self.config and self.config.merge_variant_stills)
+
+    async def _variant_stills(self, cid: str) -> list[str]:
+        """取旁支页面的剧照; 单个旁支失败只跳过它, 不影响正片结果."""
+        try:
+            response = await self.client.post_json("https://api.video.dmm.co.jp/graphql", json=digital_payload(cid))
+            parsed = DigitalResponse.model_validate(response)
+        except (RequestError, ValidationError) as e:
+            self.logger.debug("variant stills failed", cid=cid, error=str(e))
+            return []
+        data = parsed.data.ppvContent
+        return _digital_extrafanart(data.sampleImages) if data is not None else []
+
+    async def _search_with_siblings(
+        self, query: SearchQuery, options: FetchOptions | None = None
+    ) -> tuple[str | None, list[str]]:
+        """返回选中的详情地址与同番号旁支的内容标识.
+
+        搜索页把「正片 + 分卷旁支」一并列出 (``1sgki00013`` 与 ``...13a`` / ``...13b`` /
+        ``...13c``), 旁支各有正片页没有的整组剧照. 只认单字母后缀, 特典版 (``...313dod``)
+        性质不同, 不算旁支.
+        """
         number = query.number
         number_lower = number.lower()
 
         # 拆出前缀与数字.
         match = re.search(r"([a-z]+)-?(\d+)", number_lower)
         if not match:
-            return None
+            return None, []
         prefix = match.group(1)
         digits = match.group(2)
 
@@ -198,12 +244,26 @@ class DmmCrawler(Crawler):
         if not all_urls:
             if not any_ok and last_error is not None:
                 raise last_error
-            return None
+            return None, []
 
         # 选择键依次为分类优先级、与规范化检索番号完全相等、URL 字典序, 末位键消除 set 迭代顺序的影响.
         exact_ids = frozenset({number_00, number_no_00})
         sorted_urls = sorted(all_urls, key=lambda u: self._selection_key(u, exact_ids), reverse=True)
-        return sorted_urls[0] if sorted_urls else None
+        if not sorted_urls:
+            return None, []
+
+        chosen = sorted_urls[0]
+        chosen_cid = DmmCrawler._url_content_id(chosen)
+        siblings: list[str] = []
+        if chosen_cid:
+            for candidate in all_urls:
+                cid = DmmCrawler._url_content_id(candidate)
+                if not cid or cid == chosen_cid:
+                    continue
+                # 只认「正片 cid + 单个字母」的分卷旁支.
+                if cid.startswith(chosen_cid) and len(cid) == len(chosen_cid) + 1 and cid[-1].isalpha():
+                    siblings.append(cid)
+        return chosen, sorted(set(siblings))
 
     def _parse_search_results(self, html: Selector, prefix: str, digits: str) -> list[str]:
         # 详情 URL 嵌在 script 里, 同时试转义与非转义两种 JSON 写法.
