@@ -1,7 +1,6 @@
 """theporndb 爬虫单元测试: 检索与指纹的命中判据、应答投影.
 
-应答按 TPDB 上的真实字段值构造: ``code`` 是 kin8 站内 4 位 ``movie_id``, 他厂会用同一个数字当番号.
-命中判据只留分支代表, 番号前缀与补零宽度的其余形态见 ``tests/crawlers/test_kin8.py``.
+应答按 TPDB 上的真实字段值构造: 端点与类型一一对应, `external_id` 是站内自己的键.
 """
 
 from typing import Any
@@ -12,163 +11,233 @@ import pytest
 from amane.config import SiteConfig
 from amane.crawlers.http import HttpClient
 from amane.crawlers.models import SearchQuery
-from amane.crawlers.sites.theporndb import ThePornDBCrawler, pick_fingerprint_scene, pick_scene
+from amane.crawlers.sites.theporndb import ThePornDBCrawler, pick_record
 from amane.parsing import ContentType
 
 _TOKEN = "test-token"
 _OSHASH = "859a35d864c0184b"
 
 
-def _scene(code: str, *, title: str, date: str, studio: str, scene_id: str = "scene-1") -> dict[str, Any]:
-    return {"id": scene_id, "code": code, "title": title, "date": date, "studio": {"name": studio}}
+def _record(
+    external_id: str,
+    *,
+    title: str = "",
+    date: str = "",
+    site: str = "",
+    record_type: str = "Scene",
+    record_id: str = "rec-1",
+    slug: str = "",
+) -> dict[str, Any]:
+    return {
+        "id": record_id,
+        "external_id": external_id,
+        "title": title,
+        "date": date,
+        "type": record_type,
+        "slug": slug,
+        "site": {"name": site},
+    }
 
 
-_KIN8_CUTIE = _scene(
-    "0236",
-    title="Kin8 Cutie",
-    date="2010-05-27",
-    studio="Kin8tengoku",
-    scene_id="96842b9f-0405-481b-a44a-1c7fb5b0370c",
+_DP_DIVA_MOVIE = _record(
+    "4675481",
+    title="Double Penetration Galore 2",
+    date="2023-10-17",
+    site="DP Diva",
+    record_type="Movie",
+    record_id="f8ee8ee4",
+    slug="dpdiva-double-penetration-galore-2",
 )
-_KIN8_SHARED_HOUSE = _scene("4072", title="KIN8 Shared House", date="2025-07-31", studio="Kin8tengoku")
-_KIN8_0001 = _scene("0001", title="KIN8 First", date="2009-01-14", studio="Kin8tengoku")
-_OTHER_4072 = _scene("4072", title="Aiden Starr and Danny Wylde", date="2013-02-04", studio="Men In Pain")
-_SSIS_497 = _scene("SSIS-497", title="Sample Title", date="2024-01-01", studio="S1")
-_BLACKED = _scene("blacked:first-anal", title="First Anal", date="2026-03-29", studio="Blacked")
-_BLACKED_SAME_DAY = _scene("blacked:another", title="Another", date="2026-03-29", studio="Blacked")
-_BLACKED_OTHER_STUDIO = _scene("blackedraw:first-anal", title="First Anal", date="2026-03-29", studio="BlackedRaw")
+_DP_DIVA_SCENE = _record(
+    "petite-blonde-maria-kazi-first-ever-dp",
+    title="Petite Blonde Maria Kazi First Ever DP",
+    date="2023-10-17",
+    site="DP Diva",
+    record_id="5919a529",
+)
+_OTHER_STUDIO_SAME_DAY = _record(
+    "20130512_flower_tucci",
+    title="Flower Tucci",
+    date="2023-10-17",
+    site="Hustler Unlimited",
+)
+_JAV_MIDV = _record(
+    "midv-123",
+    title="Midv 123",
+    date="2022-06-03",
+    site="Moodyz",
+    record_type="JAV",
+)
 
-PICK_SCENE_CASES: list[tuple[str, list[dict[str, Any]], dict[str, Any] | None]] = [
-    # kin8 番号带站前缀, TPDB 的 code 是站内 4 位补零 id
-    ("KIN8-0236", [_KIN8_CUTIE], _KIN8_CUTIE),
-    ("KIN8TENGOKU-0236", [_KIN8_CUTIE], _KIN8_CUTIE),
-    # 大小写归并与去零后补零到 4 位同由该行覆盖; 越界拒绝见下一行, 其余宽度形态见 test_kin8.py
-    ("kin8-001", [_KIN8_0001], _KIN8_0001),
-    ("KIN8-10000", [_KIN8_0001], None),
-    # 他厂同号: 候选里有 kin8 条目时取 kin8 条目, 只有他厂条目不回退首条
-    ("KIN8-4072", [_OTHER_4072, _KIN8_SHARED_HOUSE], _KIN8_SHARED_HOUSE),
-    ("KIN8-4072", [_OTHER_4072], None),
-    # 非 kin8 番号: code 相等仍是唯一判据
-    ("SSIS-497", [_SSIS_497], _SSIS_497),
-    # 欧美日期号按片商与发布日期确认: 同日的他厂候选不命中, 只认唯一命中
-    ("Blacked.26.03.29", [_BLACKED_OTHER_STUDIO, _BLACKED], _BLACKED),
-    ("Blacked.26.03.29", [_BLACKED, _BLACKED_SAME_DAY], None),
+
+PICK_CASES: list[tuple[str, list[dict[str, Any]], str | None, dict[str, Any] | None]] = [
+    # 非日期号: external_id 相等即是唯一判据
+    ("JUL-085", [_record("jul-085")], None, _record("jul-085")),
+    # 大小写与短横线不参与比对
+    ("jul 085", [_record("JUL-085")], None, _record("JUL-085")),
+    # 日期号: 片商 + 发布日期唯一即命中, 同日的他厂候选不参与
+    ("Dpdiva.23.10.17", [_OTHER_STUDIO_SAME_DAY, _DP_DIVA_SCENE], None, _DP_DIVA_SCENE),
+    # 两池各有一条同厂同日: 片商与日期判定不了, 交由文件名消歧
+    ("Dpdiva.23.10.17", [_DP_DIVA_SCENE, _DP_DIVA_MOVIE], None, None),
+    # 同上, 文件名含 movie 标题的每个词元 → 只认 movie
+    (
+        "Dpdiva.23.10.17",
+        [_DP_DIVA_SCENE, _DP_DIVA_MOVIE],
+        "/欧美/DP Diva/Dpdiva.23.10.17/Dpdiva.23.10.17 Double Penetration Galore 2.mp4",
+        _DP_DIVA_MOVIE,
+    ),
+    # 文件名只有日期号, 对不上任何标题 → 未命中, 不回退
+    ("Dpdiva.23.10.17", [_DP_DIVA_SCENE, _DP_DIVA_MOVIE], "/欧美/Dpdiva.23.10.17.mp4", None),
+    # 片商与日期都对不上 → 未命中
+    ("Blacked.26.03.29", [_DP_DIVA_SCENE], None, None),
+    # 空结果
+    ("JUL-085", [], None, None),
 ]
 
 
-@pytest.mark.parametrize(("number", "results", "expected"), PICK_SCENE_CASES)
-def test_pick_scene(number: str, results: list[dict[str, Any]], expected: dict[str, Any] | None) -> None:
-    assert pick_scene(results, number) == expected
+@pytest.mark.parametrize(("number", "raw", "file_path", "expected"), PICK_CASES)
+def test_pick_record(
+    number: str, raw: list[dict[str, Any]], file_path: str | None, expected: dict[str, Any] | None
+) -> None:
+    from amane.crawlers.sites.theporndb_api import SceneRecord
 
-
-@pytest.mark.parametrize("results", [None, [], [None, {"code": None}]])
-def test_pick_scene_rejects_unusable_results(results: object) -> None:
-    """应答结构不符 (不是列表、空表、元素不是字典或缺 ``code``) 时不命中, 也不抛异常."""
-    assert pick_scene(results, "KIN8-0236") is None
+    records = [SceneRecord.model_validate(item) for item in raw]
+    hit = pick_record(records, number, file_path)
+    assert (hit.model_dump() if hit is not None else None) == (
+        SceneRecord.model_validate(expected).model_dump() if expected is not None else None
+    )
 
 
 def _crawler(web: AsyncMock) -> ThePornDBCrawler:
     return ThePornDBCrawler(client=HttpClient(web=web), config=SiteConfig(api_token=_TOKEN))
 
 
-FETCH_CASES: list[tuple[str, list[dict[str, Any]], tuple[str, str, str, str] | None]] = [
-    # 命中后按 code / title / date / studio 投影
-    ("KIN8-0236", [_KIN8_CUTIE], ("0236", "Kin8 Cutie", "2010-05-27", "Kin8tengoku")),
-    # 只有他厂同号候选: 链路走通但不命中
-    ("KIN8-4072", [_OTHER_4072], None),
+FETCH_CASES: list[tuple[str, ContentType, str, list[dict[str, Any]], dict[str, Any] | None]] = [
+    # JAV 只查 /jav: 精确 external_id 命中后按 external_id / title / date / studio 投影
+    ("MIDV-123", ContentType.CENSORED, "jav", [_JAV_MIDV], _JAV_MIDV),
+    # 只有同号的他厂条目: 链路走通但不命中
+    ("MIDV-123", ContentType.CENSORED, "jav", [_record("midv-124")], None),
 ]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("number", "scenes", "expected"), FETCH_CASES)
-async def test_fetch(number: str, scenes: list[dict[str, Any]], expected: tuple[str, str, str, str] | None) -> None:
-    """检索词保持番号原样 (裸 movie_id 在 TPDB 上检索不到), 命中后投影为元数据."""
+@pytest.mark.parametrize(("number", "content_type", "endpoint", "raw", "expected"), FETCH_CASES)
+async def test_fetch(
+    number: str,
+    content_type: ContentType,
+    endpoint: str,
+    raw: list[dict[str, Any]],
+    expected: dict[str, Any] | None,
+) -> None:
+    """检索词保持番号原样; 应答已含详情字段, 命中后不再按 id 取一次."""
     web = AsyncMock()
-    web.post_json.return_value = {"data": {"searchScene": scenes}}
+    web.get_json.return_value = {"data": raw}
     crawler = _crawler(web)
 
-    metadata = await crawler.fetch(SearchQuery(number=number))
+    metadata = await crawler.fetch(SearchQuery(number=number, content_type=content_type))
 
-    assert web.post_json.await_args.kwargs["json"]["variables"] == {"term": number}
+    url = web.get_json.await_args.args[0]
+    assert url.startswith(f"https://api.theporndb.net/{endpoint}?")
+    assert "parse=" in url
     if expected is None:
         assert metadata is None
         return
     assert metadata is not None
-    assert (metadata.number, metadata.title, metadata.release, metadata.studio) == expected
+    assert metadata.number == expected["external_id"]
+    assert web.get_json.await_count == 1
 
 
 @pytest.mark.asyncio
-async def test_fetch_western_type_filter() -> None:
-    """kin8 归欧美链后经 ``?type=Scene`` 检索."""
+async def test_fetch_western_queries_both_pools() -> None:
+    """欧美日期号要查 movie 与 scene 两池: 同厂同日两边各有一条, 只查一池会命中错的那条."""
     web = AsyncMock()
-    web.post_json.return_value = {"data": {"searchScene": [_KIN8_CUTIE]}}
+    web.get_json.side_effect = [
+        {"data": [_DP_DIVA_MOVIE]},
+        {"data": [_DP_DIVA_SCENE]},
+    ]
     crawler = _crawler(web)
 
-    metadata = await crawler.fetch(SearchQuery(number="KIN8-0236", content_type=ContentType.WESTERN))
+    metadata = await crawler.fetch(
+        SearchQuery(
+            number="Dpdiva.23.10.17",
+            file_path="/欧美/DP Diva/Dpdiva.23.10.17/Dpdiva.23.10.17 Double Penetration Galore 2.mp4",
+            content_type=ContentType.WESTERN,
+        )
+    )
 
+    urls = [call.args[0] for call in web.get_json.await_args_list]
+    assert urls == [
+        "https://api.theporndb.net/movies?parse=Dpdiva.23.10.17&per_page=25",
+        "https://api.theporndb.net/scenes?parse=Dpdiva.23.10.17&per_page=25",
+    ]
     assert metadata is not None
-    assert metadata.number == "0236"
-    assert web.post_json.await_args.args[0] == "https://theporndb.net/graphql?type=Scene"
+    assert metadata.title == "Double Penetration Galore 2"
 
 
-FINGERPRINT_SHAPES: list[tuple[object, dict[str, Any] | None]] = [
-    ([[_BLACKED]], _BLACKED),
-    # 同一个指纹会挂多条 OSHASH 变体, 应答里的首条即命中
-    ([[_BLACKED, _BLACKED_SAME_DAY]], _BLACKED),
-    ([[]], None),
-    # 外层按入参逐条对应, 只发一个指纹, 第二组不参与判定
-    ([[], [_BLACKED]], None),
-    # 上游两层非空, TPDB 的兼容实现都可空: 缺值不能抛, 也不能当成命中
-    ([None], None),
-    ([[None]], None),
-    (None, None),
-    ({}, None),
-]
+@pytest.mark.asyncio
+async def test_fetch_without_token_skips_http() -> None:
+    """无 token 立即返回 None, 不发请求."""
+    web = AsyncMock()
+    crawler = ThePornDBCrawler(client=HttpClient(web=web), config=SiteConfig())
 
-
-@pytest.mark.parametrize(("results", "expected"), FINGERPRINT_SHAPES)
-def test_pick_fingerprint_scene(results: object, expected: dict[str, Any] | None) -> None:
-    """批量指纹应答逐层按可空展开, 只看第一组."""
-    assert pick_fingerprint_scene(results) == expected
+    assert await crawler.fetch(SearchQuery(number="JUL-085")) is None
+    assert web.get_json.await_count == 0
 
 
 @pytest.mark.asyncio
 async def test_fetch_by_fingerprint() -> None:
-    """指纹命中走 stash-box 批量字段, 命中后不再发番号检索."""
+    """指纹命中走 /scenes/hash/{hash}, 命中后不再发番号检索."""
     web = AsyncMock()
-    web.post_json.return_value = {"data": {"findScenesBySceneFingerprints": [[_BLACKED]]}}
+    web.get_json.return_value = {"data": _DP_DIVA_SCENE}
     crawler = _crawler(web)
 
-    metadata = await crawler.fetch(SearchQuery(number="Blacked.26.03.29", file_hash=_OSHASH))
+    metadata = await crawler.fetch(SearchQuery(number="Dpdiva.23.10.17", file_hash=_OSHASH))
 
     assert metadata is not None
-    assert (metadata.number, metadata.studio) == ("blacked:first-anal", "Blacked")
-    assert web.post_json.await_count == 1
-    body = web.post_json.await_args.kwargs["json"]
-    # 变量按上游最严格的可空标注声明, TPDB 的宽松声明同样接受
-    assert "$fingerprints: [[FingerprintQueryInput!]!]!" in body["query"]
-    assert body["variables"] == {"fingerprints": [[{"hash": _OSHASH, "algorithm": "OSHASH"}]]}
+    assert metadata.external_id == "5919a529"
+    assert web.get_json.await_args.args[0] == f"https://api.theporndb.net/scenes/hash/{_OSHASH}"
+    assert web.get_json.await_count == 1
 
 
-FINGERPRINT_MISS_CASES: list[dict[str, Any]] = [
-    {"data": {"findScenesBySceneFingerprints": [[]]}},
-    {"data": {"findScenesBySceneFingerprints": [None]}},
-    {"data": None},
-    # HTTP 200 但 GraphQL 层报错: 不能中断整次刮削
-    {"errors": [{"message": 'Cannot query field "findScenesBySceneFingerprints"'}]},
+_KIN8_CUTIE = _record(
+    "0236",
+    title="Kin8 Cutie",
+    date="2010-05-27",
+    site="Kin8tengoku",
+    record_id="96842b9f",
+)
+_KIN8_SHARED_HOUSE = _record(
+    "4072",
+    title="KIN8 Shared House",
+    date="2025-07-31",
+    site="Kin8tengoku",
+    record_id="kin8-shared",
+)
+_OTHER_SHARED_ID = _record(
+    "4072",
+    title="Aiden Starr and Danny Wylde",
+    date="2013-02-04",
+    site="Men In Pain",
+    record_id="other-4072",
+)
+
+
+KIN8_CASES: list[tuple[str, list[dict[str, Any]], dict[str, Any] | None]] = [
+    # kin8 番号带站前缀, external_id 是站内 4 位 id
+    ("KIN8-0236", [_KIN8_CUTIE], _KIN8_CUTIE),
+    ("KIN8TENGOKU-0236", [_KIN8_CUTIE], _KIN8_CUTIE),
+    # 他厂同号: 候选里有 kin8 条目时取 kin8 条目, 只有他厂条目不回退首条
+    ("KIN8-4072", [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE], _KIN8_SHARED_HOUSE),
+    ("KIN8-4072", [_OTHER_SHARED_ID], None),
 ]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("fingerprint_payload", FINGERPRINT_MISS_CASES)
-async def test_fingerprint_miss_falls_back_to_search(fingerprint_payload: dict[str, Any]) -> None:
-    """指纹没命中或应答不可用时按番号检索, 结果照常投影."""
-    web = AsyncMock()
-    web.post_json.side_effect = [fingerprint_payload, {"data": {"searchScene": [_KIN8_CUTIE]}}]
-    crawler = _crawler(web)
+@pytest.mark.parametrize(("number", "raw", "expected"), KIN8_CASES)
+def test_pick_record_kin8(number: str, raw: list[dict[str, Any]], expected: dict[str, Any] | None) -> None:
+    from amane.crawlers.sites.theporndb_api import SceneRecord
 
-    metadata = await crawler.fetch(SearchQuery(number="KIN8-0236", file_hash=_OSHASH))
-
-    assert metadata is not None
-    assert metadata.number == "0236"
-    assert web.post_json.await_count == 2
+    records = [SceneRecord.model_validate(item) for item in raw]
+    hit = pick_record(records, number, None)
+    assert (hit.model_dump() if hit is not None else None) == (
+        SceneRecord.model_validate(expected).model_dump() if expected is not None else None
+    )

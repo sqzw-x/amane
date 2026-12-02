@@ -95,8 +95,10 @@ def build_network_stack(
     site_config = hot.scraping.site_config
 
     def _register_site(site: str, profile: CrawlerProfile) -> None:
-        urls = [*profile.urls, profile.base_url]
-        site_urls[site] = urls
+        # 双料站的影片与演员爬虫可以有不同入口 (theporndb 影片走 REST 主机、演员走 GraphQL 主机),
+        # 两者都要限速, 因此合并而不是覆盖.
+        urls = [*site_urls.get(site, []), *profile.urls, profile.base_url]
+        site_urls[site] = list(dict.fromkeys(urls))
         if not profile.same_origin_referer:
             return
         # 用户配置的镜像域同样纳入, 否则图片仍按裸请求发出.

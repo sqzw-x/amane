@@ -1,283 +1,198 @@
-from typing import TYPE_CHECKING, Any, override
+"""TPDB REST API. 端点与类型一一对应, 检索参数相同, 应答同构.
+
+`parse` 由服务端按文件名分词, 因此检索词用番号即可; 详情字段在检索应答里已经齐备,
+不必再按 id 取一次. 指纹走 `/scenes/hash/{hash}`, 只覆盖 scene 池 (Movie / JAV 的 hash 端点回 404).
+"""
+
+import re
+import unicodedata
+from typing import override
+from urllib.parse import urlencode
 
 from ...enums import ActorGender, SiteName
-from ...net.connectivity import ConnectivityOutcome, SkipReason, assess_response
-from ...net.errors import FailureReason, RequestError
+from ...net.connectivity import ConnectivityOutcome, SkipReason
 from ...plugins.models import SourceTrait
 from ..base import Crawler, CrawlerProfile
 from ..models import FetchOptions, FilmActor, MediaMetadata, SearchQuery
 from ..parsing import fold_number, fold_studio, is_same_number, parse_western_number
 from .kin8 import movie_id as kin8_movie_id
+from .theporndb_api import SceneRecord, parse_records
 
 _PERFORMER_GENDER: dict[str, ActorGender] = {
-    "FEMALE": ActorGender.FEMALE,
-    "MALE": ActorGender.MALE,
+    "female": ActorGender.FEMALE,
+    "male": ActorGender.MALE,
 }
 
-# kin8 条目的 ``code`` 是站内 4 位 id, 补零规则只在 ``sites/kin8.py::movie_id`` 维护;
+# kin8 条目的 external_id 是站内 4 位 id, 补零规则只在 sites/kin8.py::movie_id 维护;
 # 他厂会用同一数字当番号, 因此该形态的命中必须同时限定片商.
 _KIN8_STUDIO = fold_studio("Kin8tengoku")
 
-if TYPE_CHECKING:
-    from ...parsing.file_info import ContentType
-
-_SCENE_FIELDS = """
-    id title code date duration director details
-    studio { name }
-    tags { name }
-    performers { as performer { name gender } }
-    images { url }
-"""
-
-_SEARCH_QUERY = f"""
-query Search($term: String!) {{
-  searchScene(term: $term) {{{_SCENE_FIELDS}
-  }}
-}}"""
-
-# stash-box 上游已删除单条指纹查询, 批量形态是唯一入口: 外层按入参逐条对应, 内层可空.
-# TPDB 是自研兼容层, 可空标注比上游宽松, 因此参数按上游最严的形态传, 应答按可空解析.
-_FINGERPRINT_QUERY = f"""
-query Find($fingerprints: [[FingerprintQueryInput!]!]!) {{
-  findScenesBySceneFingerprints(fingerprints: $fingerprints) {{{_SCENE_FIELDS}
-  }}
-}}"""
-
-_FIND_BY_ID_QUERY = f"""
-query FindByID($id: ID!) {{
-  findScene(id: $id) {{{_SCENE_FIELDS}
-  }}
-}}"""
-
-_TYPE_FILTER: dict[str, str] = {
-    "censored": "JAV",
-    "uncensored": "Scene",
-    "western": "Scene",
-    "fc2": "Scene",
-    "amateur": "Scene",
-    "hentai": "JAV",
+#: 条目所在池 → 检索端点. 同一条目只存在于一个池, 因此按类型只发判定得了的端点.
+_ENDPOINTS: dict[str, tuple[str, ...]] = {
+    "censored": ("jav",),
+    "amateur": ("jav",),
+    "hentai": ("jav",),
+    "uncensored": ("scenes",),
+    "chinese": ("scenes",),
+    "fc2": ("scenes",),
+    # 同一日期号在两池各有一条同厂同日条目 (DP Diva 就是这种), 只查一池会命中错的那条.
+    "western": ("movies", "scenes"),
 }
+
+#: 详情页地址的站点根; 路径段与检索端点同名.
+_PAGE_BASE = "https://theporndb.net"
 
 
 class ThePornDBCrawler(Crawler):
-    """Stash-box GraphQL. ``content_type`` 映射到 ``?type=``; 缺省不加 filter."""
+    """REST 检索后直接投影. 缺 token 时不发请求."""
 
     @classmethod
     def profile(cls) -> CrawlerProfile:
         return CrawlerProfile(
             name=SiteName.THEPORNDB,
-            base_url="https://theporndb.net/graphql",
+            base_url="https://api.theporndb.net",
             traits=frozenset({SourceTrait.USES_FILE_HASH}),
         )
 
     @override
     async def check_connectivity(self) -> ConnectivityOutcome:
-        """真发一次 GraphQL 请求: 本源只有带 token 才会请求, 探测必须同样验证凭据与连通性.
-
-        查一个不存在的 id: 应答便宜, 且能区分「token 被拒」与「站点不可达」. 地址经 ``_gql_url``
-        取: ``?type=`` 是每次请求的过滤条件, 探测验证的是可达性与凭据, 不加该条件.
-        """
-        token = self.config.api_token if self.config else None
+        """REST 根路径回 403, 不作入口; 真发一次 `/auth/user`, 它同时验证凭据与连通性."""
+        token = self._token()
         if not token:
             return ConnectivityOutcome.skipped(SkipReason.MISSING_CREDENTIAL, "api_token")
-        url = self._gql_url(None)
-        try:
-            resp = await self.client.web_client.request(
-                "POST",
-                url,
-                json={"query": _FIND_BY_ID_QUERY, "variables": {"id": "0"}},
-                headers={"Authorization": f"Bearer {token}"},
-                max_attempts=1,
-            )
-        except RequestError as exc:
-            return ConnectivityOutcome.failed(exc.reason, url=url, http_status=exc.http_status)
-
-        try:
-            payload = resp.json()
-        except Exception:
-            payload = None
-        if isinstance(payload, dict) and payload.get("errors") and not payload.get("data"):
-            # HTTP 状态正常而在 GraphQL 层失败: 原因不写在状态码上. 上游的错误文本是英文原文, 截断后作为
-            # 可行动信息报给用户 (不含 Authorization 头), 完整应答写入日志.
-            errors = payload["errors"]
-            self.logger.warning("theporndb graphql errors", errors=errors)
-            message = ""
-            if isinstance(errors, list) and errors and isinstance(errors[0], dict):
-                message = str(errors[0].get("message") or "")
-            return ConnectivityOutcome.failed(FailureReason.API_ERROR, url=url, detail=message[:200] or None)
-        return assess_response(url, resp)
+        return await self.client.check(f"{self.base_url}/auth/user", headers=self._headers(token))
 
     async def fetch(self, query: SearchQuery, options: FetchOptions | None = None) -> MediaMetadata | None:
-        """检索应答已含详情字段, 因此不必再按 id 取一次."""
-        token = self.config.api_token if self.config else None
+        """指纹优先于番号检索; 命中判据一律经 `pick_record`."""
+        token = self._token()
         if not token:
             return None
-
-        scene = await self._search_scene(query, token)
-        return self._scene_to_metadata(scene) if scene is not None else None
-
-    async def _search(self, query: SearchQuery, options: FetchOptions | None = None) -> str | None:
-        """与 ``fetch`` 共用检索流程与命中判据."""
-        token = self.config.api_token if self.config else None
-        if not token:
-            return None
-
-        return _scene_url(await self._search_scene(query, token))
-
-    async def _search_scene(self, query: SearchQuery, token: str) -> dict[str, Any] | None:
-        """指纹优先于文本检索; 命中判据一律经 ``pick_scene``."""
-        headers = {"Authorization": f"Bearer {token}"}
-        gql_url = self._gql_url(query.content_type)
+        headers = self._headers(token)
 
         if query.file_hash:
-            data = await self.client.post_json(
-                gql_url,
-                json={
-                    "query": _FINGERPRINT_QUERY,
-                    "variables": {"fingerprints": [[{"hash": query.file_hash, "algorithm": "OSHASH"}]]},
-                },
-                headers=headers,
-            )
-            scene = pick_fingerprint_scene(_gql_field(data, "findScenesBySceneFingerprints"))
-            if scene is not None:
-                return scene
+            record = await self._fingerprint(query.file_hash, headers)
+            if record is not None:
+                return self._to_metadata(record)
 
-        data = await self.client.post_json(
-            gql_url,
-            # 检索词保留番号原样: kin8 的站前缀才是命中它的条件, 换成裸 ``movie_id`` 后 TPDB 返回 0 条.
-            json={"query": _SEARCH_QUERY, "variables": {"term": query.number}},
-            headers=headers,
-        )
-        return pick_scene(_gql_field(data, "searchScene"), query.number)
+        # 两池的候选先合并再判定: 同厂同日两边各有一条 (DP Diva 就是这种), 逐池短路会认领先查到的那条.
+        endpoints = _ENDPOINTS.get(str(query.content_type), ("scenes",))
+        records: list[SceneRecord] = []
+        for endpoint in endpoints:
+            records.extend(await self._search_records(endpoint, query.number, headers))
+
+        hit = pick_record(records, query.number, query.file_path)
+        return self._to_metadata(hit) if hit is not None else None
+
+    async def _search(self, query: SearchQuery, options: FetchOptions | None = None) -> str | None:
+        raise NotImplementedError("ThePornDBCrawler overrides fetch()")
 
     async def _scrape(self, url: str, options: FetchOptions | None = None) -> MediaMetadata | None:
+        raise NotImplementedError("ThePornDBCrawler overrides fetch()")
+
+    def _token(self) -> str | None:
         token = self.config.api_token if self.config else None
-        if not token or not url.startswith("gql://scene/"):
-            return None
-
-        scene_id = url.removeprefix("gql://scene/")
-        headers = {"Authorization": f"Bearer {token}"}
-
-        data = await self.client.post_json(
-            self.base_url,
-            json={
-                "query": _FIND_BY_ID_QUERY,
-                "variables": {"id": scene_id},
-            },
-            headers=headers,
-        )
-
-        scene = _gql_field(data, "findScene")
-        if not isinstance(scene, dict):
-            return None
-        return self._scene_to_metadata(scene)
-
-    def _gql_url(self, content_type: ContentType | None) -> str:
-        if content_type:
-            gql_type = _TYPE_FILTER.get(str(content_type))
-            if gql_type:
-                return f"{self.base_url}?type={gql_type}"
-        return self.base_url
+        return token or None
 
     @staticmethod
-    def _scene_to_metadata(scene: dict[str, Any]) -> MediaMetadata:
-        number = scene.get("code") or scene.get("title", "")
+    def _headers(token: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
-        studio = None
-        if isinstance(scene.get("studio"), dict):
-            studio = scene["studio"].get("name")
+    async def _search_records(self, endpoint: str, number: str, headers: dict[str, str]) -> list[SceneRecord]:
+        """检索应答已含详情字段; 结构不符按未命中处理."""
+        query = urlencode({"parse": number, "per_page": _PER_PAGE})
+        payload = await self.client.get_json(f"{self.base_url}/{endpoint}?{query}", headers=headers)
+        return parse_records(payload)
 
-        actors: list[FilmActor] = []
-        for pa in scene.get("performers", []) or []:
-            perf = (pa or {}).get("performer", {}) or {}
-            name = perf.get("name") or pa.get("as", "")
-            if not name:
-                continue
-            gender = _PERFORMER_GENDER.get(str(perf.get("gender") or ""))
-            actors.append(FilmActor(name=name, gender=gender or ActorGender.UNKNOWN))
+    async def _fingerprint(self, file_hash: str, headers: dict[str, str]) -> SceneRecord | None:
+        payload = await self.client.get_json(f"{self.base_url}/scenes/hash/{file_hash}", headers=headers)
+        data = payload.get("data") if isinstance(payload, dict) else None
+        return SceneRecord.model_validate(data) if isinstance(data, dict) else None
 
-        tags = [t.get("name", "") for t in (scene.get("tags") or []) if t.get("name")]
-
-        images = scene.get("images") or []
-        thumb_url = images[0]["url"] if images else None
-
+    @staticmethod
+    def _to_metadata(record: SceneRecord) -> MediaMetadata:
+        """条目 → 元数据. `number` 取站点 external_id: 它才是这部片在站上的键."""
+        actors = [FilmActor(name=perf.name, gender=_gender_of(perf)) for perf in record.performers if perf.name]
         return MediaMetadata(
-            number=number,
-            title=scene.get("title") or None,
+            number=record.external_id or record.title,
+            title=record.title or None,
             actors=actors,
-            studio=studio,
-            release=scene.get("date") or None,
-            runtime=_runtime_minutes(scene.get("duration")),
-            tags=tags,
-            directors=[scene["director"]] if scene.get("director") else [],
-            plot=scene.get("details") or None,
-            thumb_urls=[thumb_url] if thumb_url else [],
-            external_id=scene.get("id") or None,
-            source_url=f"https://theporndb.net/scenes/{scene['id']}" if scene.get("id") else None,
+            studio=record.site.name if record.site else None,
+            release=record.date or None,
+            runtime=_runtime_minutes(record.duration),
+            tags=[tag.name for tag in record.tags if tag.name],
+            directors=[d.name for d in record.directors if d.name],
+            plot=record.description or None,
+            poster_urls=_poster_urls(record),
+            thumb_urls=_thumb_urls(record),
+            score=record.rating or None,
+            external_id=record.id or None,
+            source_url=_source_url(record),
         )
 
 
-def pick_scene(results: object, number: str) -> dict[str, Any] | None:
+def pick_record(records: list[SceneRecord], number: str, file_path: str | None) -> SceneRecord | None:
     """检索结果 → 命中的条目; 确认不了返回 None, 不回退首条.
 
-    ``code`` 与入参按同一番号判定, 欧美日期号的两种年份写法等价, 命中取应答里的首条.
-    欧美条目的 ``code`` 是 ``studio:title-slug``, 与文件名番号不同构, 这类日期号按
-    片商 + 发布日期确认, 只认唯一命中. ``KIN8-####`` 按站内 4 位 id 判定.
+    `external_id` 与入参按同一番号判定 (欧美日期号的两种年份写法等价). 欧美条目的 `external_id`
+    是站内自己的键, 与文件名番号不同构, 因此这类按片商 + 发布日期确认, 只认唯一命中; 同厂同日出现多条
+    时用文件名做包含性校验挑出唯一一条, 仍不唯一即视为未命中.
     """
-    scenes = [item for item in results if isinstance(item, dict)] if isinstance(results, list) else []
+    for record in records:
+        if record.external_id and is_same_number(record.external_id, number):
+            return record
+
     kin8_id = kin8_movie_id(number)
-    for scene in scenes:
-        code = scene.get("code")
-        if not isinstance(code, str) or not code:
-            continue
-        if is_same_number(code, number):
-            return scene
-        if kin8_id is not None and _is_kin8_scene(scene, code, kin8_id):
-            return scene
+    if kin8_id is not None:
+        for record in records:
+            if _is_kin8_record(record, kin8_id):
+                return record
 
-    western = parse_western_number(number)
-    if western is None:
-        return None
-    hits = [
-        scene
-        for scene in scenes
-        if _scene_date(scene) == western.date and fold_studio(_scene_studio(scene)) == western.studio
-    ]
-    return hits[0] if len(hits) == 1 else None
-
-
-def pick_fingerprint_scene(results: object) -> dict[str, Any] | None:
-    """批量指纹应答 → 首条条目; 只发一个指纹, 因此只看外层第一组.
-
-    上游把内外两层都声明为非空, TPDB 的兼容实现两层都可空, 逐层按可空展开,
-    结构不符或没有命中都返回 None.
-    """
-    groups = _as_list(results)
-    if not groups:
-        return None
-    for scene in _as_list(groups[0]):
-        if isinstance(scene, dict):
-            return scene
+    candidates = match_candidates(records, number)
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        return narrow_by_title(candidates, file_path)
     return None
 
 
-def _as_list(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
+def match_candidates(records: list[SceneRecord], number: str) -> list[SceneRecord]:
+    """按片商与发布日期筛出的同日同厂候选; 入参不是欧美日期号时为空."""
+    western = parse_western_number(number)
+    if western is None:
+        return []
+    return [
+        record
+        for record in records
+        if record.date == western.date and fold_studio(record.site.name if record.site else "") == western.studio
+    ]
 
 
-def _is_kin8_scene(scene: dict[str, Any], code: str, kin8_id: str) -> bool:
-    return fold_number(code) == kin8_id and fold_studio(_scene_studio(scene)) == _KIN8_STUDIO
+def narrow_by_title(candidates: list[SceneRecord], file_path: str | None) -> SceneRecord | None:
+    """用文件名消歧: 候选标题的每个词元都出现在路径里才算对上, 只取唯一一条.
+
+    标题不从文件名提取 — 欧美标题没有可用的统一形态 — 这里只做包含性校验: 候选标题的每个词元
+    都必须在路径里出现, 因此纯日期号的文件名对不上任何标题, 不会被凭空认领.
+    """
+    if not file_path:
+        return None
+    haystack = _tokens(file_path)
+    verified = [c for c in candidates if _tokens(c.title) and all(t in haystack for t in _tokens(c.title))]
+    return verified[0] if len(verified) == 1 else None
 
 
-def _scene_studio(scene: dict[str, Any]) -> str:
-    studio = scene.get("studio")
-    name = studio.get("name") if isinstance(studio, dict) else None
-    return name if isinstance(name, str) else ""
+def _is_kin8_record(record: SceneRecord, kin8_id: str) -> bool:
+    """kin8 条目的 external_id 是站内 4 位 id; 他厂会用同一个数字当番号, 因此必须同时限定片商."""
+    return (
+        fold_number(record.external_id) == kin8_id
+        and fold_studio(record.site.name if record.site else "") == _KIN8_STUDIO
+    )
 
 
-def _scene_date(scene: dict[str, Any]) -> str:
-    date = scene.get("date")
-    return date if isinstance(date, str) else ""
+def _gender_of(perf: object) -> ActorGender:
+    """站点把性别写在 `extra.gender`, 首字母大写; 缺省与未知取值一律 unknown."""
+    extra = getattr(perf, "extra", None)
+    raw = extra.gender if extra is not None else ""
+    return _PERFORMER_GENDER.get(str(raw).casefold(), ActorGender.UNKNOWN)
 
 
 def _runtime_minutes(duration: object) -> int | None:
@@ -287,14 +202,44 @@ def _runtime_minutes(duration: object) -> int | None:
     return duration // 60
 
 
-def _scene_url(scene: dict[str, Any] | None) -> str | None:
-    scene_id = scene.get("id") if scene is not None else None
-    return f"gql://scene/{scene_id}" if isinstance(scene_id, str) and scene_id else None
+def _poster_urls(record: SceneRecord) -> list[str]:
+    """竖版海报优先, 退回横版封面."""
+    for candidate in (_media_url(record.posters), record.poster, record.image):
+        if candidate:
+            return [candidate]
+    return []
 
 
-def _gql_field(payload: object, key: str) -> object:
-    """取 GraphQL 应答的 ``data.<key>``; 结构不符返回 None."""
-    if not isinstance(payload, dict):
+def _thumb_urls(record: SceneRecord) -> list[str]:
+    """横版背景图最小尺寸; 没有背景图时不退回别的尺寸, 它们是同一张图的不同裁切."""
+    url = _media_url(record.background, prefer="small")
+    return [url] if url else []
+
+
+def _media_url(media: object, prefer: str = "large") -> str:
+    """多尺寸媒体的某一档; 优先档缺失时退回其余档, 都没有则为空串."""
+    if media is None:
+        return ""
+    values = [getattr(media, name, "") for name in (prefer, "full", "large", "medium", "small")]
+    return next((url for url in values if url), "")
+
+
+def _source_url(record: SceneRecord) -> str | None:
+    """浏览器可读的详情页; 路径段取自条目所在的池, 键优先用 slug."""
+    key = record.slug or record.id
+    if not key:
         return None
-    data = payload.get("data")
-    return data.get(key) if isinstance(data, dict) else None
+    segment = _PAGE_SEGMENT.get(record.type.casefold(), "scenes")
+    return f"{_PAGE_BASE}/{segment}/{key}"
+
+
+def _tokens(text: str) -> set[str]:
+    """比对用的词元: 折叠大小写与重音, 丢弃单字符与纯数字段以外的噪声."""
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    return {token for token in re.split(r"[^a-z0-9]+", folded) if len(token) > 1}
+
+
+_PAGE_SEGMENT: dict[str, str] = {"movie": "movies", "scene": "scenes", "jav": "jav"}
+
+#: REST 搜索端点的 per_page 上限是 25, 单页足够: 精确番号恒在第 1 页首条, 日期号落在同页前十条.
+_PER_PAGE = 25

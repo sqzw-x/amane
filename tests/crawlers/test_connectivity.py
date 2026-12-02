@@ -391,62 +391,48 @@ async def test_prestige_probe_targets_the_scrape_entry() -> None:
     assert [call[1] for call in web.calls] == [f"{base}/api/sku/item/{_PROBE_SKU}"]
 
 
-_ThePornDBCases: list[
-    tuple[
-        str | None,
-        dict[str, object] | None,
-        ConnectivityStatus,
-        FailureReason | None,
-        SkipReason | None,
-        str | None,
-        int | None,
-    ]
-] = [
+_PROBE_PATH = "/auth/user"
+
+
+def _theporndb_probe_url() -> str:
+    return f"{ThePornDBCrawler.profile().base_url}{_PROBE_PATH}"
+
+
+_ThePornDBCases: list[tuple[str | None, _Resp | Exception, ConnectivityStatus, SkipReason | None]] = [
     # 没配 token: 不探测, 也不计入失败; 说明里只写缺少的配置项名 (界面原样渲染, 不翻译).
-    (None, None, ConnectivityStatus.SKIPPED, None, SkipReason.MISSING_CREDENTIAL, "api_token", None),
-    # GraphQL 层报错: 状态码 200 不是失败原因 (因此不给 http_status), 原因由枚举表达, 上游的错误文本
-    # 作为可行动信息进 detail.
+    (None, _Resp("{}"), ConnectivityStatus.SKIPPED, SkipReason.MISSING_CREDENTIAL),
+    # 凭据可用: 结论落在探测地址上.
+    ("token", _Resp("{}"), ConnectivityStatus.OK, None),
+    # 凭据失效: 401 是「配了但不对」, 与缺凭据区分.
     (
         "token",
-        {"errors": [{"message": "boom"}]},
+        RequestError(
+            _theporndb_probe_url(),
+            RequestFailure(kind=FailureKind.HTTP_STATUS, status=401, message="HTTP 401"),
+        ),
         ConnectivityStatus.FAILED,
-        FailureReason.API_ERROR,
-        None,
-        "boom",
         None,
     ),
-    # 正常应答: 结论落在探测地址上.
-    ("token", {"data": None}, ConnectivityStatus.OK, None, None, None, 200),
 ]
 
 
 @pytest.mark.asyncio(loop_scope="function")
-@pytest.mark.parametrize(
-    ("token", "payload", "status", "reason", "skip_reason", "detail", "http_status"), _ThePornDBCases
-)
+@pytest.mark.parametrize(("token", "response", "status", "skip_reason"), _ThePornDBCases)
 async def test_theporndb_probe_states(
     token: str | None,
-    payload: dict[str, object] | None,
+    response: _Resp | Exception,
     status: ConnectivityStatus,
-    reason: FailureReason | None,
     skip_reason: SkipReason | None,
-    detail: str | None,
-    http_status: int | None,
 ) -> None:
-    base = ThePornDBCrawler.profile().base_url
-    web = _FakeWeb({}, default=_Resp("{}", payload=payload))
+    probe_url = _theporndb_probe_url()
+    web = _FakeWeb({}, default=response)
     crawler = ThePornDBCrawler(HttpClient(web=cast("WebClient", web)), config=SiteConfig(api_token=token))
 
     outcome = await crawler.check_connectivity()
 
-    assert (outcome.status, outcome.reason, outcome.skip_reason, outcome.detail) == (
-        status,
-        reason,
-        skip_reason,
-        detail,
-    )
-    assert (outcome.url, outcome.http_status) == (base if token else None, http_status)
-    assert [call[1] for call in web.calls] == ([base] if token else [])
+    assert (outcome.status, outcome.skip_reason) == (status, skip_reason)
+    assert outcome.url == (probe_url if token else None)
+    assert [call[1] for call in web.calls] == ([probe_url] if token else [])
 
 
 _OfficialCases: list[tuple[dict[str, Manufacturer], str]] = [

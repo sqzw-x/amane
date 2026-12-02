@@ -65,9 +65,9 @@
 
 **heyzo.com** — 单厂牌无码自营, 无码路由成员。番号 `HEYZO-NNNN`, 站内 id 严格 4 位补零, 少位或多位都不拼地址; 旧路径 `/moviepages/<id>/index.html` 一律 301 到 `/movie/<id>`。站点在 Cloudflare 后但**不做挑战**: 缺 `Accept` 头时 Apache 直接回 404, 补上即 200, 判定浏览器与否只看这一个头。页无 JSON-LD, 标题 / 简介 / 封面 / 预告片取 `og:`, 出演与日期 / 标签按「标签文字 + 相邻兄弟」定位, **不锚定带构建哈希的 CSS-module 类名**; 新条目把「配信日」换成「配信期間」(区间)。未知 id 的 404 页也带 `og:title` / `og:description`, 因此以只有条目页才有的 `og:image` 判定命中。预告片是 HLS 单档; 页内无时长字段, `runtime` 恒为空。
 
-**kin8tengoku.com** — 单厂牌, 不纳入默认表. 番号 `KIN8-####` 的类型归欧美链 (第一源 theporndb, 按 4 位 `movie_id` 对齐), `release` 恒为空; 番号须带 `kin8` / `kin8tengoku` 前缀, 数字段 1–9999 补零为 4 位拼详情页, 越界或无前缀不发 HTTP. 页是 Next.js 应用, 可解析的只剩 `og:` 元标签与 CSS-module 类名.
+**kin8tengoku.com** — 单厂牌, 不纳入默认表. 番号 `KIN8-####` 的类型归欧美链 (第一源 theporndb, 按 4 位 `movie_id` 对齐其 `external_id`), `release` 恒为空; 番号须带 `kin8` / `kin8tengoku` 前缀, 数字段 1–9999 补零为 4 位拼详情页, 越界或无前缀不发 HTTP. 页是 Next.js 应用, 可解析的只剩 `og:` 元标签与 CSS-module 类名.
 
-**theporndb.net** — 未登录跳转 `/login`; 无 token 时影片 / 演员爬虫都直接 `None`. 欧美路由第一, 与影片共用 `site_config.api_token`. 欧美条目 `code` 是 `studio:title-slug`, 与文件名番号不同构, 日期号 (`Studio.YY.MM.DD`) 按片商 + 发布日期确认. GraphQL 面是自研的 stash-box 兼容层, 可空标注与上游不一致: 请求按上游最严的形态构造, 应答按最宽松的形态解析.
+**theporndb.net** — 欧美路由第一, 与演员爬虫共用 `site_config.api_token`; 无 token 时两者都直接 `None`. 影片走 REST (`api.theporndb.net`, 规格在 `/specs`), 演员仍走 GraphQL: 性别与合并目标只有 GraphQL 给得出. 检索端点与条目所在的池一一对应 (`/jav` / `/movies` / `/scenes`), 同一条目只存在一个池里, 因此按 `content_type` 只发判定得了的端点; 唯欧美日期号要同时查 movie 与 scene 两池, 同厂同日两边各有一条, 只查一池会命中错的那条. 日期号 (`Studio.YY.MM.DD`) 按片商 + 发布日期确认, 同厂同日多条时再用文件名做标题包含性校验消歧, 仍不唯一即视为未命中. 检索应答已含全部详情字段, 不按 id 再取一次; 指纹只覆盖 scene 池 (Movie / JAV 的 hash 端点回 404). 探测走 `/auth/user`: REST 根路径回 403, 不能作入口.
 
 **official** — Will / Outvision 官网集群; 前缀对不上不发 HTTP.
 
