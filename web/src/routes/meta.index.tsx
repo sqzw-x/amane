@@ -243,6 +243,9 @@ function MetaIndexPage() {
     ...filterParams,
   };
 
+  // 可见集合的标识: 由列表请求本身派生, 新增筛选项时不必记得同步这里.
+  const selectionScope = JSON.stringify(listQueryParams);
+
   const isList = search.view === "list";
   const { data: semanticStatus, refetch: refetchSemanticStatus } =
     useQuery(semanticStatusOptions());
@@ -728,7 +731,7 @@ function MetaIndexPage() {
         </Alert>
       ) : isList ? (
         <MetaTable
-          key={listLimit}
+          selectionScope={selectionScope}
           items={listQuery.data?.items ?? []}
           isLoading={!seedReady || listQuery.isLoading}
           total={total}
