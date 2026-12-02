@@ -25,7 +25,7 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   batchMetadataMutation,
@@ -45,6 +45,7 @@ import { SortableTh } from "@/components/common/sortable-th";
 import { SelectionBar } from "@/components/common/selection-bar";
 import { MergeNotice } from "@/components/media/merge-notice";
 import { useFavoritePending } from "@/hooks/use-favorite-pending";
+import { useLatestRef } from "@/hooks/use-latest-ref";
 import { useIdSelection } from "@/hooks/use-id-selection";
 import { useResizableColumns } from "@/hooks/use-resizable-columns";
 import { extractErrorMessage } from "@/lib/api-error";
@@ -102,6 +103,169 @@ const COLUMN_VISIBLE_FROM: Partial<Record<MetaTableColumnKey, MantineBreakpoint>
 };
 
 const CELL_OVERFLOW = { overflow: "hidden", maxWidth: 0 } as const;
+
+/**
+ * 单行. 收藏切换后列表重新取数, 未变行因 structuralSharing 保持对象引用, memo 后只重绘被点的那行.
+ */
+interface MetaTableRowProps {
+  item: MetadataListItem;
+  selected: boolean;
+  favoritePending: boolean;
+  mergePending: boolean;
+  onToggleOne: (id: number) => void;
+  onToggleFavorite: (item: MetadataListItem) => void;
+  onScrape: (number: string, useCache: CacheKind[]) => void;
+  onMerge: (item: MetadataListItem) => void;
+  onDelete: (id: number) => void;
+}
+
+const MetaTableRow = memo(function MetaTableRow({
+  item,
+  selected,
+  favoritePending,
+  mergePending,
+  onToggleOne,
+  onToggleFavorite,
+  onScrape,
+  onMerge,
+  onDelete,
+}: MetaTableRowProps) {
+  const { t } = useTranslation(["metadata", "common"]);
+  return (
+    <Table.Tr bg={selected ? "var(--mantine-color-blue-light)" : undefined}>
+      <Table.Td>
+        <Checkbox checked={selected} onChange={() => onToggleOne(item.id)} />
+      </Table.Td>
+      {SORTABLE_COLUMNS.map((field) => {
+        const value = cellValue(item, field);
+        return (
+          <Table.Td key={field} style={CELL_OVERFLOW} visibleFrom={COLUMN_VISIBLE_FROM[field]}>
+            {field === "number" ? (
+              /* flex 容器不用 CELL_OVERFLOW 的 maxWidth: 0, 否则 VR 标识也被裁掉. */
+              <Group gap={4} wrap="nowrap" style={{ overflow: "hidden" }}>
+                <Link
+                  to="/meta/$metadataId"
+                  params={{ metadataId: String(item.id) }}
+                  style={{
+                    textDecoration: "none",
+                    minWidth: 0,
+                    flex: "0 1 auto",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Text component="span" size="sm" ff="monospace" truncate title={value}>
+                    {value}
+                  </Text>
+                </Link>
+                {item.vr && <VrBadge />}
+              </Group>
+            ) : (
+              <Text size="sm" truncate title={value || undefined}>
+                {value}
+              </Text>
+            )}
+          </Table.Td>
+        );
+      })}
+      <Table.Td style={CELL_OVERFLOW} visibleFrom={COLUMN_VISIBLE_FROM.score}>
+        {item.score != null && (
+          <Badge variant="light" color="yellow">
+            {item.score.toFixed(2)}
+          </Badge>
+        )}
+      </Table.Td>
+      <Table.Td>
+        {/* 窄屏动作列只容得下一个按钮, 全部动作移入菜单. */}
+        <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
+          <HintedActionIcon
+            variant="subtle"
+            color={item.is_favorite ? "yellow" : "gray"}
+            loading={favoritePending}
+            aria-pressed={item.is_favorite}
+            label={item.is_favorite ? t("favorite.remove") : t("favorite.add")}
+            onClick={() => void onToggleFavorite(item)}
+          >
+            {item.is_favorite ? <IconStar size={16} fill="currentColor" /> : <IconStar size={16} />}
+          </HintedActionIcon>
+          <Menu shadow="md" position="bottom-start">
+            <Menu.Target>
+              <HintedActionIcon variant="subtle" label={t("actions.scrape")}>
+                <IconRefresh size={16} />
+              </HintedActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <ScrapeMenuItems onScrape={(useCache) => onScrape(item.number, useCache)} />
+            </Menu.Dropdown>
+          </Menu>
+          <HintedActionIcon
+            variant="subtle"
+            label={t("manage.merge")}
+            disabled={mergePending}
+            onClick={() => void onMerge(item)}
+          >
+            <IconArrowMerge size={16} />
+          </HintedActionIcon>
+          <HintedActionIcon
+            variant="subtle"
+            color="red"
+            label={t("common:actions.delete")}
+            onClick={() => void onDelete(item.id)}
+          >
+            <IconTrash size={16} />
+          </HintedActionIcon>
+        </Group>
+        {/* Menu 不接受 visibleFrom / hiddenFrom, 显隐由外层 Box 承担. */}
+        <Box hiddenFrom="sm" style={{ display: "flex", justifyContent: "flex-end" }}>
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon size="sm" variant="subtle" aria-label={t("columns.actions")}>
+                <IconDots size={14} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item
+                leftSection={
+                  item.is_favorite ? (
+                    <IconStarOff size={14} />
+                  ) : (
+                    <IconStar size={14} fill="currentColor" />
+                  )
+                }
+                onClick={() => void onToggleFavorite(item)}
+              >
+                {item.is_favorite ? t("favorite.remove") : t("favorite.add")}
+              </Menu.Item>
+              <Menu.Sub>
+                <Menu.Sub.Target>
+                  <Menu.Sub.Item leftSection={<IconRefresh size={14} />}>
+                    {t("actions.scrape")}
+                  </Menu.Sub.Item>
+                </Menu.Sub.Target>
+                <Menu.Sub.Dropdown>
+                  <ScrapeMenuItems onScrape={(useCache) => onScrape(item.number, useCache)} />
+                </Menu.Sub.Dropdown>
+              </Menu.Sub>
+              <Menu.Item
+                leftSection={<IconArrowMerge size={14} />}
+                disabled={mergePending}
+                onClick={() => void onMerge(item)}
+              >
+                {t("manage.merge")}
+              </Menu.Item>
+              <Menu.Item
+                color="red"
+                leftSection={<IconTrash size={14} />}
+                onClick={() => void onDelete(item.id)}
+              >
+                {t("common:actions.delete")}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        </Box>
+      </Table.Td>
+    </Table.Tr>
+  );
+});
 
 export interface MetaTableProps {
   items: MetadataListItem[];
@@ -183,12 +347,17 @@ export function MetaTable({
   }
   const pageIds = items.map((i) => i.id);
   const { selected, selectedIds, toggleOne, toggleAll, isAllSelected, clear } = useIdSelection();
+  // 合并需要最新的已选集, 但用 state 做依赖会让行内回调每次渲染都换新, 击穿行的 memo.
+  const selectedIdsRef = useLatestRef(selectedIds);
   const [tagModalOpen, setTagModalOpen] = useState(false);
   const [tagIds, setTagIds] = useState<string[]>([]);
 
   const { data: userTags } = useQuery(listFacetsOptions(USER_TAG_FACET_LIST));
 
-  const invalidate = () => void queryClient.invalidateQueries({ queryKey: listMetadataQueryKey() });
+  const invalidate = useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: listMetadataQueryKey() }),
+    [queryClient],
+  );
 
   const scrapeOne = useMutation(submitTaskMutation());
   const deleteOne = useMutation({
@@ -246,6 +415,8 @@ export function MetaTable({
 
   /** 行内星标: loading 按条目 id 归属, 不阻塞同页其它行. */
   const rowFavorite = useMutation({ ...batchMetadataMutation(), onError: favoriteFail });
+  // mutation 实例每次渲染都是新对象; 用 ref 持有才能让行回调保持稳定, 不击穿行的 memo.
+  const rowFavoriteRef = useLatestRef(rowFavorite);
   const { pendingIds: favoritePendingIds, run: runFavorite } = useFavoritePending();
 
   /** 批量按钮: 独立实例, 只让批量按钮进入 loading. */
@@ -261,14 +432,17 @@ export function MetaTable({
     onError: favoriteFail,
   });
 
-  function toggleFavorite(item: MetadataListItem) {
-    void runFavorite(item.id, async () => {
-      await rowFavorite.mutateAsync({
-        body: { ids: [item.id], action: item.is_favorite ? "unfavorite" : "favorite" },
+  const toggleFavorite = useCallback(
+    (item: MetadataListItem) => {
+      void runFavorite(item.id, async () => {
+        await rowFavoriteRef.current.mutateAsync({
+          body: { ids: [item.id], action: item.is_favorite ? "unfavorite" : "favorite" },
+        });
+        invalidate();
       });
-      invalidate();
-    });
-  }
+    },
+    [runFavorite, rowFavoriteRef, invalidate],
+  );
 
   async function handleBatchDelete() {
     const ok = await confirm({
@@ -280,15 +454,19 @@ export function MetaTable({
     batchDelete.mutate({ body: { ids: selectedIds, action: "delete" } });
   }
 
-  async function handleDeleteOne(metadataId: number) {
-    const ok = await confirm({
-      title: t("common:actions.delete"),
-      message: t("confirmDelete", { id: metadataId }),
-      confirmLabel: t("common:actions.delete"),
-    });
-    if (!ok) return;
-    deleteOne.mutate({ path: { metadata_id: metadataId } });
-  }
+  const handleDeleteOne = useCallback(
+    async (metadataId: number) => {
+      const ok = await confirm({
+        title: t("common:actions.delete"),
+        message: t("confirmDelete", { id: metadataId }),
+        confirmLabel: t("common:actions.delete"),
+      });
+      if (!ok) return;
+      deleteOne.mutate({ path: { metadata_id: metadataId } });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [t, deleteOne.mutate],
+  );
 
   const batchTags = useMutation({
     ...batchMetadataUserTagsMutation(),
@@ -330,6 +508,8 @@ export function MetaTable({
       }),
   });
 
+  const mergeEntriesRef = useLatestRef(mergeEntries);
+
   const busy =
     batchScrape.isPending ||
     batchDelete.isPending ||
@@ -337,39 +517,51 @@ export function MetaTable({
     batchTags.isPending ||
     mergeEntries.isPending;
 
-  async function handleMergeEntries(target: MetadataListItem) {
-    const sourceIds = selectedIds.filter((id) => id !== target.id);
-    if (sourceIds.length === 0) {
-      notifications.show({
-        message: t("manage.mergeNeedSources"),
-        color: "yellow",
+  const handleMergeEntries = useCallback(
+    async (target: MetadataListItem) => {
+      const sourceIds = selectedIdsRef.current.filter((id) => id !== target.id);
+      if (sourceIds.length === 0) {
+        notifications.show({
+          message: t("manage.mergeNeedSources"),
+          color: "yellow",
+        });
+        return;
+      }
+      const result = await confirmWithCheckbox({
+        title: t("manage.mergeConfirm"),
+        message: (
+          <MergeNotice
+            lead={t("manage.mergeEntriesLead", { count: sourceIds.length, number: target.number })}
+            items={[
+              t("manage.mergeEntriesKeep"),
+              t("manage.mergeEntriesRaw"),
+              t("manage.mergeEntriesLinks"),
+              t("manage.mergeEntriesDelete"),
+            ]}
+          />
+        ),
+        // 勾选后改走重新刮削: 按当前优先级从 raw 聚合, 目标未锁定字段不再保持不变.
+        checkbox: { label: t("manage.mergeEntriesRescrape") },
+        confirmLabel: t("common:actions.confirm"),
+        danger: false,
+        confirmColor: "orange",
       });
-      return;
-    }
-    const result = await confirmWithCheckbox({
-      title: t("manage.mergeConfirm"),
-      message: (
-        <MergeNotice
-          lead={t("manage.mergeEntriesLead", { count: sourceIds.length, number: target.number })}
-          items={[
-            t("manage.mergeEntriesKeep"),
-            t("manage.mergeEntriesRaw"),
-            t("manage.mergeEntriesLinks"),
-            t("manage.mergeEntriesDelete"),
-          ]}
-        />
-      ),
-      // 勾选后改走重新刮削: 按当前优先级从 raw 聚合, 目标未锁定字段不再保持不变.
-      checkbox: { label: t("manage.mergeEntriesRescrape") },
-      confirmLabel: t("common:actions.confirm"),
-      danger: false,
-      confirmColor: "orange",
-    });
-    if (!result.ok) return;
-    mergeEntries.mutate({
-      body: { target_id: target.id, source_ids: sourceIds, rescrape: result.checked },
-    });
-  }
+      if (!result.ok) return;
+      mergeEntriesRef.current.mutate({
+        body: { target_id: target.id, source_ids: sourceIds, rescrape: result.checked },
+      });
+    },
+    [selectedIdsRef, t, mergeEntriesRef],
+  );
+
+  /** 行内重新刮削: 回调需稳定, 否则 memo 行每次渲染都会换 props. */
+  const scrapeRow = useCallback(
+    (number: string, useCache: CacheKind[]) => {
+      scrapeOne.mutate({ body: { type: "scrape", number, use_cache: useCache } });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scrapeOne.mutate],
+  );
 
   const tagOptions = useMemo(
     () => (userTags?.items ?? []).map((tag) => ({ value: String(tag.id), label: tag.name })),
@@ -506,165 +698,18 @@ export function MetaTable({
           </Table.Thead>
           <Table.Tbody>
             {items.map((item) => (
-              <Table.Tr
+              <MetaTableRow
                 key={item.id}
-                bg={selected.has(item.id) ? "var(--mantine-color-blue-light)" : undefined}
-              >
-                <Table.Td>
-                  <Checkbox checked={selected.has(item.id)} onChange={() => toggleOne(item.id)} />
-                </Table.Td>
-                {SORTABLE_COLUMNS.map((field) => {
-                  const value = cellValue(item, field);
-                  return (
-                    <Table.Td
-                      key={field}
-                      style={CELL_OVERFLOW}
-                      visibleFrom={COLUMN_VISIBLE_FROM[field]}
-                    >
-                      {field === "number" ? (
-                        /* flex 容器不用 CELL_OVERFLOW 的 maxWidth: 0, 否则 VR 标识也被裁掉. */
-                        <Group gap={4} wrap="nowrap" style={{ overflow: "hidden" }}>
-                          <Link
-                            to="/meta/$metadataId"
-                            params={{ metadataId: String(item.id) }}
-                            style={{
-                              textDecoration: "none",
-                              minWidth: 0,
-                              flex: "0 1 auto",
-                              overflow: "hidden",
-                            }}
-                          >
-                            <Text component="span" size="sm" ff="monospace" truncate title={value}>
-                              {value}
-                            </Text>
-                          </Link>
-                          {item.vr && <VrBadge />}
-                        </Group>
-                      ) : (
-                        <Text size="sm" truncate title={value || undefined}>
-                          {value}
-                        </Text>
-                      )}
-                    </Table.Td>
-                  );
-                })}
-                <Table.Td style={CELL_OVERFLOW} visibleFrom={COLUMN_VISIBLE_FROM.score}>
-                  {item.score != null && (
-                    <Badge variant="light" color="yellow">
-                      {item.score.toFixed(2)}
-                    </Badge>
-                  )}
-                </Table.Td>
-                <Table.Td>
-                  {/* 窄屏动作列只容得下一个按钮, 全部动作移入菜单. */}
-                  <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
-                    <HintedActionIcon
-                      variant="subtle"
-                      color={item.is_favorite ? "yellow" : "gray"}
-                      loading={favoritePendingIds.has(item.id)}
-                      aria-pressed={item.is_favorite}
-                      label={item.is_favorite ? t("favorite.remove") : t("favorite.add")}
-                      onClick={() => void toggleFavorite(item)}
-                    >
-                      {item.is_favorite ? (
-                        <IconStar size={16} fill="currentColor" />
-                      ) : (
-                        <IconStar size={16} />
-                      )}
-                    </HintedActionIcon>
-                    <Menu shadow="md" position="bottom-start">
-                      <Menu.Target>
-                        <HintedActionIcon variant="subtle" label={t("actions.scrape")}>
-                          <IconRefresh size={16} />
-                        </HintedActionIcon>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <ScrapeMenuItems
-                          onScrape={(useCache) =>
-                            scrapeOne.mutate({
-                              body: { type: "scrape", number: item.number, use_cache: useCache },
-                            })
-                          }
-                        />
-                      </Menu.Dropdown>
-                    </Menu>
-                    <HintedActionIcon
-                      variant="subtle"
-                      label={t("manage.merge")}
-                      disabled={mergeEntries.isPending}
-                      onClick={() => void handleMergeEntries(item)}
-                    >
-                      <IconArrowMerge size={16} />
-                    </HintedActionIcon>
-                    <HintedActionIcon
-                      variant="subtle"
-                      color="red"
-                      label={t("common:actions.delete")}
-                      onClick={() => void handleDeleteOne(item.id)}
-                    >
-                      <IconTrash size={16} />
-                    </HintedActionIcon>
-                  </Group>
-                  {/* Menu 不接受 visibleFrom / hiddenFrom, 显隐由外层 Box 承担. */}
-                  <Box hiddenFrom="sm" style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <Menu position="bottom-end" withinPortal>
-                      <Menu.Target>
-                        <ActionIcon size="sm" variant="subtle" aria-label={t("columns.actions")}>
-                          <IconDots size={14} />
-                        </ActionIcon>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <Menu.Item
-                          leftSection={
-                            item.is_favorite ? (
-                              <IconStarOff size={14} />
-                            ) : (
-                              <IconStar size={14} fill="currentColor" />
-                            )
-                          }
-                          onClick={() => void toggleFavorite(item)}
-                        >
-                          {item.is_favorite ? t("favorite.remove") : t("favorite.add")}
-                        </Menu.Item>
-                        <Menu.Sub>
-                          <Menu.Sub.Target>
-                            <Menu.Sub.Item leftSection={<IconRefresh size={14} />}>
-                              {t("actions.scrape")}
-                            </Menu.Sub.Item>
-                          </Menu.Sub.Target>
-                          <Menu.Sub.Dropdown>
-                            <ScrapeMenuItems
-                              onScrape={(useCache) =>
-                                scrapeOne.mutate({
-                                  body: {
-                                    type: "scrape",
-                                    number: item.number,
-                                    use_cache: useCache,
-                                  },
-                                })
-                              }
-                            />
-                          </Menu.Sub.Dropdown>
-                        </Menu.Sub>
-                        <Menu.Item
-                          leftSection={<IconArrowMerge size={14} />}
-                          disabled={mergeEntries.isPending}
-                          onClick={() => void handleMergeEntries(item)}
-                        >
-                          {t("manage.merge")}
-                        </Menu.Item>
-                        <Menu.Item
-                          color="red"
-                          leftSection={<IconTrash size={14} />}
-                          onClick={() => void handleDeleteOne(item.id)}
-                        >
-                          {t("common:actions.delete")}
-                        </Menu.Item>
-                      </Menu.Dropdown>
-                    </Menu>
-                  </Box>
-                </Table.Td>
-              </Table.Tr>
+                item={item}
+                selected={selected.has(item.id)}
+                favoritePending={favoritePendingIds.has(item.id)}
+                mergePending={mergeEntries.isPending}
+                onToggleOne={toggleOne}
+                onToggleFavorite={toggleFavorite}
+                onScrape={scrapeRow}
+                onMerge={handleMergeEntries}
+                onDelete={handleDeleteOne}
+              />
             ))}
           </Table.Tbody>
         </Table>

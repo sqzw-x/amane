@@ -31,7 +31,7 @@ import {
 } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
@@ -55,6 +55,7 @@ import { SelectionBar } from "@/components/common/selection-bar";
 import { FacetRulesPanel } from "./facet-rules-panel";
 import { type FacetNamedTarget, useFacetIdentityActions } from "@/hooks/use-facet-identity-actions";
 import { useFavoritePending } from "@/hooks/use-favorite-pending";
+import { useLatestRef } from "@/hooks/use-latest-ref";
 import { useIdSelection } from "@/hooks/use-id-selection";
 import { useResizableColumns } from "@/hooks/use-resizable-columns";
 import { extractErrorMessage } from "@/lib/api-error";
@@ -140,6 +141,222 @@ const SORT_COLUMN_I18N_KEY = exhaustiveRecord<SortableColumn>()({
   has_image: "actors.hasImage",
   updated_at: "columns.updated",
 } as const satisfies Record<SortableColumn, MetadataKey>);
+
+/**
+ * 单行. 收藏切换后列表重新取数, 未变行因 structuralSharing 保持对象引用, memo 后只重绘被点的那行.
+ */
+interface ActorTableRowProps {
+  actor: ActorResponse;
+  favoritePending: boolean;
+  mergePending: boolean;
+  clearing: boolean;
+  onToggleOne: (id: number) => void;
+  onToggleFavorite: (actor: ActorResponse) => void;
+  onRenameActor: (actor: ActorResponse) => void;
+  /** 该行是否选中 (着色与勾选框); 合并的源集合见 selectedSet. */
+  selected: boolean;
+  /** 合并动作需要完整的已选集合, 与 selected 并存. */
+  selectedSet: Set<number>;
+  onMergeActor: (actor: ActorResponse, selected: Set<number>) => void;
+  onClearPerson: (actor: ActorResponse) => void;
+  onDeleteActor: (actor: ActorResponse) => void;
+}
+
+const ActorTableRow = memo(function ActorTableRow({
+  actor,
+  selected,
+  selectedSet,
+  favoritePending,
+  mergePending,
+  clearing,
+  onToggleOne,
+  onToggleFavorite,
+  onRenameActor,
+  onMergeActor,
+  onClearPerson,
+  onDeleteActor,
+}: ActorTableRowProps) {
+  const { t } = useTranslation(["metadata", "common"]);
+  return (
+    <Table.Tr bg={selected ? "var(--mantine-color-blue-light)" : undefined}>
+      <Table.Td>
+        <Checkbox checked={selected} onChange={() => onToggleOne(actor.id)} />
+      </Table.Td>
+      <Table.Td visibleFrom={PHOTO_VISIBLE_FROM}>
+        {actor.image_urls?.[0] ? (
+          <ProxyImage
+            src={proxyImageUrl(actor.image_urls[0]) ?? actor.image_urls[0]}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            alt=""
+            style={{
+              display: "block",
+              width: rem(40),
+              height: rem(40),
+              objectFit: "cover",
+              borderRadius: "var(--mantine-radius-sm)",
+            }}
+            placeholder={
+              <span
+                aria-hidden
+                style={{
+                  display: "block",
+                  width: rem(40),
+                  height: rem(40),
+                  borderRadius: "var(--mantine-radius-sm)",
+                }}
+              />
+            }
+          />
+        ) : (
+          <Text size="xs" c="dimmed">
+            —
+          </Text>
+        )}
+      </Table.Td>
+      <Table.Td style={CELL_OVERFLOW}>
+        <Link
+          to="/actors/$actorId"
+          params={{ actorId: String(actor.id) }}
+          style={{ textDecoration: "none", color: "inherit", display: "block" }}
+        >
+          <Text span c="brand" size="sm" truncate title={actor.name}>
+            {actor.name}
+          </Text>
+        </Link>
+      </Table.Td>
+      <Table.Td style={CELL_OVERFLOW}>
+        <Badge
+          size="sm"
+          variant={actor.gender === "unknown" ? "outline" : "light"}
+          color={actor.gender === "unknown" ? "gray" : undefined}
+        >
+          {t(GENDER_I18N_KEY[actor.gender ?? "unknown"])}
+        </Badge>
+      </Table.Td>
+      {SORTABLE_COLUMNS.filter((f) => f !== "name").map((field) => {
+        const raw = cellValue(actor, field);
+        const age = field === "birthday" && actor.birthday ? ageFromBirthday(actor.birthday) : null;
+        const value =
+          field === "birthday" && raw && age != null
+            ? t("actors.birthdayWithAge", { date: raw, age })
+            : raw;
+        return (
+          <Table.Td key={field} style={CELL_OVERFLOW} visibleFrom={COLUMN_VISIBLE_FROM[field]}>
+            {field === "count" ? (
+              <Badge variant="light">{actor.count}</Badge>
+            ) : (
+              <Text size="sm" truncate title={value || undefined}>
+                {value || "—"}
+              </Text>
+            )}
+          </Table.Td>
+        );
+      })}
+      <Table.Td>
+        {/* 窄屏动作列只容得下一个按钮, 四个动作移入菜单. */}
+        <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
+          <HintedActionIcon
+            variant="subtle"
+            color={actor.is_favorite ? "yellow" : "gray"}
+            loading={favoritePending}
+            aria-pressed={actor.is_favorite}
+            label={actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
+            onClick={() => onToggleFavorite(actor)}
+          >
+            {actor.is_favorite ? (
+              <IconStar size={16} fill="currentColor" />
+            ) : (
+              <IconStar size={16} />
+            )}
+          </HintedActionIcon>
+          <HintedActionIcon
+            variant="subtle"
+            label={t("common:actions.edit")}
+            onClick={() => onRenameActor(actor)}
+          >
+            <IconPencil size={16} />
+          </HintedActionIcon>
+          <HintedActionIcon
+            variant="subtle"
+            label={t("manage.merge")}
+            disabled={mergePending}
+            onClick={() => void onMergeActor(actor, selectedSet)}
+          >
+            <IconArrowMerge size={16} />
+          </HintedActionIcon>
+          <HintedActionIcon
+            variant="subtle"
+            label={t("actors.clearPerson")}
+            disabled={clearing}
+            onClick={() => void onClearPerson(actor)}
+          >
+            <IconEraser size={16} />
+          </HintedActionIcon>
+          <HintedActionIcon
+            variant="subtle"
+            color="red"
+            label={t("common:actions.delete")}
+            onClick={() => void onDeleteActor(actor)}
+          >
+            <IconTrash size={16} />
+          </HintedActionIcon>
+        </Group>
+        {/* Menu 不接受 visibleFrom / hiddenFrom, 显隐由外层 Box 承担. */}
+        <Box hiddenFrom="sm" style={{ display: "flex", justifyContent: "flex-end" }}>
+          <Menu position="bottom-end" withinPortal>
+            <Menu.Target>
+              <ActionIcon size="sm" variant="subtle" aria-label={t("columns.actions")}>
+                <IconDots size={14} />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Item
+                leftSection={
+                  actor.is_favorite ? (
+                    <IconStarOff size={14} />
+                  ) : (
+                    <IconStar size={14} fill="currentColor" />
+                  )
+                }
+                onClick={() => onToggleFavorite(actor)}
+              >
+                {actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconPencil size={14} />}
+                onClick={() => onRenameActor(actor)}
+              >
+                {t("common:actions.edit")}
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconArrowMerge size={14} />}
+                disabled={mergePending}
+                onClick={() => void onMergeActor(actor, selectedSet)}
+              >
+                {t("manage.merge")}
+              </Menu.Item>
+              <Menu.Item
+                leftSection={<IconEraser size={14} />}
+                disabled={clearing}
+                onClick={() => void onClearPerson(actor)}
+              >
+                {t("actors.clearPerson")}
+              </Menu.Item>
+              <Menu.Item
+                color="red"
+                leftSection={<IconTrash size={14} />}
+                onClick={() => void onDeleteActor(actor)}
+              >
+                {t("common:actions.delete")}
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        </Box>
+      </Table.Td>
+    </Table.Tr>
+  );
+});
 
 export interface ActorTableProps {
   items: ActorResponse[];
@@ -251,11 +468,15 @@ export function ActorTable({
       color: "red",
     });
 
-  const invalidateActors = () =>
-    void queryClient.invalidateQueries({ queryKey: listActorsQueryKey() });
+  const invalidateActors = useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: listActorsQueryKey() }),
+    [queryClient],
+  );
 
   /** 行内星标: loading 按演员 id 归属, 不阻塞同页其它行. */
   const rowFavorite = useMutation({ ...batchActorsMutation(), onError: favoriteFail });
+  // mutation 实例每次渲染都是新对象; 用 ref 持有才能让行回调保持稳定, 不击穿行的 memo.
+  const rowFavoriteRef = useLatestRef(rowFavorite);
   const { pendingIds: favoritePendingIds, run: runFavorite } = useFavoritePending();
 
   /** 批量按钮: 独立实例, 只让批量按钮进入 loading. */
@@ -271,14 +492,17 @@ export function ActorTable({
     onError: favoriteFail,
   });
 
-  function toggleFavorite(actor: ActorResponse) {
-    void runFavorite(actor.id, async () => {
-      await rowFavorite.mutateAsync({
-        body: { ids: [actor.id], action: actor.is_favorite ? "unfavorite" : "favorite" },
+  const toggleFavorite = useCallback(
+    (actor: ActorResponse) => {
+      void runFavorite(actor.id, async () => {
+        await rowFavoriteRef.current.mutateAsync({
+          body: { ids: [actor.id], action: actor.is_favorite ? "unfavorite" : "favorite" },
+        });
+        invalidateActors();
       });
-      invalidateActors();
-    });
-  }
+    },
+    [runFavorite, rowFavoriteRef, invalidateActors],
+  );
 
   const batchTags = useMutation({
     ...batchActorUserTagsMutation(),
@@ -387,57 +611,79 @@ export function ActorTable({
     }
   }
 
-  async function handleClearPerson(
-    ids: number[],
-    opts?: { name?: string; clearSelection?: boolean },
-  ) {
-    if (ids.length === 0) return;
-    const ok = await confirm({
-      title: t("actors.clearPerson"),
-      message: (
-        <ClearPersonNotice
-          first={
-            ids.length === 1 && opts?.name
-              ? t("actors.clearPersonFields", { name: opts.name })
-              : t("actors.batchClearPersonFields", { count: ids.length })
-          }
-        />
-      ),
-      confirmLabel: t("actors.clearPerson"),
-    });
-    if (!ok) return;
-    setBatchClearing(true);
-    try {
-      const { data } = await batchActors({
-        body: { ids, action: "clear_person" },
-        throwOnError: true,
+  const handleClearPerson = useCallback(
+    async (ids: number[], opts?: { name?: string; clearSelection?: boolean }) => {
+      if (ids.length === 0) return;
+      const ok = await confirm({
+        title: t("actors.clearPerson"),
+        message: (
+          <ClearPersonNotice
+            first={
+              ids.length === 1 && opts?.name
+                ? t("actors.clearPersonFields", { name: opts.name })
+                : t("actors.batchClearPersonFields", { count: ids.length })
+            }
+          />
+        ),
+        confirmLabel: t("actors.clearPerson"),
       });
-      if ((data.cleared ?? 0) > 0) {
-        notifications.show({
-          message:
-            ids.length === 1
-              ? t("actors.clearPersonDone")
-              : t("actors.batchClearPersonDone", { count: data.cleared ?? 0 }),
-          color: "blue",
+      if (!ok) return;
+      setBatchClearing(true);
+      try {
+        const { data } = await batchActors({
+          body: { ids, action: "clear_person" },
+          throwOnError: true,
         });
-        if (opts?.clearSelection) clear();
-        void queryClient.invalidateQueries({ queryKey: listActorsQueryKey() });
-      }
-      if ((data.missing ?? 0) > 0) {
+        if ((data.cleared ?? 0) > 0) {
+          notifications.show({
+            message:
+              ids.length === 1
+                ? t("actors.clearPersonDone")
+                : t("actors.batchClearPersonDone", { count: data.cleared ?? 0 }),
+            color: "blue",
+          });
+          if (opts?.clearSelection) clear();
+          void queryClient.invalidateQueries({ queryKey: listActorsQueryKey() });
+        }
+        if ((data.missing ?? 0) > 0) {
+          notifications.show({
+            message: t("actors.batchClearPersonFailed", { count: data.missing ?? 0 }),
+            color: "red",
+          });
+        }
+      } catch (err) {
         notifications.show({
-          message: t("actors.batchClearPersonFailed", { count: data.missing ?? 0 }),
+          message: extractErrorMessage(err, t("common:toast.operationFailed")),
           color: "red",
         });
+      } finally {
+        setBatchClearing(false);
       }
-    } catch (err) {
-      notifications.show({
-        message: extractErrorMessage(err, t("common:toast.operationFailed")),
-        color: "red",
-      });
-    } finally {
-      setBatchClearing(false);
-    }
-  }
+    },
+    [t, clear, queryClient],
+  );
+
+  /** 行组件只拿得到演员本身, 这里转成身份动作要求的目标对象. */
+  // identity 的 openXxx 依赖 mutation 实例, 每次渲染都换新引用; 经 ref 取最新值才能让行回调稳定.
+  const identityRef = useLatestRef(identity);
+  const renameActor = useCallback(
+    (actor: ActorResponse) => identityRef.current.openRename({ id: actor.id, name: actor.name }),
+    [identityRef],
+  );
+  const deleteActor = useCallback(
+    (actor: ActorResponse) =>
+      void identityRef.current.openDelete({ id: actor.id, name: actor.name }),
+    [identityRef],
+  );
+  const mergeActor = useCallback(
+    (actor: ActorResponse, ids: Set<number>) =>
+      void identityRef.current.openMerge({ id: actor.id, name: actor.name }, ids),
+    [identityRef],
+  );
+  const clearPersonRow = useCallback(
+    (actor: ActorResponse) => void handleClearPerson([actor.id], { name: actor.name }),
+    [handleClearPerson],
+  );
 
   const effectiveSortBy = sortBy ?? "name";
   const effectiveOrder = order ?? "asc";
@@ -630,197 +876,21 @@ export function ActorTable({
           </Table.Thead>
           <Table.Tbody>
             {items.map((actor) => (
-              <Table.Tr
+              <ActorTableRow
                 key={actor.id}
-                bg={selected.has(actor.id) ? "var(--mantine-color-blue-light)" : undefined}
-              >
-                <Table.Td>
-                  <Checkbox checked={selected.has(actor.id)} onChange={() => toggleOne(actor.id)} />
-                </Table.Td>
-                <Table.Td visibleFrom={PHOTO_VISIBLE_FROM}>
-                  {actor.image_urls?.[0] ? (
-                    <ProxyImage
-                      src={proxyImageUrl(actor.image_urls[0]) ?? actor.image_urls[0]}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      alt=""
-                      style={{
-                        display: "block",
-                        width: rem(40),
-                        height: rem(40),
-                        objectFit: "cover",
-                        borderRadius: "var(--mantine-radius-sm)",
-                      }}
-                      placeholder={
-                        <span
-                          aria-hidden
-                          style={{
-                            display: "block",
-                            width: rem(40),
-                            height: rem(40),
-                            borderRadius: "var(--mantine-radius-sm)",
-                          }}
-                        />
-                      }
-                    />
-                  ) : (
-                    <Text size="xs" c="dimmed">
-                      —
-                    </Text>
-                  )}
-                </Table.Td>
-                <Table.Td style={CELL_OVERFLOW}>
-                  <Link
-                    to="/actors/$actorId"
-                    params={{ actorId: String(actor.id) }}
-                    style={{ textDecoration: "none", color: "inherit", display: "block" }}
-                  >
-                    <Text span c="brand" size="sm" truncate title={actor.name}>
-                      {actor.name}
-                    </Text>
-                  </Link>
-                </Table.Td>
-                <Table.Td style={CELL_OVERFLOW}>
-                  <Badge
-                    size="sm"
-                    variant={actor.gender === "unknown" ? "outline" : "light"}
-                    color={actor.gender === "unknown" ? "gray" : undefined}
-                  >
-                    {t(GENDER_I18N_KEY[actor.gender ?? "unknown"])}
-                  </Badge>
-                </Table.Td>
-                {SORTABLE_COLUMNS.filter((f) => f !== "name").map((field) => {
-                  const raw = cellValue(actor, field);
-                  const age =
-                    field === "birthday" && actor.birthday ? ageFromBirthday(actor.birthday) : null;
-                  const value =
-                    field === "birthday" && raw && age != null
-                      ? t("actors.birthdayWithAge", { date: raw, age })
-                      : raw;
-                  return (
-                    <Table.Td
-                      key={field}
-                      style={CELL_OVERFLOW}
-                      visibleFrom={COLUMN_VISIBLE_FROM[field]}
-                    >
-                      {field === "count" ? (
-                        <Badge variant="light">{actor.count}</Badge>
-                      ) : (
-                        <Text size="sm" truncate title={value || undefined}>
-                          {value || "—"}
-                        </Text>
-                      )}
-                    </Table.Td>
-                  );
-                })}
-                <Table.Td>
-                  {/* 窄屏动作列只容得下一个按钮, 四个动作移入菜单. */}
-                  <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
-                    <HintedActionIcon
-                      variant="subtle"
-                      color={actor.is_favorite ? "yellow" : "gray"}
-                      loading={favoritePendingIds.has(actor.id)}
-                      aria-pressed={actor.is_favorite}
-                      label={actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
-                      onClick={() => toggleFavorite(actor)}
-                    >
-                      {actor.is_favorite ? (
-                        <IconStar size={16} fill="currentColor" />
-                      ) : (
-                        <IconStar size={16} />
-                      )}
-                    </HintedActionIcon>
-                    <HintedActionIcon
-                      variant="subtle"
-                      label={t("common:actions.edit")}
-                      onClick={() => identity.openRename({ id: actor.id, name: actor.name })}
-                    >
-                      <IconPencil size={16} />
-                    </HintedActionIcon>
-                    <HintedActionIcon
-                      variant="subtle"
-                      label={t("manage.merge")}
-                      disabled={identity.mergePending}
-                      onClick={() =>
-                        void identity.openMerge({ id: actor.id, name: actor.name }, selected)
-                      }
-                    >
-                      <IconArrowMerge size={16} />
-                    </HintedActionIcon>
-                    <HintedActionIcon
-                      variant="subtle"
-                      label={t("actors.clearPerson")}
-                      disabled={batchClearing}
-                      onClick={() => void handleClearPerson([actor.id], { name: actor.name })}
-                    >
-                      <IconEraser size={16} />
-                    </HintedActionIcon>
-                    <HintedActionIcon
-                      variant="subtle"
-                      color="red"
-                      label={t("common:actions.delete")}
-                      onClick={() => void identity.openDelete({ id: actor.id, name: actor.name })}
-                    >
-                      <IconTrash size={16} />
-                    </HintedActionIcon>
-                  </Group>
-                  {/* Menu 不接受 visibleFrom / hiddenFrom, 显隐由外层 Box 承担. */}
-                  <Box hiddenFrom="sm" style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <Menu position="bottom-end" withinPortal>
-                      <Menu.Target>
-                        <ActionIcon size="sm" variant="subtle" aria-label={t("columns.actions")}>
-                          <IconDots size={14} />
-                        </ActionIcon>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        <Menu.Item
-                          leftSection={
-                            actor.is_favorite ? (
-                              <IconStarOff size={14} />
-                            ) : (
-                              <IconStar size={14} fill="currentColor" />
-                            )
-                          }
-                          onClick={() => toggleFavorite(actor)}
-                        >
-                          {actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
-                        </Menu.Item>
-                        <Menu.Item
-                          leftSection={<IconPencil size={14} />}
-                          onClick={() => identity.openRename({ id: actor.id, name: actor.name })}
-                        >
-                          {t("common:actions.edit")}
-                        </Menu.Item>
-                        <Menu.Item
-                          leftSection={<IconArrowMerge size={14} />}
-                          disabled={identity.mergePending}
-                          onClick={() =>
-                            void identity.openMerge({ id: actor.id, name: actor.name }, selected)
-                          }
-                        >
-                          {t("manage.merge")}
-                        </Menu.Item>
-                        <Menu.Item
-                          leftSection={<IconEraser size={14} />}
-                          disabled={batchClearing}
-                          onClick={() => void handleClearPerson([actor.id], { name: actor.name })}
-                        >
-                          {t("actors.clearPerson")}
-                        </Menu.Item>
-                        <Menu.Item
-                          color="red"
-                          leftSection={<IconTrash size={14} />}
-                          onClick={() =>
-                            void identity.openDelete({ id: actor.id, name: actor.name })
-                          }
-                        >
-                          {t("common:actions.delete")}
-                        </Menu.Item>
-                      </Menu.Dropdown>
-                    </Menu>
-                  </Box>
-                </Table.Td>
-              </Table.Tr>
+                actor={actor}
+                selected={selected.has(actor.id)}
+                selectedSet={selected}
+                favoritePending={favoritePendingIds.has(actor.id)}
+                mergePending={identity.mergePending}
+                clearing={batchClearing}
+                onToggleOne={toggleOne}
+                onToggleFavorite={toggleFavorite}
+                onRenameActor={renameActor}
+                onMergeActor={mergeActor}
+                onClearPerson={clearPersonRow}
+                onDeleteActor={deleteActor}
+              />
             ))}
             {isLoading &&
               items.length === 0 &&
