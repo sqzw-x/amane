@@ -32,6 +32,7 @@ import type {
   PathTemplateSchemaResponse,
 } from "@/client/types.gen";
 import { PathPicker } from "@/components/path-picker";
+import { copyText } from "@/lib/clipboard";
 import { encodeFormBody } from "@/components/schema-form/encode";
 import { EnumToggle } from "@/components/common/enum-toggle";
 import { FieldChrome } from "@/components/schema-form/fields/field-chrome";
@@ -279,15 +280,13 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
 
   const copyPlaceholder = async (name: string) => {
     const text = `{${name}}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      notifications.show({
-        message: t("placeholders.copied", { placeholder: text }),
-        color: "blue",
-      });
-    } catch {
-      notifications.show({ message: t("placeholders.copyFailed"), color: "red" });
-    }
+    const copied = await copyText(text);
+    notifications.show({
+      message: copied
+        ? t("placeholders.copied", { placeholder: text })
+        : t("placeholders.copyFailed"),
+      color: copied ? "blue" : "red",
+    });
   };
 
   return (
