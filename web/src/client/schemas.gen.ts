@@ -3702,19 +3702,6 @@ export const HotSettingsSchema = {
                         use_browser: 'auto',
                         use_proxy: true
                     },
-                    official_ai: {
-                        cookie: {},
-                        languages: [
-                            'zh',
-                            'ja',
-                            'en'
-                        ],
-                        official_routes: {},
-                        rate_limit: 2,
-                        trailer_mode: 'all',
-                        use_browser: 'auto',
-                        use_proxy: true
-                    },
                     official_generic: {
                         cookie: {},
                         languages: [
@@ -8855,7 +8842,6 @@ export const ScrapingConfigSchema = {
                         'mgstage',
                         'muramura',
                         'official',
-                        'official_ai',
                         'official_generic',
                         'pacopacomama',
                         'prestige',
@@ -8909,7 +8895,6 @@ export const ScrapingConfigSchema = {
                         'mgstage',
                         'muramura',
                         'official',
-                        'official_ai',
                         'official_generic',
                         'pacopacomama',
                         'prestige',
@@ -8963,7 +8948,6 @@ export const ScrapingConfigSchema = {
                         'mgstage',
                         'muramura',
                         'official',
-                        'official_ai',
                         'official_generic',
                         'pacopacomama',
                         'prestige',
@@ -9575,20 +9559,6 @@ export const SiteConfigSchema = {
                 'theporndb'
             ]
         },
-        model: {
-            anyOf: [
-                {
-                    type: 'string'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            title: 'Model',
-            'x-visible-keys': [
-                'official_ai'
-            ]
-        },
         trailer_mode: {
             $ref: '#/components/schemas/TrailerMode',
             default: 'all',
@@ -9677,7 +9647,6 @@ export const SiteNameSchema = {
         'minnano',
         'muramura',
         'official',
-        'official_ai',
         'official_generic',
         'pacopacomama',
         'prestige',

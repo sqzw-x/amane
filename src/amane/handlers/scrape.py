@@ -365,7 +365,7 @@ class ScrapeHandler(TaskHandler[ScrapePayload, ScrapeResult]):
 
 
 #: 官网类来源: 它们记下的 source_url 就是作品页地址, 下次可直接复用, 不必再让模型推断.
-_OFFICIAL_SOURCES = frozenset({"official", "official_generic", "official_ai"})
+_OFFICIAL_SOURCES = frozenset({"official", "official_generic"})
 
 
 def _previous_homepages(db_data: object) -> list[str]:

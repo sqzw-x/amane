@@ -1155,7 +1155,7 @@ def test_previous_homepages_picks_official_only() -> None:
     db = _FakeDbData(
         {
             "theporndb": "https://theporndb.net/scenes/x",
-            "official_ai": "https://officialdreddxxx.com/scene/melody-marks-2/",
+            "official_generic": "https://officialdreddxxx.com/scene/melody-marks-2/",
             "data18": "https://www.data18.com/scenes/1",
         }
     )
@@ -1167,7 +1167,7 @@ def test_previous_homepages_tolerates_bad_shape() -> None:
 
     assert _previous_homepages(None) == []
     assert _previous_homepages(_FakeDbData("not a dict")) == []
-    assert _previous_homepages(_FakeDbData({"official_ai": 123})) == []
+    assert _previous_homepages(_FakeDbData({"official_generic": 123})) == []
 
 
 class _StillsCrawler:
