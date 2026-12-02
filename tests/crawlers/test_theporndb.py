@@ -11,7 +11,17 @@ import pytest
 from amane.config import SiteConfig
 from amane.crawlers.http import HttpClient
 from amane.crawlers.models import SearchQuery
-from amane.crawlers.sites.theporndb import ThePornDBCrawler, pick_record
+from amane.crawlers.sites.theporndb import (
+    ThePornDBCrawler,
+    _poster_urls,
+    _runtime_minutes,
+    _thumb_urls,
+    _tokens,
+    narrow_by_title,
+    pick_record,
+)
+from amane.crawlers.sites.theporndb_api import SceneRecord, parse_records
+from amane.net.errors import FailureKind, RequestError, RequestFailure
 from amane.parsing import ContentType
 
 _TOKEN = "test-token"
@@ -61,6 +71,13 @@ _OTHER_STUDIO_SAME_DAY = _record(
     date="2023-10-17",
     site="Hustler Unlimited",
 )
+_GALORE_2 = _record(
+    "4675481",
+    title="Double Penetration Galore 2",
+    date="2023-10-17",
+    site="DP Diva",
+    record_type="Movie",
+)
 _JAV_MIDV = _record(
     "midv-123",
     title="Midv 123",
@@ -99,7 +116,6 @@ PICK_CASES: list[tuple[str, list[dict[str, Any]], str | None, dict[str, Any] | N
 def test_pick_record(
     number: str, raw: list[dict[str, Any]], file_path: str | None, expected: dict[str, Any] | None
 ) -> None:
-    from amane.crawlers.sites.theporndb_api import SceneRecord
 
     records = [SceneRecord.model_validate(item) for item in raw]
     hit = pick_record(records, number, file_path)
@@ -234,10 +250,186 @@ KIN8_CASES: list[tuple[str, list[dict[str, Any]], dict[str, Any] | None]] = [
 
 @pytest.mark.parametrize(("number", "raw", "expected"), KIN8_CASES)
 def test_pick_record_kin8(number: str, raw: list[dict[str, Any]], expected: dict[str, Any] | None) -> None:
-    from amane.crawlers.sites.theporndb_api import SceneRecord
-
     records = [SceneRecord.model_validate(item) for item in raw]
     hit = pick_record(records, number, None)
     assert (hit.model_dump() if hit is not None else None) == (
         SceneRecord.model_validate(expected).model_dump() if expected is not None else None
     )
+
+
+# --- 指纹 404 回退 ---
+
+
+@pytest.mark.asyncio
+async def test_fingerprint_404_falls_back_to_number_search() -> None:
+    """Movie / JAV 条目的 hash 端点回 404; 这不是来源失败, 应继续按番号检索."""
+    web = AsyncMock()
+    web.get_json.side_effect = [
+        RequestError(
+            "https://api.theporndb.net/scenes/hash/abc",
+            RequestFailure(kind=FailureKind.HTTP_STATUS, status=404, message="HTTP 404"),
+        ),
+        {"data": [_JAV_MIDV]},
+    ]
+    crawler = _crawler(web)
+
+    metadata = await crawler.fetch(SearchQuery(number="MIDV-123", content_type=ContentType.CENSORED, file_hash="abc"))
+
+    assert metadata is not None
+    assert metadata.number == "midv-123"
+    assert web.get_json.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fingerprint_other_failure_propagates() -> None:
+    """404 之外的指纹失败照旧冒泡, 不吞成未命中."""
+    web = AsyncMock()
+    web.get_json.side_effect = RequestError(
+        "https://api.theporndb.net/scenes/hash/abc",
+        RequestFailure(kind=FailureKind.HTTP_STATUS, status=500, message="HTTP 500"),
+    )
+    crawler = _crawler(web)
+
+    with pytest.raises(RequestError):
+        await crawler.fetch(SearchQuery(number="MIDV-123", file_hash="abc"))
+
+
+# --- 词元与消歧 ---
+
+TOKEN_CASES: list[tuple[str, set[str]]] = [
+    # 纯数字词元保留: 欧美合集带番次, 丢掉 2 与 3 会让续集互相认领
+    ("Double Penetration Galore 2", {"double", "penetration", "galore", "2"}),
+    # 重音折叠: NFKD 分解后剔除组合字符, Ménage 与 Menage 同形
+    ("Ménage à Trois", {"menage", "trois"}),
+    # 单字符仍丢弃
+    ("A B Cd", {"cd"}),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), TOKEN_CASES)
+def test_tokens(text: str, expected: set[str]) -> None:
+    assert _tokens(text) == expected
+
+
+NARROW_CASES: list[tuple[list[dict[str, Any]], str | None, int | None]] = [
+    # 续集第 3 部不能认领第 2 部
+    ([_GALORE_2], "/x/Dpdiva.23.10.17 Double Penetration Galore 3.mp4", None),
+    # 番次对得上才命中
+    ([_GALORE_2], "/x/Dpdiva.23.10.17 Double Penetration Galore 2.mp4", 0),
+    # 无文件路径时无法消歧
+    ([_GALORE_2], None, None),
+]
+
+
+@pytest.mark.parametrize(("raw", "file_path", "expected_index"), NARROW_CASES)
+def test_narrow_by_title(raw: list[dict[str, Any]], file_path: str | None, expected_index: int | None) -> None:
+    candidates = [SceneRecord.model_validate(item) for item in raw]
+    hit = narrow_by_title(candidates, file_path)
+    assert hit is None if expected_index is None else hit is candidates[expected_index]
+
+
+# --- 端点路由 ---
+
+ENDPOINT_CASES: list[tuple[ContentType, str]] = [
+    (ContentType.CENSORED, "/jav?"),
+    (ContentType.AMATEUR, "/jav?"),
+    (ContentType.HENTAI, "/jav?"),
+    (ContentType.UNCENSORED, "/scenes?"),
+    (ContentType.CHINESE, "/scenes?"),
+    (ContentType.FC2, "/scenes?"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("content_type", "expected"), ENDPOINT_CASES)
+async def test_endpoint_routing(content_type: ContentType, expected: str) -> None:
+    """单池类型只发判定得了的那个端点, 不跨池试探."""
+    web = AsyncMock()
+    web.get_json.return_value = {"data": []}
+    crawler = _crawler(web)
+
+    await crawler.fetch(SearchQuery(number="X-001", content_type=content_type))
+
+    assert web.get_json.await_count == 1
+    assert expected in web.get_json.await_args.args[0]
+
+
+# --- 应答解析 ---
+
+PARSE_CASES: list[tuple[object, int]] = [
+    (None, 0),
+    ({}, 0),
+    ({"data": {}}, 0),
+    ({"data": []}, 0),
+    ({"data": [None, 1, "x"]}, 0),
+    # 单条脏数据只跳过该条, 不毁掉整次检索
+    ({"data": [{"external_id": 7}, {"external_id": "ok"}]}, 1),
+]
+
+
+@pytest.mark.parametrize(("payload", "expected"), PARSE_CASES)
+def test_parse_records(payload: object, expected: int) -> None:
+    """结构不符给空表; 单条校验失败只丢该条."""
+    assert len(parse_records(payload)) == expected
+
+
+DURATION_CASES: list[tuple[object, int | None]] = [
+    (None, None),
+    (0, None),
+    (-5, None),
+    (59, 0),
+    (3600, 60),
+    # 字符串形态由 ResponseModel 读成 int
+    ("2907", 48),
+]
+
+
+@pytest.mark.parametrize(("raw", "expected"), DURATION_CASES)
+def test_runtime_minutes(raw: object, expected: int | None) -> None:
+    record = SceneRecord.model_validate({"duration": raw})
+    assert _runtime_minutes(record.duration) == expected
+
+
+THUMB_CASES: list[tuple[dict[str, str] | None, str]] = [
+    (None, ""),
+    ({}, ""),
+    ({"small": "S"}, "S"),
+    # 缺 small 档时不做跨档回退: 别的档是同一张图的不同裁切
+    ({"full": "F", "large": "L"}, ""),
+]
+
+
+@pytest.mark.parametrize(("background", "expected"), THUMB_CASES)
+def test_thumb_urls(background: dict[str, str] | None, expected: str) -> None:
+    record = SceneRecord.model_validate({"background": background})
+    assert _thumb_urls(record) == ([expected] if expected else [])
+
+
+POSTER_CASES: list[tuple[dict[str, object], str]] = [
+    ({"posters": None, "poster": "", "image": ""}, ""),
+    ({"poster": "P", "image": "I"}, "P"),
+    ({"image": "I"}, "I"),
+    # 竖版海报缺 full 档时逐级回退
+    ({"posters": {"medium": "M", "small": "S"}}, "M"),
+]
+
+
+@pytest.mark.parametrize(("fields", "expected"), POSTER_CASES)
+def test_poster_urls(fields: dict[str, object], expected: str) -> None:
+    record = SceneRecord.model_validate(fields)
+    assert _poster_urls(record) == ([expected] if expected else [])
+
+
+NARROW_EDGE_CASES: list[tuple[list[SceneRecord], str | None]] = [
+    ([], "/x/anything.mp4"),
+    ([], None),
+    # 候选标题没有可用词元时不能被认领
+    ([SceneRecord.model_validate({"title": "..."})], "/x/anything.mp4"),
+    # 纯日期号文件名对不上任何标题
+    ([SceneRecord.model_validate(_GALORE_2)], "/x/Dpdiva.23.10.17.mp4"),
+]
+
+
+@pytest.mark.parametrize(("candidates", "file_path"), NARROW_EDGE_CASES)
+def test_narrow_by_title_edges(candidates: list[SceneRecord], file_path: str | None) -> None:
+    assert narrow_by_title(candidates, file_path) is None

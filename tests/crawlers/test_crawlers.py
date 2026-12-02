@@ -107,7 +107,9 @@ async def test_crawler_fetch(case_id: str, toml_path: Path) -> None:
 
     # content_type 由 Handler 在真实刮削时填入 (handlers/scrape.py); 夹具声明它, 否则测的是回退路径.
     content_type = ContentType(fetch_cfg["content_type"]) if fetch_cfg.get("content_type") else None
-    result = await call_step(crawler.fetch(SearchQuery(fetch_cfg["number"], content_type=content_type)), fetch_cfg)
+    # file_path 同样由 Handler 从媒体文件填入; 依赖文件名的消歧判据必须能拿到它.
+    query = SearchQuery(fetch_cfg["number"], fetch_cfg.get("file_path"), content_type=content_type)
+    result = await call_step(crawler.fetch(query), fetch_cfg)
     if fetch_cfg.get("expected_error"):
         return
     if fetch_cfg.get("expected_none"):

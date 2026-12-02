@@ -58,3 +58,32 @@ def test_build_network_stack_propagates_default_rate():
     stack = build_network_stack(hot)
     limiter = stack.web_client._limiters.get("never-configured.example.com")
     assert limiter.time_period == pytest.approx(1 / 3)
+
+
+@pytest.mark.asyncio
+async def test_dual_role_site_registers_both_hosts():
+    """双料站的影片与演员入口主机可以不同 (theporndb 影片走 REST, 演员走 GraphQL), 两者都要限速."""
+    from amane.crawlers.actor import actor_registry
+
+    hot = HotSettings()
+    for site in registry.sites():
+        hot.scraping.site_config[site] = SiteConfig(rate_limit=5.0)
+
+    stack = build_network_stack(hot)
+    limiters = stack.web_client._limiters._limiters
+
+    missing: list[str] = []
+    for site in set(registry.sites()) & set(actor_registry.sites()):
+        for reg in (registry, actor_registry):
+            crawler_cls = reg.get(site)
+            if crawler_cls is None:
+                continue
+            profile = crawler_cls.profile()
+            for url in [*profile.urls, profile.base_url]:
+                host = httpx.URL(url).host
+                if host and host not in limiters:
+                    missing.append(f"{site}: {host}")
+
+    assert not missing, "双料站入口主机未预创建限速器:\n" + "\n".join(missing)
+
+    await stack.web_client.close()
