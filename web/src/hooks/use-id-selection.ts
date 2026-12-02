@@ -10,7 +10,7 @@ import { useResettingState } from "@/hooks/use-resetting-state";
  * 由表格拼进 scope, 调用方无需重复. 翻页不清空, 由调用方 `clear()`: 分页是交叠的, 翻走再
  * 翻回来时用户对同一批行的意图通常还在.
  *
- * 可见集合恒等于全集时可以不传 (规则表); 选择本就该跨可见集合保留时也不传 (订阅阅读器).
+ * 可见集合恒等于全集时可以不传 (规则表); 订阅阅读器不传, 它用于跨源多选, 切换来源时不清空.
  */
 export function useIdSelection(scopeKey?: string) {
   const [selected, setSelected] = useResettingState(() => new Set<number>(), scopeKey);
