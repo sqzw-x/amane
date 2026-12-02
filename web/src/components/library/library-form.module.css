@@ -91,3 +91,10 @@
     margin-top: 0;
   }
 }
+
+/* 分组容器: 左侧竖线 + 组标题, 让"哪些字段由预设整组决定"一眼可辨.
+   用 border 而非背景色, 深色主题下不会与输入框底色冲突. */
+.section {
+  padding-left: var(--mantine-spacing-sm);
+  border-left: 2px solid var(--mantine-color-default-border);
+}

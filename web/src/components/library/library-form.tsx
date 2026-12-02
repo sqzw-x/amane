@@ -495,50 +495,102 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
           ))}
         </Group>
       </Checkbox.Group>
-      <PresetSelect
-        kind="output_templates"
-        label={t("templatesPreset.label")}
-        description={t("templatesPreset.hint")}
-        value={value.templates_preset}
-        onChange={(presetId) => onChange({ ...value, templates_preset: presetId })}
-      />
-      <TemplateInput
-        label={t("fieldVideoTemplate")}
-        description={t("fieldVideoTemplateHint")}
-        catalog={catalog}
-        value={templatesValue(value, presetTemplates, "video")}
-        readOnly={value.templates_preset !== null}
-        onChange={(e) =>
-          onChange({ ...value, templates: { ...value.templates, video: e.currentTarget.value } })
-        }
-      />
-      <TemplateInput
-        label={t("fieldLinkTemplate")}
-        description={t("fieldLinkTemplateHint")}
-        placeholder={t("fieldLinkTemplatePlaceholder")}
-        catalog={catalog}
-        value={value.link_template}
-        onChange={(e) => onChange({ ...value, link_template: e.currentTarget.value })}
-      />
-      {value.link_template.trim() !== "" && (
-        <FieldChrome label={t("fieldLinkMode")}>
-          <EnumToggle
-            options={LINK_MODES}
-            value={value.link_mode}
-            onChange={(link_mode) => onChange({ ...value, link_mode })}
-            getLabel={(mode) => t(`linkMode.${mode}`)}
-          />
-        </FieldChrome>
-      )}
-      {value.link_template.trim() !== "" && value.link_mode === "strm" && (
-        <TemplateInput
-          label={t("fieldStrmContentTemplate")}
-          description={t("fieldStrmContentTemplateHint")}
-          catalog={catalog}
-          value={value.strm_content_template}
-          onChange={(e) => onChange({ ...value, strm_content_template: e.currentTarget.value })}
+      {/* 预设管理的整组模板: 选择器与它决定的字段连在一起, 中间不夹别的配置. */}
+      <Stack gap="sm" className={classes.section}>
+        <Text size="xs" fw={600} c="dimmed">
+          {t("templateGroup.title")}
+        </Text>
+        <PresetSelect
+          kind="output_templates"
+          label={t("templatesPreset.label")}
+          description={t("templatesPreset.hint")}
+          value={value.templates_preset}
+          onChange={(presetId) => onChange({ ...value, templates_preset: presetId })}
         />
-      )}
+        <TemplateInput
+          label={t("fieldVideoTemplate")}
+          description={t("fieldVideoTemplateHint")}
+          catalog={catalog}
+          value={templatesValue(value, presetTemplates, "video")}
+          readOnly={value.templates_preset !== null}
+          onChange={(e) =>
+            onChange({ ...value, templates: { ...value.templates, video: e.currentTarget.value } })
+          }
+        />
+        <Accordion
+          variant="contained"
+          radius="sm"
+          chevronPosition="left"
+          disableChevronRotation
+          chevron={
+            sidecarOpen === "templates" ? (
+              <IconChevronDown size={16} />
+            ) : (
+              <IconChevronRight size={16} />
+            )
+          }
+          value={sidecarOpen}
+          onChange={setSidecarOpen}
+        >
+          <Accordion.Item value="templates">
+            <Accordion.Control>{t("advancedTemplates")}</Accordion.Control>
+            <Accordion.Panel>
+              <Stack gap="sm">
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                  {OPTIONAL_TEMPLATE_KEYS.map((key) => (
+                    <TemplateInput
+                      key={key}
+                      label={t(TPL_I18N[key])}
+                      catalog={catalog}
+                      value={templatesValue(value, presetTemplates, key)}
+                      readOnly={value.templates_preset !== null}
+                      onChange={(e) =>
+                        onChange({
+                          ...value,
+                          templates: { ...value.templates, [key]: e.currentTarget.value },
+                        })
+                      }
+                    />
+                  ))}
+                </SimpleGrid>
+              </Stack>
+            </Accordion.Panel>
+          </Accordion.Item>
+        </Accordion>
+      </Stack>
+      {/* 链接配置不属于模板组: 按库单独设定, 与预设无关. */}
+      <Stack gap="sm" className={classes.section}>
+        <Text size="xs" fw={600} c="dimmed">
+          {t("linkGroup.title")}
+        </Text>
+        <TemplateInput
+          label={t("fieldLinkTemplate")}
+          description={t("fieldLinkTemplateHint")}
+          placeholder={t("fieldLinkTemplatePlaceholder")}
+          catalog={catalog}
+          value={value.link_template}
+          onChange={(e) => onChange({ ...value, link_template: e.currentTarget.value })}
+        />
+        {value.link_template.trim() !== "" && (
+          <FieldChrome label={t("fieldLinkMode")}>
+            <EnumToggle
+              options={LINK_MODES}
+              value={value.link_mode}
+              onChange={(link_mode) => onChange({ ...value, link_mode })}
+              getLabel={(mode) => t(`linkMode.${mode}`)}
+            />
+          </FieldChrome>
+        )}
+        {value.link_template.trim() !== "" && value.link_mode === "strm" && (
+          <TemplateInput
+            label={t("fieldStrmContentTemplate")}
+            description={t("fieldStrmContentTemplateHint")}
+            catalog={catalog}
+            value={value.strm_content_template}
+            onChange={(e) => onChange({ ...value, strm_content_template: e.currentTarget.value })}
+          />
+        )}
+      </Stack>
 
       {placeholders.length > 0 && (
         <Stack gap={4}>
@@ -579,47 +631,6 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
           </Group>
         </Stack>
       )}
-
-      <Accordion
-        variant="contained"
-        radius="sm"
-        chevronPosition="left"
-        disableChevronRotation
-        chevron={
-          sidecarOpen === "templates" ? (
-            <IconChevronDown size={16} />
-          ) : (
-            <IconChevronRight size={16} />
-          )
-        }
-        value={sidecarOpen}
-        onChange={setSidecarOpen}
-      >
-        <Accordion.Item value="templates">
-          <Accordion.Control>{t("advancedTemplates")}</Accordion.Control>
-          <Accordion.Panel>
-            <Stack gap="sm">
-              <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-                {OPTIONAL_TEMPLATE_KEYS.map((key) => (
-                  <TemplateInput
-                    key={key}
-                    label={t(TPL_I18N[key])}
-                    catalog={catalog}
-                    value={templatesValue(value, presetTemplates, key)}
-                    readOnly={value.templates_preset !== null}
-                    onChange={(e) =>
-                      onChange({
-                        ...value,
-                        templates: { ...value.templates, [key]: e.currentTarget.value },
-                      })
-                    }
-                  />
-                ))}
-              </SimpleGrid>
-            </Stack>
-          </Accordion.Panel>
-        </Accordion.Item>
-      </Accordion>
 
       <SimpleGrid cols={{ base: 1, sm: showCreateOnly ? 2 : 1 }} spacing="sm">
         <FieldChrome label={t("automation.label")} description={t("automation.hint")}>

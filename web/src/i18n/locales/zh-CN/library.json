@@ -141,6 +141,8 @@
   "fieldStrmContentTemplate": "STRM 内容模板",
   "fieldStrmContentTemplateHint": "链接方式为 STRM 时有效. 默认写入视频文件绝对路径",
   "fieldInitialRefresh": "创建后立即扫描",
+  "templateGroup": { "title": "由预设提供的模板" },
+  "linkGroup": { "title": "链接与 STRM" },
   "advancedTemplates": "附属资源模板",
   "placeholders": {
     "label": "可用占位符",
