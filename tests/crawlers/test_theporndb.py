@@ -373,6 +373,24 @@ def test_parse_records(payload: object, expected: int) -> None:
     assert len(parse_records(payload)) == expected
 
 
+SCORE_CASES: list[tuple[float | None, float | None]] = [
+    (None, None),
+    (0, None),
+    (3, 3.0),
+    (4.5, 4.5),
+    (5, 5.0),
+]
+
+
+@pytest.mark.parametrize(("rating", "expected"), SCORE_CASES)
+def test_score_keeps_site_scale(rating: float | None, expected: float | None) -> None:
+    """站点是 5 分制: 原值照录并声明满分, 归一十分制由聚合层做."""
+    record = SceneRecord.model_validate({**_JAV_MIDV, "rating": rating})
+    metadata = ThePornDBCrawler._to_metadata(record)
+    assert metadata.score == expected
+    assert metadata.score_max == 5.0
+
+
 DURATION_CASES: list[tuple[object, int | None]] = [
     (None, None),
     (0, None),

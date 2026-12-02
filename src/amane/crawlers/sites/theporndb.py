@@ -138,8 +138,8 @@ class ThePornDBCrawler(Crawler):
             plot=record.description or None,
             poster_urls=_poster_urls(record),
             thumb_urls=_thumb_urls(record),
-            # 站点未声明量表, 实采到的非零值只有 3 与 5, 都落在十分制内; 按默认十分制给出.
             score=record.rating or None,
+            score_max=_SCORE_MAX,
             external_id=record.id or None,
             source_url=_source_url(record),
         )
@@ -261,3 +261,6 @@ _PAGE_SEGMENT: dict[str, str] = {"movie": "movies", "scene": "scenes", "jav": "j
 
 #: REST 搜索端点的 per_page 上限是 25, 单页足够: 精确番号恒在第 1 页首条, 日期号落在同页前十条.
 _PER_PAGE = 25
+
+#: 评分满分. 接口不声明量表, 规格里的示例值也互相矛盾; 实采非零值 (3 / 4 / 4.5 / 5) 与站点详情页对上后确认为 5 分制.
+_SCORE_MAX = 5.0
