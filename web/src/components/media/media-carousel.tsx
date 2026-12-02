@@ -58,7 +58,6 @@ export function MediaCarousel({ slides, aspect = "16 / 9", blur = 20 }: MediaCar
   );
 
   if (count === 0) return null;
-  const current = slides[Math.min(index, count - 1)];
 
   function activate(slideIndex: number) {
     const slide = slides[slideIndex];
@@ -97,37 +96,58 @@ export function MediaCarousel({ slides, aspect = "16 / 9", blur = 20 }: MediaCar
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
     >
-      {current.src != null ? (
-        <BlurFrame
-          src={current.src}
-          alt={current.label}
-          blur={blur}
-          radius="0"
-          style={{
-            width: "100%",
-            height: "100%",
-            cursor: current.onActivate || current.lightboxSrc ? "zoom-in" : "default",
-          }}
-          overlay={
-            <Box
-              component="button"
-              type="button"
-              aria-label={current.label}
-              onClick={() => activate(index)}
-              style={{
-                position: "absolute",
-                inset: 0,
-                padding: 0,
-                border: "none",
-                background: "none",
-                cursor: "inherit",
-              }}
-            />
-          }
-        />
-      ) : (
-        <Box style={{ width: "100%", height: "100%" }}>{current.children}</Box>
-      )}
+      {/* 横向轨道: 每屏占满宽度, 靠 translateX 滑动, 切换有过渡而不是硬切. */}
+      <Box
+        style={{
+          display: "flex",
+          width: "100%",
+          height: "100%",
+          transform: `translateX(-${index * 100}%)`,
+          transition: "transform 280ms cubic-bezier(0.32, 0.72, 0, 1)",
+          willChange: "transform",
+        }}
+      >
+        {slides.map((slide, i) => (
+          <Box
+            key={slide.key}
+            aria-hidden={i !== index}
+            style={{ flex: "0 0 100%", height: "100%", position: "relative" }}
+          >
+            {slide.src != null ? (
+              <BlurFrame
+                src={slide.src}
+                alt={slide.label}
+                blur={blur}
+                radius="0"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  cursor: slide.onActivate || slide.lightboxSrc ? "zoom-in" : "default",
+                }}
+                overlay={
+                  <Box
+                    component="button"
+                    type="button"
+                    tabIndex={i === index ? 0 : -1}
+                    aria-label={slide.label}
+                    onClick={() => activate(i)}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      padding: 0,
+                      border: "none",
+                      background: "none",
+                      cursor: "inherit",
+                    }}
+                  />
+                }
+              />
+            ) : (
+              <Box style={{ width: "100%", height: "100%" }}>{slide.children}</Box>
+            )}
+          </Box>
+        ))}
+      </Box>
 
       {count > 1 && (
         <>

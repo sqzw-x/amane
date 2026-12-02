@@ -496,6 +496,8 @@ function TitleDetailPage() {
       <Group align="flex-start" wrap="wrap" gap="lg" style={{ flexDirection: "row-reverse" }}>
         <Stack gap="xs" style={{ flex: "3 1 360px", minWidth: 280 }}>
           <MediaCarousel
+            // 16:9 在高栏宽下只有三百来像素, 右栏下方留白过多; 4:3 高一些, 竖版海报也更占地方.
+            aspect="4 / 3"
             slides={[
               ...(trailerUrl != null || coverUrl
                 ? [
