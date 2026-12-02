@@ -65,6 +65,7 @@ import { exhaustiveRecord } from "@/lib/exhaustive";
 import { ageFromBirthday } from "@/lib/format-birthday";
 import { proxyImageUrl } from "@/lib/utils";
 import { ClearPersonNotice } from "@/components/media/clear-person-notice";
+import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { MergeNotice } from "@/components/media/merge-notice";
 import { ProxyImage } from "@/components/media/proxy-image";
 import { type ActorTableColumnKey, useUIStore } from "@/stores/ui";
@@ -256,20 +257,12 @@ const ActorTableRow = memo(function ActorTableRow({
       <Table.Td>
         {/* 窄屏动作列只容得下一个按钮, 四个动作移入菜单. */}
         <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
-          <HintedActionIcon
-            variant="subtle"
-            color={actor.is_favorite ? "yellow" : "gray"}
+          <FavoriteStarButton
+            isFavorite={actor.is_favorite}
             loading={favoritePending}
-            aria-pressed={actor.is_favorite}
-            label={actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
-            onClick={() => onToggleFavorite(actor)}
-          >
-            {actor.is_favorite ? (
-              <IconStar size={16} fill="currentColor" />
-            ) : (
-              <IconStar size={16} />
-            )}
-          </HintedActionIcon>
+            iconSize={16}
+            onToggle={() => onToggleFavorite(actor)}
+          />
           <HintedActionIcon
             variant="subtle"
             label={t("common:actions.edit")}

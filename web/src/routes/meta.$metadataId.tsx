@@ -58,10 +58,10 @@ import {
 import { getMetadataSchema } from "@/client/sdk.gen";
 import type { MetadataField, MetadataResponse } from "@/client/types.gen";
 import { FacetBadge } from "@/components/media/facet-badge";
+import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { LockChip, LockToggle, type LockProps } from "@/components/media/field-lock";
 import { UserTagActions } from "@/components/media/user-tag-add";
 import { VrBadge } from "@/components/media/vr-badge";
-import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { FanartLightbox, FanartStrip } from "@/components/media/fanart-lightbox";
 import { FilePhaseBadges, FilePhaseOverlay } from "@/components/media/file-phase-badges";
 import { PosterCropDialog } from "@/components/media/poster-crop-dialog";
@@ -653,14 +653,11 @@ function TitleDetailPage() {
               <Title order={2} ff="monospace">
                 {item.number}
               </Title>
-              <HintedActionIcon
-                variant="subtle"
-                color={item.is_favorite ? "yellow" : "gray"}
-                size="md"
+              <FavoriteStarButton
+                isFavorite={item.is_favorite}
                 loading={favoriteMutation.isPending}
-                aria-pressed={item.is_favorite}
-                label={item.is_favorite ? t("favorite.remove") : t("favorite.add")}
-                onClick={() =>
+                iconSize={20}
+                onToggle={() =>
                   favoriteMutation.mutate({
                     body: {
                       ids: [id],
@@ -668,13 +665,7 @@ function TitleDetailPage() {
                     },
                   })
                 }
-              >
-                {item.is_favorite ? (
-                  <IconStar size={20} fill="currentColor" />
-                ) : (
-                  <IconStar size={20} />
-                )}
-              </HintedActionIcon>
+              />
             </Group>
             {item.title && (
               <Group gap={4} align="center" wrap="nowrap">

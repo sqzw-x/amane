@@ -46,13 +46,13 @@ import {
   updateActorMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { ActorField, ActorResponse, CacheKind } from "@/client/types.gen";
-import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { InfiniteScrollSentinel } from "@/components/common/infinite-scroll-sentinel";
 import { SortMenu } from "@/components/common/sort-menu";
 import { ActorAvatarCropDialog } from "@/components/media/actor-avatar-crop-dialog";
 import { ActorEditDialog } from "@/components/media/actor-edit-dialog";
 import { ActorUserTags } from "@/components/media/actor-user-tags";
 import { ClearPersonNotice } from "@/components/media/clear-person-notice";
+import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { FanartLightbox } from "@/components/media/fanart-lightbox";
 import { LockChip, LockToggle, type LockProps } from "@/components/media/field-lock";
 import { PosterGrid } from "@/components/media/poster-grid";
@@ -615,21 +615,12 @@ function ActorHero({
         <Group gap="sm" align="center">
           <Group gap="xs" align="center" wrap="nowrap">
             <Title order={2}>{actor.name}</Title>
-            <HintedActionIcon
-              variant="subtle"
-              color={actor.is_favorite ? "yellow" : "gray"}
-              size="md"
+            <FavoriteStarButton
+              isFavorite={actor.is_favorite}
               loading={favoritePending}
-              aria-pressed={actor.is_favorite}
-              label={actor.is_favorite ? t("favorite.remove") : t("favorite.add")}
-              onClick={onToggleFavorite}
-            >
-              {actor.is_favorite ? (
-                <IconStar size={20} fill="currentColor" />
-              ) : (
-                <IconStar size={20} />
-              )}
-            </HintedActionIcon>
+              iconSize={20}
+              onToggle={onToggleFavorite}
+            />
           </Group>
           <Badge size="lg" variant="light">
             {t("browse.count", { count: actor.count })}

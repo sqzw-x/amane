@@ -43,6 +43,7 @@ import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { ListToolbar } from "@/components/common/list-toolbar";
 import { SortableTh } from "@/components/common/sortable-th";
 import { SelectionBar } from "@/components/common/selection-bar";
+import { FavoriteStarButton } from "@/components/media/favorite-star";
 import { MergeNotice } from "@/components/media/merge-notice";
 import { useFavoritePending } from "@/hooks/use-favorite-pending";
 import { useLatestRef } from "@/hooks/use-latest-ref";
@@ -177,16 +178,12 @@ const MetaTableRow = memo(function MetaTableRow({
       <Table.Td>
         {/* 窄屏动作列只容得下一个按钮, 全部动作移入菜单. */}
         <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
-          <HintedActionIcon
-            variant="subtle"
-            color={item.is_favorite ? "yellow" : "gray"}
+          <FavoriteStarButton
+            isFavorite={item.is_favorite}
             loading={favoritePending}
-            aria-pressed={item.is_favorite}
-            label={item.is_favorite ? t("favorite.remove") : t("favorite.add")}
-            onClick={() => void onToggleFavorite(item)}
-          >
-            {item.is_favorite ? <IconStar size={16} fill="currentColor" /> : <IconStar size={16} />}
-          </HintedActionIcon>
+            iconSize={16}
+            onToggle={() => void onToggleFavorite(item)}
+          />
           <Menu shadow="md" position="bottom-start">
             <Menu.Target>
               <HintedActionIcon variant="subtle" label={t("actions.scrape")}>
