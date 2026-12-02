@@ -57,6 +57,19 @@ class TestConfigHttp:
         assert got.json()["network"]["proxy"] == "socks5://test"
         assert got.json()["worker"]["concurrency"] == 8
 
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_feature_tag_name_normalized(self, client: AsyncClient):
+        """功能标签名去掉首尾空白; 空名不能表达「关闭」, 直接拒绝."""
+        default = await client.get("config")
+        assert default.json()["feature_tags"]["favorite"] == "收藏"
+
+        patched = await client.patch("config", json={"feature_tags": {"favorite": "  红心 "}})
+        assert patched.status_code == 200
+        assert patched.json()["feature_tags"]["favorite"] == "红心"
+
+        for bad in ("", "   ", "\t"):
+            assert (await client.patch("config", json={"feature_tags": {"favorite": bad}})).status_code == 422
+
 
 class TestConfigRebuild:
     """PUT /config 触发 runtime rebuild + event broadcast"""

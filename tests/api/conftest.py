@@ -19,6 +19,7 @@ from amane.api.routes.ws import router as ws_router
 from amane.config import ColdSettings, ConfigManager, HotSettings
 from amane.events import EventBus
 from amane.net.errors import FailureKind, RequestError, RequestFailure
+from tests.helpers import write_text
 from tests.schema_template import copy_schema
 
 if TYPE_CHECKING:
@@ -65,8 +66,7 @@ def make_app(
     log_dir.mkdir(parents=True, exist_ok=True)
     files_dir.mkdir(parents=True, exist_ok=True)
     hot = hot_for_tests(hot)
-    config_path = data_dir / "config.toml"
-    config_path.write_text(tomli_w.dumps(hot.model_dump(mode="json", exclude_none=True)))
+    write_text(data_dir / "config.toml", tomli_w.dumps(hot.model_dump(mode="json", exclude_none=True)))
     copy_schema(data_dir / "amane.db")
 
     return create_app()

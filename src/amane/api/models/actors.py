@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -51,6 +52,12 @@ class ActorResponse(BaseModel):
     field_sources: dict[str, str] = Field(default_factory=dict)
     raw: dict[str, dict[str, Any]] = Field(default_factory=dict)
     locked_fields: list[ActorField] = []
+    is_favorite: bool | None = None
+    """收藏态由功能标签表达, 不是演员列; 列表按页一次查完, 详情单独查.
+
+    三态: 只有列表与详情查询会填它, 单条写接口原样回演员而不查标签, 因此留空表示「本次响应不为
+    收藏态背书」, 与「明确未收藏」的 false 区分开. 客户端写后一律重取列表, 不按响应回填.
+    """
     updated_at: datetime | None = None
 
     @field_validator("locked_fields", mode="before")
@@ -78,6 +85,42 @@ class ActorLocksRequest(BaseModel):
     fields: list[ActorField] = Field(default_factory=list, description="锁定的字段集合; 空集解除全部锁定")
 
 
+class ActorBatchAction(StrEnum):
+    """演员批量动作; 全部幂等. 新增动作时 ``ActorBatchResponse`` 的字段按动作解释."""
+
+    FAVORITE = "favorite"
+    UNFAVORITE = "unfavorite"
+    CLEAR_PERSON = "clear_person"
+
+
+class ActorBatchRequest(BaseModel):
+    """对一批演员执行同一动作; 重复 id 去重, 计数以去重后的条目数为准.
+
+    动作信封只有一个 ``ids``: 需要额外参数的动作 (性别的目标值、用户标签的标签 id) 不走这里,
+    仍留在各自的端点上.
+    """
+
+    ids: list[int] = Field(min_length=1, max_length=1000, description="演员 ID 列表; 上限防 SQLite 绑定变量超限")
+    action: ActorBatchAction = Field(
+        description="favorite 置为已收藏, unfavorite 置为未收藏, clear_person 清空人物档案; 三者均幂等"
+    )
+
+
+class ActorBatchResponse(BaseModel):
+    """批量动作的结果计数, 字段按 action 解释; 未定义的结果恒为空."""
+
+    changed: int = 0
+    """favorite / unfavorite: 收藏位发生写入的演员数."""
+    unchanged: int = 0
+    """favorite / unfavorite: 已处于目标态的演员数."""
+    cleared: int = 0
+    """clear_person: 清空人物档案的演员数."""
+    missing: int = 0
+    """不存在的演员 id 数."""
+    skipped: int = 0
+    """请求内重复的演员 id 数; 已去重."""
+
+
 class ActorUserTagsRequest(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=1000, description="演员 ID 列表")
     user_tag_ids: list[int] = Field(min_length=1, max_length=1000, description="用户标签 ID 列表")
@@ -93,17 +136,6 @@ class ActorGenderBatchRequest(BaseModel):
 
 class ActorGenderBatchResponse(BaseModel):
     updated: int = Field(description="实际写入的演员数")
-    missing: int = Field(description="不存在的演员 id 数")
-
-
-class ActorClearPersonBatchRequest(BaseModel):
-    """批量清空人物档案并解除全部锁 (保留 ``name`` / ``gender``)."""
-
-    ids: list[int] = Field(min_length=1, max_length=1000, description="演员 ID 列表; 上限防 SQLite 绑定变量超限")
-
-
-class ActorClearPersonBatchResponse(BaseModel):
-    cleared: int = Field(description="清空的演员数")
     missing: int = Field(description="不存在的演员 id 数")
 
 
@@ -124,8 +156,6 @@ ActorUpdateRequest = create_partial_model(
 )
 
 __all__ = [
-    "ActorClearPersonBatchRequest",
-    "ActorClearPersonBatchResponse",
     "ActorGenderBatchRequest",
     "ActorGenderBatchResponse",
     "ActorListResponse",

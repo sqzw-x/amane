@@ -16,6 +16,7 @@ from amane.api.routes import API_PREFIX
 from amane.db.models import SavedQueryEntity
 from amane.semantic import SemanticHit
 from tests.api.conftest import hot_for_tests
+from tests.helpers import write_text
 from tests.schema_template import copy_schema
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def _make_token_app(tmp_path: Path) -> FastAPI:
     for path in (data_dir, tmp_path / "files", tmp_path / "logs"):
         path.mkdir(parents=True, exist_ok=True)
     copy_schema(data_dir / "amane.db")
-    (data_dir / "config.toml").write_text(tomli_w.dumps(hot_for_tests().model_dump(mode="json", exclude_none=True)))
+    write_text(data_dir / "config.toml", tomli_w.dumps(hot_for_tests().model_dump(mode="json", exclude_none=True)))
 
     os.environ["AMANE_DATA_DIR"] = str(data_dir)
     os.environ["AMANE_SAFE_DIRS"] = str(tmp_path / "files")
