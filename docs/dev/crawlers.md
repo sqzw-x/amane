@@ -23,7 +23,7 @@ CrawlerFactory (缓存实例)
 
 ## 影片出演者
 
-`MediaMetadata.actors` 是 `list[FilmActor]` (`name` + `gender`); 站点级 raw 快照与旧形态经 validator 收成 `gender=unknown`. 名单语义能判定性别时爬虫必须写出 `female` / `male`, 栏位无法判定则保持 `unknown`. 聚合锁定与落库填空见 [data-model.md](data-model.md).
+`MediaMetadata.actors` 是 `list[FilmActor]` (`name` + `gender`); 站点级 raw 快照与旧形态经 validator 收成 `gender=unknown`. 名字在 `FilmActor` 与 `ActorMetadata` 构造时收成落库取值 (`parsing/actor_name.py::normalize_actor_name`): 去掉尾部无码注记, 再按空白切段, 只在拼音文字姓名的名与姓之间保留空格 (前一段是拼音文字且后一段以字母开头; 东亚姓名与「Miu Aikawa 2世」这类后接东亚后缀的拼音文字姓名按段各自判定). 两个模型同一口径, 影片出演名与演员档案名才落到同一个实体上. 名单语义能判定性别时爬虫必须写出 `female` / `male`, 栏位无法判定则保持 `unknown`. 聚合锁定与落库填空见 [data-model.md](data-model.md).
 
 ## 片商与发行商
 
@@ -106,6 +106,8 @@ Cloudflare managed challenge 只能执行 JS 越过, 因此受保护的来源由
 改用浏览器的来源 (auto 切换后或 always) 实际入口不是 `base_url` 时必须覆盖 `check_connectivity` (如 minnano 探测 `search_result.php`), 否则首页可达会掩盖入口不可达. 插件来源没有浏览器入口, 始终使用 HTTP. `browser` 可选依赖不随 Docker 与桌面打包分发, 这两处只能用 `solver`, 或由用户自装 `bsk` 与浏览器扩展.
 
 ## 外部 API 读模型
+
+评分量表由来源声明: `MediaMetadata.score` 是站点原分, `score_max` 是它的满分 (缺省按十分制); 聚合据此换算为十分制后写入 `scores`, `raw` 保留原分与满分. 新来源必须声明与本来源页面一致的满分, 否则评分会按十分制原样入库.
 
 外部站点的 schema 不受本项目控制, 字段可能为 null. 预定义模型并用校验器解析的响应一律继承 `models.py::ResponseModel`: 校验前丢弃 null, 落到字段默认值, null 与字段缺失等价. 默认值因此必须表达缺省: 集合用空集合, 可选对象与可空标量用 `None`; 数值字段的 `0` 若本身是合法取值 (评分等), 默认值必须改用 `None`. 逐字段读取、不建模型的响应不受此约束.
 

@@ -13,10 +13,6 @@ from .watermarks import load_stamp
 
 logger = structlog.get_logger()
 
-# 标准 DVD 封面约 800x538, 海报为右侧约 379x538 (≈0.704); 默认取 0.7.
-_DEFAULT_POSTER_RATIO = 0.7
-_DEFAULT_JPEG_QUALITY = 95
-
 # 自动裁切假定封面是横版夹页: 右侧 height × poster_ratio 为竖版海报. 仅传统 JAV 类型符合;
 # 欧美与 FC2 的来源只给横版场景图, 国产 / 动漫 / 素人的封面不保证是夹页.
 _AUTO_CROP_CONTENT_TYPES: frozenset[ContentType] = frozenset({ContentType.CENSORED, ContentType.UNCENSORED})
@@ -110,7 +106,7 @@ def probe_size(path: Path) -> tuple[int, int] | None:
 
 
 def should_crop_poster(
-    thumb_size: tuple[int, int] | None, candidate_size: tuple[int, int] | None, *, skip_ratio: float = 0.9
+    thumb_size: tuple[int, int] | None, candidate_size: tuple[int, int] | None, *, skip_ratio: float
 ) -> bool:
     """只依据尺寸与阈值判定. 无 thumb 尺寸则 False. 无 poster 候选则 True.
 
@@ -151,8 +147,8 @@ def crop_poster(
     thumb_path: Path,
     poster_path: Path,
     *,
-    poster_ratio: float = _DEFAULT_POSTER_RATIO,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    poster_ratio: float,
+    jpeg_quality: int,
 ) -> bool:
     """海报取封面右侧, 宽度 = height × poster_ratio."""
     try:
@@ -182,7 +178,7 @@ def crop_box(
     box: tuple[int, int, int, int],
     *,
     rotation: CropRotation = 0,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    jpeg_quality: int,
 ) -> bool:
     """先按 EXIF 转正、再顺时针旋转, 最后裁切; 框相对旋转后的图像 (见 ``validate_crop_box``)."""
     try:
@@ -208,8 +204,6 @@ def crop_box(
         return False
 
 
-# 按图高缩放, 海报与封面同高时一样大.
-_DEFAULT_SCALE = 0.08
 _SCALE_MIN = 0.03
 _SCALE_MAX = 0.25
 _STAMP_MIN_HEIGHT = 16
@@ -308,9 +302,9 @@ def apply_cover_watermarks(
     uncensored: bool,
     mosaic: Mosaic | None,
     definition: str | None,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    jpeg_quality: int,
     watermark_dir: Path | None = None,
-    scale: float = _DEFAULT_SCALE,
+    scale: float,
     corners: Mapping[WatermarkKind, WatermarkCorner] | None = None,
 ) -> bool:
     """叠到库路径封面/海报. 无标记或无图则不动. 不修改 Resource 原图."""
@@ -351,9 +345,9 @@ def apply_cover_watermarks_from_info(
     info: FileInfo,
     content_type: ContentType,
     *,
-    jpeg_quality: int = _DEFAULT_JPEG_QUALITY,
+    jpeg_quality: int,
     watermark_dir: Path | None = None,
-    scale: float = _DEFAULT_SCALE,
+    scale: float,
     corners: Mapping[WatermarkKind, WatermarkCorner] | None = None,
 ) -> bool:
     """``content_type`` 是条目类型: 无码章与列表角标同用 ``parsing/file_info.py::shows_uncensored`` 的口径."""

@@ -5,7 +5,7 @@ from ..crawlers.models import FilmActor
 
 @dataclass
 class SourcedScore:
-    # 各爬虫负责归一化到 0-100.
+    # 已按来源满分归一到十分制; 原值与满分留在 raw 快照里.
     site: str
     score: float
 

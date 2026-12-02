@@ -318,6 +318,7 @@ class Plugin(PlaybackPlugin):
 |------|------|
 | 演员 | `MediaMetadata.actors` 为 `FilmActor` 列表 (`name` 与 `gender`). 也接受字符串列表, 性别视为未识别; `film_actors(names)` 可把名单批量转为 `FilmActor`. 能判定性别时写出 `female` / `male` |
 | 时长 | `runtime` 以分钟计, 上游以秒计时须自行换算 |
+| 评分 | `score` 是站点原分, 须同时给出 `score_max` (该站满分, 如五分制填 5); 省略时按十分制入库, 五分制的原分会被当成低分 |
 
 #### 播放源
 

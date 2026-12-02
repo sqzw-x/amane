@@ -24,6 +24,11 @@ from amane.parsing import DEFINITION_VALUES, Mosaic
 if TYPE_CHECKING:
     from pathlib import Path
 
+_TEST_JPEG_QUALITY = 95
+_TEST_SCALE = 0.08
+"""裁切与角标的生产值来自 ScrapingConfig / WatermarkConfig, 这些参数在调用点必填."""
+
+
 _RED = (255, 0, 0)
 _GREEN = (0, 255, 0)
 _BLUE = (0, 0, 255)
@@ -52,13 +57,13 @@ def _near(color: tuple[int, ...] | float | None, expected: tuple[int, int, int],
 
 class TestCropPoster:
     def test_crop_poster_from_thumb(self, tmp_path: Path):
-        """裁剪缩略图右侧生成海报 (默认宽高比 0.7)"""
+        """裁剪缩略图右侧生成海报 (宽高比 0.7)"""
         img = Image.new("RGB", (800, 538), color="blue")
         thumb_path = tmp_path / "thumb.jpg"
         img.save(thumb_path)
 
         poster_path = tmp_path / "poster.jpg"
-        result = crop_poster(thumb_path, poster_path, poster_ratio=0.7)
+        result = crop_poster(thumb_path, poster_path, poster_ratio=0.7, jpeg_quality=_TEST_JPEG_QUALITY)
 
         assert result is True
         poster = Image.open(poster_path)
@@ -66,7 +71,9 @@ class TestCropPoster:
         assert poster.size == (376, 538)
 
     def test_crop_poster_missing_source_returns_false(self, tmp_path: Path):
-        result = crop_poster(tmp_path / "nonexistent.jpg", tmp_path / "poster.jpg")
+        result = crop_poster(
+            tmp_path / "nonexistent.jpg", tmp_path / "poster.jpg", poster_ratio=0.7, jpeg_quality=_TEST_JPEG_QUALITY
+        )
         assert result is False
 
 
@@ -96,7 +103,7 @@ class TestCropBox:
         src = tmp_path / "src.jpg"
         Image.new("RGB", (800, 538), "blue").save(src)
         dest = tmp_path / "out.jpg"
-        assert crop_box(src, dest, (421, 0, 800, 538)) is True
+        assert crop_box(src, dest, (421, 0, 800, 538), jpeg_quality=_TEST_JPEG_QUALITY) is True
         out = Image.open(dest)
         assert out.size == (379, 538)
 
@@ -104,7 +111,7 @@ class TestCropBox:
         src = tmp_path / "src.jpg"
         Image.new("RGB", (100, 200), "red").save(src)
         dest = tmp_path / "out.jpg"
-        assert crop_box(src, dest, (0, 0, 100, 200)) is True
+        assert crop_box(src, dest, (0, 0, 100, 200), jpeg_quality=_TEST_JPEG_QUALITY) is True
         assert Image.open(dest).size == (100, 200)
 
     @pytest.mark.parametrize(
@@ -118,10 +125,13 @@ class TestCropBox:
     def test_invalid_returns_false(self, tmp_path: Path, box, desc):
         src = tmp_path / "src.jpg"
         Image.new("RGB", (800, 538), "blue").save(src)
-        assert crop_box(src, tmp_path / "out.jpg", box) is False, desc
+        assert crop_box(src, tmp_path / "out.jpg", box, jpeg_quality=_TEST_JPEG_QUALITY) is False, desc
 
     def test_missing_source_returns_false(self, tmp_path: Path):
-        assert crop_box(tmp_path / "missing.jpg", tmp_path / "out.jpg", (0, 0, 10, 10)) is False
+        assert (
+            crop_box(tmp_path / "missing.jpg", tmp_path / "out.jpg", (0, 0, 10, 10), jpeg_quality=_TEST_JPEG_QUALITY)
+            is False
+        )
 
     @pytest.mark.parametrize(
         ("rotation", "order", "desc"),
@@ -139,7 +149,9 @@ class TestCropBox:
         dest = tmp_path / "out.jpg"
 
         width, height = rotated_size((_Q_W, _Q_H), rotation)
-        assert crop_box(src, dest, (0, 0, width, height), rotation=rotation) is True, desc
+        assert crop_box(src, dest, (0, 0, width, height), rotation=rotation, jpeg_quality=_TEST_JPEG_QUALITY) is True, (
+            desc
+        )
 
         with Image.open(dest) as out:
             assert out.size == (width, height), desc
@@ -157,7 +169,7 @@ class TestCropBox:
         img.save(src, exif=exif, quality=95)
         dest = tmp_path / "out.jpg"
 
-        assert crop_box(src, dest, (0, 0, 20, 40)) is True
+        assert crop_box(src, dest, (0, 0, 20, 40), jpeg_quality=_TEST_JPEG_QUALITY) is True
 
         with Image.open(dest) as out:
             assert out.size == (20, 40)
@@ -169,7 +181,9 @@ class TestCropBox:
         """旋转后宽高互换, 按未旋转尺寸的框必须判无效."""
         src = tmp_path / "src.jpg"
         Image.new("RGB", (40, 20), "blue").save(src)
-        assert crop_box(src, tmp_path / "out.jpg", (0, 0, 40, 20), rotation=90) is False
+        assert (
+            crop_box(src, tmp_path / "out.jpg", (0, 0, 40, 20), rotation=90, jpeg_quality=_TEST_JPEG_QUALITY) is False
+        )
 
 
 class TestAlphaSourceEncodesAsJpeg:
@@ -195,9 +209,9 @@ class TestAlphaSourceEncodesAsJpeg:
 
         if crop == "poster":
             # 裁后 376x538; 比目标窄的整图分支由下面的原尺寸用例覆盖.
-            assert crop_poster(src, dest, poster_ratio=0.7) is True, desc
+            assert crop_poster(src, dest, poster_ratio=0.7, jpeg_quality=_TEST_JPEG_QUALITY) is True, desc
         else:
-            assert crop_box(src, dest, (424, 0, 800, 538)) is True, desc
+            assert crop_box(src, dest, (424, 0, 800, 538), jpeg_quality=_TEST_JPEG_QUALITY) is True, desc
         assert Image.open(dest).size == (376, 538), desc
 
         with Image.open(dest) as out:
@@ -211,7 +225,7 @@ class TestAlphaSourceEncodesAsJpeg:
         Image.new("RGBA", (100, 200), "blue").save(src, format="PNG")
         dest = tmp_path / "out.jpg"
 
-        assert crop_poster(src, dest, poster_ratio=0.7) is True
+        assert crop_poster(src, dest, poster_ratio=0.7, jpeg_quality=_TEST_JPEG_QUALITY) is True
 
         with Image.open(dest) as out:
             assert out.format == "JPEG"
@@ -346,7 +360,18 @@ class TestCoverWatermarks:
         dest = tmp_path / "cover.jpg"
         Image.new("RGB", (200, 280), "blue").save(dest)
         before = dest.read_bytes()
-        assert apply_cover_watermarks(dest, has_subtitle=False, uncensored=False, mosaic=None, definition=None) is False
+        assert (
+            apply_cover_watermarks(
+                dest,
+                has_subtitle=False,
+                uncensored=False,
+                mosaic=None,
+                definition=None,
+                jpeg_quality=_TEST_JPEG_QUALITY,
+                scale=_TEST_SCALE,
+            )
+            is False
+        )
         assert dest.read_bytes() == before
 
     def test_paints_when_marked(self, tmp_path: Path):
@@ -360,6 +385,8 @@ class TestCoverWatermarks:
                 uncensored=True,
                 mosaic=Mosaic.CRACKED,
                 definition="4K",
+                jpeg_quality=_TEST_JPEG_QUALITY,
+                scale=_TEST_SCALE,
             )
             is True
         )
@@ -374,7 +401,15 @@ class TestCoverWatermarks:
         Image.new("RGB", (200, 280), "blue").save(dest)
         before = dest.read_bytes()
         assert (
-            apply_cover_watermarks(dest, has_subtitle=False, uncensored=False, mosaic=None, definition=definition)
+            apply_cover_watermarks(
+                dest,
+                has_subtitle=False,
+                uncensored=False,
+                mosaic=None,
+                definition=definition,
+                jpeg_quality=_TEST_JPEG_QUALITY,
+                scale=_TEST_SCALE,
+            )
             is True
         )
         assert dest.read_bytes() != before
@@ -385,7 +420,16 @@ class TestCoverWatermarks:
         Image.new("RGB", (200, 280), "blue").save(dest)
         before = dest.read_bytes()
         assert (
-            apply_cover_watermarks(dest, has_subtitle=False, uncensored=False, mosaic=None, definition="vhs") is False
+            apply_cover_watermarks(
+                dest,
+                has_subtitle=False,
+                uncensored=False,
+                mosaic=None,
+                definition="vhs",
+                jpeg_quality=_TEST_JPEG_QUALITY,
+                scale=_TEST_SCALE,
+            )
+            is False
         )
         assert dest.read_bytes() == before
 
@@ -396,7 +440,14 @@ class TestCoverWatermarks:
         user_dir.mkdir()
         Image.new("RGBA", (40, 20), (255, 0, 0, 255)).save(user_dir / "subtitle.png")
         assert apply_cover_watermarks(
-            dest, has_subtitle=True, uncensored=False, mosaic=None, definition=None, watermark_dir=user_dir
+            dest,
+            has_subtitle=True,
+            uncensored=False,
+            mosaic=None,
+            definition=None,
+            watermark_dir=user_dir,
+            jpeg_quality=_TEST_JPEG_QUALITY,
+            scale=_TEST_SCALE,
         )
         with Image.open(dest) as img:
             pixel = img.convert("RGB").getpixel((6, 6))
@@ -411,7 +462,14 @@ class TestCoverWatermarks:
         user_dir.mkdir()
         Image.new("RGBA", (40, 20), (255, 0, 0, 255)).save(user_dir / "sd.png")
         assert apply_cover_watermarks(
-            dest, has_subtitle=False, uncensored=False, mosaic=None, definition="480p", watermark_dir=user_dir
+            dest,
+            has_subtitle=False,
+            uncensored=False,
+            mosaic=None,
+            definition="480p",
+            watermark_dir=user_dir,
+            jpeg_quality=_TEST_JPEG_QUALITY,
+            scale=_TEST_SCALE,
         )
         with Image.open(dest) as img:
             pixel = img.convert("RGB").getpixel((6, 6))
@@ -426,14 +484,27 @@ class TestCoverWatermarks:
         user_dir.mkdir()
         (user_dir / "subtitle.png").write_bytes(b"not a png")
         assert apply_cover_watermarks(
-            dest, has_subtitle=True, uncensored=False, mosaic=None, definition=None, watermark_dir=user_dir
+            dest,
+            has_subtitle=True,
+            uncensored=False,
+            mosaic=None,
+            definition=None,
+            watermark_dir=user_dir,
+            jpeg_quality=_TEST_JPEG_QUALITY,
+            scale=_TEST_SCALE,
         )
         assert dest.read_bytes() != before
 
     def test_missing_cover_returns_false(self, tmp_path: Path):
         assert (
             apply_cover_watermarks(
-                tmp_path / "missing.jpg", has_subtitle=True, uncensored=False, mosaic=None, definition=None
+                tmp_path / "missing.jpg",
+                has_subtitle=True,
+                uncensored=False,
+                mosaic=None,
+                definition=None,
+                jpeg_quality=_TEST_JPEG_QUALITY,
+                scale=_TEST_SCALE,
             )
             is False
         )
@@ -455,6 +526,7 @@ class TestCoverWatermarks:
                 definition=None,
                 watermark_dir=user_dir,
                 scale=scale,
+                jpeg_quality=_TEST_JPEG_QUALITY,
             )
             return dest
 
@@ -484,6 +556,7 @@ class TestCoverWatermarks:
                 definition=None,
                 watermark_dir=user_dir,
                 scale=0.2,
+                jpeg_quality=_TEST_JPEG_QUALITY,
             )
             return Image.open(dest).convert("RGB")
 
@@ -514,6 +587,7 @@ class TestCoverWatermarks:
             watermark_dir=user_dir,
             scale=0.2,
             corners={WatermarkKind.SUBTITLE: WatermarkCorner.TOP_RIGHT},
+            jpeg_quality=_TEST_JPEG_QUALITY,
         )
         with Image.open(dest) as img:
             rgb = img.convert("RGB")
@@ -538,6 +612,7 @@ class TestCoverWatermarks:
             watermark_dir=user_dir,
             scale=0.2,
             corners={WatermarkKind.SUBTITLE: WatermarkCorner.BOTTOM_LEFT},
+            jpeg_quality=_TEST_JPEG_QUALITY,
         )
         with Image.open(dest) as img:
             rgb = img.convert("RGB")

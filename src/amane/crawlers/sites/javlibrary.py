@@ -80,6 +80,8 @@ class JavLibraryCrawler(Crawler):
             directors=directors,
             thumb_urls=[cover] if cover else [],
             score=score,
+            # 站内评分是十分制, 与聚合口径一致.
+            score_max=10.0,
             source_url=url,
         )
 

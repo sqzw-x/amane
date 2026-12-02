@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..enums import ActorGender, MoveMode
-from ..parsing import FileInfo, parse_file_info
+from ..parsing import FileInfo, SubtitleIndex
 from ..utils.threads import in_thread
 from .file import PlaceOutcome, execute_organize
 from .path_templates import resolve_subtitle_path
@@ -18,12 +18,11 @@ logger = structlog.get_logger()
 
 
 @in_thread
-def discover_subtitles(video_path: Path, extensions: Sequence[str], video: FileInfo) -> list[Path]:
-    """只检查直接父目录, 不递归; 扩展名大小写不敏感. 空扩展名列表不发现. 多个字幕全部返回, 不挑主字幕.
+def discover_subtitles(video_path: Path, extensions: Sequence[str]) -> list[Path]:
+    """视频同层 (不递归) 的关联字幕; 空扩展名列表不发现.
 
-    字幕只解析文件名 (`parse_file_info(text=...)`, 不依据目录、不使用路径回退).
-    解析出番号时必须与当前视频番号相同 (忽略大小写), 再按分集配对;
-    解析不出番号时回退独立目录规则: 有分集标记的跟当前视频同号, 解析不出的跟无分集或 CD1.
+    判定见 `parsing.file_info.SubtitleIndex`, 与中字标记同源. 字幕只解析文件名 (`text=` 入参),
+    否则 `chs.srt` 会被当成番号. 多个字幕全部返回, 不挑主字幕.
     """
     exts = {e.lower() for e in extensions}
     if not exts:
@@ -32,14 +31,9 @@ def discover_subtitles(video_path: Path, extensions: Sequence[str], video: FileI
     if not parent.is_dir():
         return []
 
-    found: list[Path] = []
-    for child in parent.iterdir():
-        if not child.is_file() or child == video_path:
-            continue
-        if child.suffix.lower() not in exts:
-            continue
-        if _belongs(video, parse_file_info(text=child.name)):
-            found.append(child)
+    siblings = [child for child in parent.iterdir() if child.is_file()]
+    matched = SubtitleIndex([child.name for child in siblings], exts).find(video_path)
+    found = [parent / name for name in matched]
     found.sort(key=lambda p: p.name.casefold())
     return found
 
@@ -61,7 +55,7 @@ def place_subtitles(
     metadata: Metadata,
     file_info: FileInfo,
     mode: MoveMode,
-    safe_dirs: Sequence[Path] | None = (),
+    safe_dirs: Sequence[Path] | None,
     link_dir: Path | None = None,
     link_name: str | None = None,
     actor_genders: Mapping[str, ActorGender] | None = None,
@@ -99,15 +93,3 @@ def place_subtitles(
             case PlaceOutcome.FAILED:
                 logger.warning("subtitle organize failed", source=str(sub), dest=str(dest), error=result.error)
     return conflicted
-
-
-def _belongs(video: FileInfo, sub: FileInfo) -> bool:
-    if sub.number is not None and (video.number is None or sub.number.casefold() != video.number.casefold()):
-        return False
-    return _cd_belongs(video.cd, sub.cd)
-
-
-def _cd_belongs(video_cd: int | None, sub_cd: int | None) -> bool:
-    if sub_cd == video_cd:
-        return True
-    return video_cd == 1 and sub_cd is None

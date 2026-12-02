@@ -876,14 +876,15 @@ async def test_organize_and_delete_do_not_overlap(
 async def test_organize_moves_same_dir_subtitles(
     repo: Repository, resource_store: ResourceStore, tmp_path: Path
 ) -> None:
-    """同目录多个字幕全部搬走, 保持原文件名."""
+    """同目录多个关联字幕全部搬走, 保持原文件名; 解析不出番号也不与视频同名的字幕留下."""
     lib_root = tmp_path / "lib"
     src_dir = lib_root / "incoming"
     src_dir.mkdir(parents=True)
     src = src_dir / "NSFS-039.mp4"
     src.write_bytes(b"video")
-    (src_dir / "chs.srt").write_text("sub1")
+    (src_dir / "NSFS-039.chs.srt").write_text("sub1")
     (src_dir / "NSFS-039.zh.ass").write_text("sub2")
+    (src_dir / "chs.srt").write_text("other")
     (src_dir / "readme.txt").write_text("skip")
 
     lib = await repo.create_library(name="t", path=str(lib_root), write_nfo=False)
@@ -903,15 +904,15 @@ async def test_organize_moves_same_dir_subtitles(
 
     dest_dir = lib_root / "Studio" / "NSFS-039"
     assert (dest_dir / "NSFS-039.mp4").exists()
-    assert (dest_dir / "chs.srt").read_text() == "sub1"
+    assert (dest_dir / "NSFS-039.chs.srt").read_text() == "sub1"
     assert (dest_dir / "NSFS-039.zh.ass").read_text() == "sub2"
     assert (src_dir / "readme.txt").exists()
-    assert not (src_dir / "chs.srt").exists()
+    assert (src_dir / "chs.srt").read_text() == "other"
 
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_organize_subtitles_follow_cd(repo: Repository, resource_store: ResourceStore, tmp_path: Path) -> None:
-    """多分集: 有 CD 的字幕跟对应集, 解析不出的跟第一集."""
+    """多分集: 每集只认番号相同且分集对得上的字幕."""
     lib_root = tmp_path / "lib"
     src_dir = lib_root / "incoming"
     src_dir.mkdir(parents=True)
@@ -919,9 +920,9 @@ async def test_organize_subtitles_follow_cd(repo: Repository, resource_store: Re
     src2 = src_dir / "NSFS-039-CD2.mp4"
     src1.write_bytes(b"cd1")
     src2.write_bytes(b"cd2")
-    (src_dir / "a-CD1.srt").write_text("cd1sub")
-    (src_dir / "b-CD2.ass").write_text("cd2sub")
-    (src_dir / "chs.srt").write_text("unparsed")
+    (src_dir / "NSFS-039-CD1.srt").write_text("cd1sub")
+    (src_dir / "NSFS-039-CD2.ass").write_text("cd2sub")
+    (src_dir / "NSFS-039.srt").write_text("unmarked")
 
     lib = await repo.create_library(name="t", path=str(lib_root), write_nfo=False)
     assert lib.id is not None
@@ -940,9 +941,9 @@ async def test_organize_subtitles_follow_cd(repo: Repository, resource_store: Re
     assert result.result.failed == 0
 
     dest_dir = lib_root / "Studio" / "NSFS-039"
-    assert (dest_dir / "a-CD1.srt").read_text() == "cd1sub"
-    assert (dest_dir / "chs.srt").read_text() == "unparsed"
-    assert (dest_dir / "b-CD2.ass").read_text() == "cd2sub"
+    assert (dest_dir / "NSFS-039-CD1.srt").read_text() == "cd1sub"
+    assert (dest_dir / "NSFS-039.srt").read_text() == "unmarked"
+    assert (dest_dir / "NSFS-039-CD2.ass").read_text() == "cd2sub"
 
 
 @pytest.mark.asyncio(loop_scope="function")

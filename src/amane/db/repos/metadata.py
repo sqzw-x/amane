@@ -303,6 +303,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         ids: Sequence[int] | None = None,
         id_subquery_sql: str | None = None,
         updated_before: datetime | None = None,
+        random_seed: int | None = None,
     ) -> tuple[list[Metadata], int]:
         """关联类 facet 同 kind 多 id 为 AND; 标量类同 kind 多 id 为 OR (未知 id 忽略, 全部未知则空).
         跨 kind 始终 AND. 相位筛选项: 布尔 True=至少一份具备, False=没有任何一份具备.
@@ -339,7 +340,10 @@ class MetadataRepoMixin(RepositoryMixinBase):
             count_stmt = select(count()).select_from(base.subquery())
             total: int = (await session.exec(count_stmt)).one() or 0
             stmt = (
-                base.order_by(_metadata_primary_order(sort_by, order), col(Metadata.id).asc())
+                base.order_by(
+                    _metadata_primary_order(sort_by, order, random_seed=random_seed),
+                    col(Metadata.id).asc(),
+                )
                 .offset(offset)
                 .limit(limit)
             )

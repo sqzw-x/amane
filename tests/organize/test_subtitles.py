@@ -1,4 +1,4 @@
-"""同目录字幕发现: 番号匹配与分集回退."""
+"""同目录字幕发现: 番号匹配, 番号解析不出时按同名, 两者都受分集约束."""
 
 from pathlib import Path
 from typing import NamedTuple
@@ -7,7 +7,6 @@ import pytest
 
 from amane.library import DEFAULT_SUBTITLE_EXTENSIONS
 from amane.organize import discover_subtitles
-from amane.parsing import parse_file_info
 
 
 def _touch(path: Path) -> Path:
@@ -40,74 +39,74 @@ _NUMBER_CD_FILES: tuple[str, ...] = (
 
 CASES: tuple[_Case, ...] = (
     _Case(
-        "single-video-keeps-all-names",
-        ("MIDV-123.mp4", "chs.srt", "MIDV-123.zh.ass", "notes.txt"),
+        "same-number-with-language-suffix",
+        ("MIDV-123.mp4", "MIDV-123.zh.ass", "MIDV-123.chs.srt", "notes.txt"),
         "MIDV-123.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
-        ("chs.srt", "MIDV-123.zh.ass"),
+        ("MIDV-123.chs.srt", "MIDV-123.zh.ass"),
+    ),
+    _Case(
+        "unparsed-sibling-names-are-not-subtitles",
+        ("MIDV-123.mp4", "chs.srt", "简体中文.srt", "chs.ass"),
+        "MIDV-123.mp4",
+        DEFAULT_SUBTITLE_EXTENSIONS,
+        (),
     ),
     _Case(
         "empty-extensions-discovers-none",
-        ("MIDV-123.mp4", "chs.srt"),
+        ("MIDV-123.mp4", "MIDV-123.chs.srt"),
         "MIDV-123.mp4",
         (),
         (),
     ),
     _Case(
         "filters-by-configured-ext",
-        ("MIDV-123.mp4", "a.srt", "b.ass", "c.vtt"),
+        ("MIDV-123.mp4", "MIDV-123.a.srt", "MIDV-123.b.ass", "MIDV-123.c.vtt"),
         "MIDV-123.mp4",
         (".srt",),
-        ("a.srt",),
+        ("MIDV-123.a.srt",),
     ),
     _Case(
         "suffix-case-insensitive",
-        ("MIDV-123.mp4", "A.SRT"),
+        ("MIDV-123.mp4", "MIDV-123.SRT"),
         "MIDV-123.mp4",
         (".srt",),
-        ("A.SRT",),
+        ("MIDV-123.SRT",),
     ),
     _Case(
         "does-not-recurse",
-        ("MIDV-123.mp4", "subs/hidden.srt"),
+        ("MIDV-123.mp4", "subs/MIDV-123.srt"),
         "MIDV-123.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
         (),
     ),
     _Case(
-        "cd1-takes-matching-and-unparsed",
-        ("MIDV-123-CD1.mp4", "MIDV-123-CD2.mp4", "a-CD1.srt", "b-CD2.ass", "chs.srt"),
+        "cd1-takes-own-cd-only",
+        ("MIDV-123-CD1.mp4", "MIDV-123-CD2.mp4", "MIDV-123-CD1.srt", "MIDV-123-CD2.ass"),
         "MIDV-123-CD1.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
-        ("a-CD1.srt", "chs.srt"),
+        ("MIDV-123-CD1.srt",),
     ),
     _Case(
-        "cd2-takes-only-matching",
-        ("MIDV-123-CD1.mp4", "MIDV-123-CD2.mp4", "a-CD1.srt", "b-CD2.ass", "chs.srt"),
+        "cd2-takes-own-cd-only",
+        ("MIDV-123-CD1.mp4", "MIDV-123-CD2.mp4", "MIDV-123-CD1.srt", "MIDV-123-CD2.ass"),
         "MIDV-123-CD2.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
-        ("b-CD2.ass",),
+        ("MIDV-123-CD2.ass",),
     ),
     _Case(
-        "cd2-does-not-take-unparsed",
-        ("MIDV-123-CD2.mp4", "chs.srt", "b-CD2.ass"),
-        "MIDV-123-CD2.mp4",
-        DEFAULT_SUBTITLE_EXTENSIONS,
-        ("b-CD2.ass",),
-    ),
-    _Case(
-        "unnumbered-takes-unparsed-not-other-cd",
-        ("MIDV-123.mp4", "MIDV-123-CD2.mp4", "chs.srt", "b-CD2.ass"),
+        "unnumbered-video-takes-only-same-cd",
+        ("MIDV-123.mp4", "MIDV-123-CD2.mp4", "MIDV-123.srt", "MIDV-123-CD2.ass"),
         "MIDV-123.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
-        ("chs.srt",),
+        ("MIDV-123.srt",),
     ),
     _Case(
         "cd1-ignores-sibling-trailer",
-        ("MIDV-123-CD1.mp4", "trailer.mp4", "chs.srt", "a-CD1.srt"),
+        ("MIDV-123-CD1.mp4", "trailer.mp4", "MIDV-123-CD1.srt", "MIDV-123.srt"),
         "MIDV-123-CD1.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
-        ("a-CD1.srt", "chs.srt"),
+        ("MIDV-123-CD1.srt", "MIDV-123.srt"),
     ),
     _Case(
         "flat-takes-only-same-number",
@@ -118,10 +117,10 @@ CASES: tuple[_Case, ...] = (
     ),
     _Case(
         "rejects-other-catalog-number",
-        ("MIDV-123.mp4", "SSIS-001.srt", "chs.srt"),
+        ("MIDV-123.mp4", "SSIS-001.srt"),
         "MIDV-123.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
-        ("chs.srt",),
+        (),
     ),
     _Case(
         "rejects-shorter-catalog-prefix",
@@ -159,11 +158,25 @@ CASES: tuple[_Case, ...] = (
         ("MIDV 123.ass",),
     ),
     _Case(
-        "digits-only-name-is-unparsed-fallback",
+        "bracketed-release-name-matches-by-number",
+        ("MIDV-123.mp4", "[Group] MIDV-123 [1080p].srt"),
+        "MIDV-123.mp4",
+        DEFAULT_SUBTITLE_EXTENSIONS,
+        ("[Group] MIDV-123 [1080p].srt",),
+    ),
+    _Case(
+        "digits-only-name-is-not-associated",
         ("MIDV-123.mp4", "012.ass"),
         "MIDV-123.mp4",
         DEFAULT_SUBTITLE_EXTENSIONS,
-        ("012.ass",),
+        (),
+    ),
+    _Case(
+        "unnumbered-video-takes-only-same-name",
+        ("abc.mp4", "abc.srt", "chs.srt"),
+        "abc.mp4",
+        DEFAULT_SUBTITLE_EXTENSIONS,
+        ("abc.srt",),
     ),
     _Case(
         "number1-cd1-takes-own-langs-not-other-number-or-cd",
@@ -222,5 +235,5 @@ def test_discover_subtitles(case: _Case, tmp_path: Path) -> None:
     for rel in case.files:
         _touch(folder / rel)
     video = folder / case.video
-    found = discover_subtitles.sync(video, case.extensions, parse_file_info(video))
+    found = discover_subtitles.sync(video, case.extensions)
     assert [p.name for p in found] == list(case.expected)

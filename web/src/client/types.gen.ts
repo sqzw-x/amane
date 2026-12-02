@@ -1258,12 +1258,12 @@ export type ErrorRow = {
 /**
  * FacetBatchAction
  *
- * 分类批量动作; 两个动作都是整体赋值且幂等.
+ * 分类批量动作; 三个动作都是整体赋值且幂等.
  *
  * 不设逐项取反 (toggle): 多选混合态下点「收藏」必须保持收藏, 取反会取消已收藏的条目. 枚举是
- * 动作信封的扩展位, 新增动作 (如批量删除) 时 ``FacetBatchResponse`` 的字段按动作解释.
+ * 动作信封的扩展位, 新增动作时 ``FacetBatchResponse`` 的字段按动作解释.
  */
-export type FacetBatchAction = 'favorite' | 'unfavorite';
+export type FacetBatchAction = 'favorite' | 'unfavorite' | 'delete';
 
 /**
  * FacetBatchRequest
@@ -1278,27 +1278,35 @@ export type FacetBatchRequest = {
      */
     facet_ids: Array<number>;
     /**
-     * favorite 置为已收藏, unfavorite 置为未收藏; 两者均幂等
+     * favorite 置为已收藏, unfavorite 置为未收藏, delete 删除; 三者均幂等
      */
     action: FacetBatchAction;
+    /**
+     * Add Rule
+     *
+     * 仅 delete 生效, 其余动作静默忽略: 整批统一写入剔除规则, 后续刮削不再复活这些名字
+     */
+    add_rule?: boolean;
 };
 
 /**
  * FacetBatchResponse
  *
- * 批量动作的结果计数, 字段按 action 解释; 两个已实现动作下三者之和等于去重后的条目数.
+ * 批量动作的结果计数, 字段按 action 解释; 三个已实现动作下三者之和等于去重后的条目数.
+ *
+ * `delete` 下 `unchanged` 恒为 0: 删掉的实体不存在「已处于目标态」.
  */
 export type FacetBatchResponse = {
     /**
      * Changed
      *
-     * 收藏位确实发生写入的分类数
+     * 收藏位或实体确实发生写入的分类数; delete 下为实际删除数
      */
     changed: number;
     /**
      * Unchanged
      *
-     * 已处于目标取值的分类数
+     * 已处于目标取值的分类数; delete 下恒为 0
      */
     unchanged: number;
     /**
@@ -1376,6 +1384,42 @@ export type FacetResponse = {
      * Is Favorite
      */
     is_favorite: boolean;
+};
+
+/**
+ * FacetRuleBatchRequest
+ *
+ * 批量删除规则; 重复 id 去重, 使结果计数以去重后的条目数为准.
+ *
+ * 动作不进 body: 规则只有删除一种批量动作, 动作因此写在路径上.
+ */
+export type FacetRuleBatchRequest = {
+    /**
+     * Rule Ids
+     *
+     * 规则 ID 列表
+     */
+    rule_ids: Array<number>;
+};
+
+/**
+ * FacetRuleBatchResponse
+ *
+ * 规则批量删除的结果计数; ``deleted`` 与 ``missing`` 之和等于去重后的规则 id 数.
+ */
+export type FacetRuleBatchResponse = {
+    /**
+     * Deleted
+     *
+     * 实际删除的规则数
+     */
+    deleted: number;
+    /**
+     * Missing
+     *
+     * 不存在或不属于该分类的规则 id 数
+     */
+    missing: number;
 };
 
 /**
@@ -3234,7 +3278,7 @@ export type MetadataResponse = {
 /**
  * MetadataSortField
  */
-export type MetadataSortField = 'number' | 'title' | 'studio' | 'release' | 'created_at' | 'updated_at' | 'file_count' | 'score';
+export type MetadataSortField = 'number' | 'title' | 'studio' | 'release' | 'created_at' | 'updated_at' | 'file_count' | 'score' | 'random';
 
 /**
  * MetadataUserTagsRequest
@@ -6555,6 +6599,12 @@ export type ListMetadataData = {
          */
         semantic_kind?: 'all' | 'cover' | 'still';
         /**
+         * Seed
+         *
+         * sort_by=random 时的随机种子, 32 位无符号; 该排序必须提供
+         */
+        seed?: number | null;
+        /**
          * Actor Id
          *
          * Filter by actor facet id(s); AND
@@ -7999,36 +8049,32 @@ export type ListFacetRulesResponses = {
 
 export type ListFacetRulesResponse = ListFacetRulesResponses[keyof ListFacetRulesResponses];
 
-export type DeleteFacetRuleData = {
-    body?: never;
+export type BatchDeleteFacetRulesData = {
+    body: FacetRuleBatchRequest;
     path: {
         kind: FacetKind;
-        /**
-         * Rule Id
-         */
-        rule_id: number;
     };
     query?: never;
-    url: '/api/facets/{kind}/rules/{rule_id}';
+    url: '/api/facets/{kind}/rules/batch/delete';
 };
 
-export type DeleteFacetRuleErrors = {
+export type BatchDeleteFacetRulesErrors = {
     /**
      * Validation Error
      */
     422: HttpValidationError;
 };
 
-export type DeleteFacetRuleError = DeleteFacetRuleErrors[keyof DeleteFacetRuleErrors];
+export type BatchDeleteFacetRulesError = BatchDeleteFacetRulesErrors[keyof BatchDeleteFacetRulesErrors];
 
-export type DeleteFacetRuleResponses = {
+export type BatchDeleteFacetRulesResponses = {
     /**
      * Successful Response
      */
-    204: void;
+    200: FacetRuleBatchResponse;
 };
 
-export type DeleteFacetRuleResponse = DeleteFacetRuleResponses[keyof DeleteFacetRuleResponses];
+export type BatchDeleteFacetRulesResponse = BatchDeleteFacetRulesResponses[keyof BatchDeleteFacetRulesResponses];
 
 export type BatchFacetsData = {
     body: FacetBatchRequest;
@@ -8056,42 +8102,6 @@ export type BatchFacetsResponses = {
 };
 
 export type BatchFacetsResponse = BatchFacetsResponses[keyof BatchFacetsResponses];
-
-export type DeleteFacetData = {
-    body?: never;
-    path: {
-        kind: FacetKind;
-        /**
-         * Facet Id
-         */
-        facet_id: number;
-    };
-    query?: {
-        /**
-         * Add Rule
-         */
-        add_rule?: boolean;
-    };
-    url: '/api/facets/{kind}/{facet_id}';
-};
-
-export type DeleteFacetErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type DeleteFacetError = DeleteFacetErrors[keyof DeleteFacetErrors];
-
-export type DeleteFacetResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type DeleteFacetResponse = DeleteFacetResponses[keyof DeleteFacetResponses];
 
 export type GetFacetData = {
     body?: never;

@@ -27,6 +27,9 @@ from .dmm_api import (
 )
 from .dmm_cdn import image_candidates, poster_candidates
 
+#: 各分类页面与接口给出的评分都是五分制.
+_SCORE_MAX = 5.0
+
 
 class Category(StrEnum):
     FANZA_TV = "fanza_tv"
@@ -297,6 +300,7 @@ class DmmCrawler(Crawler):
             poster_urls=poster_urls,
             trailer_urls=trailer_urls,
             score=resp.data.reviewSummary.average if resp.data.reviewSummary else None,
+            score_max=_SCORE_MAX,
             directors=[d.name for d in data.directors if d.name],
             extrafanart=extrafanart,
             source_url=url,
@@ -450,6 +454,7 @@ class DmmCrawler(Crawler):
             thumb_urls=thumb_urls,
             poster_urls=poster_urls,
             score=score,
+            score_max=_SCORE_MAX,
             directors=directors,
             extrafanart=extrafanart,
             source_url=url,
@@ -505,6 +510,7 @@ class DmmCrawler(Crawler):
             thumb_urls=thumb_urls,
             poster_urls=poster_urls,
             score=score,
+            score_max=_SCORE_MAX,
             directors=directors,
             extrafanart=extrafanart,
             source_url=url,
@@ -556,6 +562,7 @@ class DmmCrawler(Crawler):
             thumb_urls=[data.packageLargeImage] if data.packageLargeImage else [],
             trailer_urls=[trailer_url] if trailer_url else [],
             score=data.reviewSummary.averagePoint if data.reviewSummary else None,
+            score_max=_SCORE_MAX,
             directors=[d.name for d in data.directors if d.name],
             extrafanart=extrafanart,
             source_url=url,
@@ -599,6 +606,7 @@ class DmmCrawler(Crawler):
             poster_urls=[data.keyVisualImage] if data.keyVisualImage else [],
             thumb_urls=[data.packageImage] if data.packageImage else [],
             score=data.reviewSummary.averagePoint if data.reviewSummary else None,
+            score_max=_SCORE_MAX,
             directors=directors,
             source_url=url,
             external_id=url,
