@@ -3322,7 +3322,8 @@ export const HotSettingsSchema = {
                     western: [
                         'theporndb',
                         'data18',
-                        'gamma'
+                        'gamma',
+                        'official_generic'
                     ]
                 },
                 field_priority: {},
@@ -3530,22 +3531,6 @@ export const HotSettingsSchema = {
                         official_routes: {},
                         rate_limit: 2,
                         trailer_mode: 'all',
-<<<<<<< HEAD
-                        use_browser: 'auto',
-                        use_proxy: true
-                    },
-                    gamma: {
-                        cookie: {},
-                        languages: [
-                            'zh',
-                            'ja',
-                            'en'
-                        ],
-                        official_routes: {},
-                        rate_limit: 2,
-                        trailer_mode: 'all',
-=======
->>>>>>> 454dbeb (fix(i18n): 补多预告片与 trailer_mode 的设置项文案)
                         use_browser: 'auto',
                         use_proxy: true
                     },
@@ -3758,6 +3743,19 @@ export const HotSettingsSchema = {
                         use_proxy: true
                     },
                     official: {
+                        cookie: {},
+                        languages: [
+                            'zh',
+                            'ja',
+                            'en'
+                        ],
+                        official_routes: {},
+                        rate_limit: 2,
+                        trailer_mode: 'all',
+                        use_browser: 'auto',
+                        use_proxy: true
+                    },
+                    official_generic: {
                         cookie: {},
                         languages: [
                             'zh',
@@ -8949,6 +8947,7 @@ export const ScrapingConfigSchema = {
                         'mgstage',
                         'muramura',
                         'official',
+                        'official_generic',
                         'pacopacomama',
                         'prestige',
                         'r18dev',
@@ -9001,6 +9000,7 @@ export const ScrapingConfigSchema = {
                         'mgstage',
                         'muramura',
                         'official',
+                        'official_generic',
                         'pacopacomama',
                         'prestige',
                         'r18dev',
@@ -9053,6 +9053,7 @@ export const ScrapingConfigSchema = {
                         'mgstage',
                         'muramura',
                         'official',
+                        'official_generic',
                         'pacopacomama',
                         'prestige',
                         'r18dev',
@@ -9751,6 +9752,7 @@ export const SiteNameSchema = {
         'minnano',
         'muramura',
         'official',
+        'official_generic',
         'pacopacomama',
         'prestige',
         'r18dev',

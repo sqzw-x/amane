@@ -1236,6 +1236,8 @@ class TestStillsPriorityOnRescrape:
         assert reloaded is not None
         assert list(reloaded.extrafanart_urls) == ["dmm"]
         assert reloaded.extrafanart == _stills("dmm")
+
+
 class _FakeDbData:
     def __init__(self, source_urls: object) -> None:
         self.source_urls = source_urls
