@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.32.0
+
+### ✨ 新功能
+
+- **影片与演员收藏** (#908), 收藏标签名可在设置中自定义
+- **分类与规则支持批量删除** (#907)
+- **播放器右键菜单可发送时间戳评论** (#904)
+- **移动端暂停时长按呼出菜单** (#904)
+
+### 🐛 修复
+
+- **关联字幕判定过宽** (#905)
+- **欧美番号片商名被截断** (#910)
+- **非安全上下文时间戳复制失败** (#904)
+- **订阅列表闪烁** (#902)
+- **片库海报角标重叠** (#909)
+- **改变筛选条件后多选状态残留** (#918)
+- **订阅多选提交到错误来源** (#920)
+
+### ⚠️ 破坏性变更
+
+- **分类与规则删除改用批量端点** (#907)
+  - 移除 `DELETE /facets/{kind}/{facet_id}`, 改用 `POST /facets/{kind}/batch` 的 `action: delete`
+  - 移除 `DELETE /facets/{kind}/rules/{rule_id}`, 改用 `POST /facets/{kind}/rules/batch/delete`
+- **影片与演员动作收束为批量端点** (#908)
+  - 移除 `POST /metadata/batch/delete`, 改用 `POST /metadata/batch` 的 `action: delete`
+  - 移除 `POST /actors/batch/clear-person`, 改用 `POST /actors/batch` 的 `action: clear_person`
+
 ## v0.31.0
 
 ### ✨ 新功能
