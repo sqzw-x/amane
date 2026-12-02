@@ -13,7 +13,7 @@ import pytest
 
 from amane.crawlers.http import HttpClient
 from amane.crawlers.models import SearchQuery
-from amane.crawlers.sites.d2pass import OnePondoCrawler, TenMusumeCrawler
+from amane.crawlers.sites.d2pass import MuramuraCrawler, OnePondoCrawler, PacoPacoMamaCrawler, TenMusumeCrawler
 from amane.net.errors import FailureKind, RequestError, RequestFailure, SourceError
 
 URL = "https://www.10musume.com/dyn/phpauto/movie_details/movie_id/112226_01.json"
@@ -185,3 +185,110 @@ async def test_gallery_failure_keeps_metadata() -> None:
 
     assert meta is not None
     assert meta.extrafanart == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("crawler_cls", "number", "base_url", "template"),
+    [
+        # 早年剧照行上只给文件名, 原图地址按本站模板拼接; 各站目录名与面包屑不同, 不互推.
+        (OnePondoCrawler, "082913_652", "https://www.1pondo.tv", "/assets/sample/082913_652/popu/1.JPG"),
+        (TenMusumeCrawler, "080912_01", "https://www.10musume.com", "/assets/sample/080912_01/1.JPG"),
+        (PacoPacoMamaCrawler, "010119_001", "https://www.pacopacomama.com", "/assets/sample/010119_001/l/1.JPG"),
+    ],
+)
+async def test_legacy_gallery_uses_site_template(
+    crawler_cls: type[OnePondoCrawler] | type[TenMusumeCrawler] | type[PacoPacoMamaCrawler],
+    number: str,
+    base_url: str,
+    template: str,
+) -> None:
+    """详情只声明 HasGallery 时走早年接口, 图片地址按该站自己的模板拼接.
+
+    文件名原样拼接: 站点自己写成大写后缀, 不做归一.
+    """
+    web = AsyncMock()
+
+    async def get_json(url: str, **kwargs: object) -> object:
+        if "movie_galleries" in url:
+            return {
+                "MovieID": number,
+                "Rows": [
+                    {"Filename": "1.JPG", "Protected": False},
+                    {"Filename": "2.jpg", "Protected": True},
+                ],
+            }
+        return {**_payload(movie_id=number), "HasGallery": True}
+
+    web.get_json.side_effect = get_json
+    crawler = crawler_cls(client=HttpClient(web=web))
+
+    meta = await crawler.fetch(SearchQuery(number=number))
+
+    assert meta is not None
+    assert meta.extrafanart == [f"{base_url}{template}"]
+
+
+@pytest.mark.asyncio
+async def test_no_gallery_flag_sends_no_gallery_request() -> None:
+    """两个标志都为 false 的条目没有剧照接口, 不发第二次请求."""
+    web = AsyncMock()
+
+    async def get_json(url: str, **kwargs: object) -> object:
+        return _payload()
+
+    web.get_json.side_effect = get_json
+    crawler = TenMusumeCrawler(client=HttpClient(web=web))
+
+    meta = await crawler.fetch(SearchQuery(number="112226_01"))
+
+    assert meta is not None
+    assert meta.extrafanart == []
+    assert web.get_json.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_legacy_gallery_without_template_keeps_metadata() -> None:
+    """没有实测模板的站不猜测: 早年条目的剧照按没有处理, 其余字段照常产出."""
+    web = AsyncMock()
+
+    async def get_json(url: str, **kwargs: object) -> object:
+        return {**_payload(movie_id="112226_001"), "HasGallery": True}
+
+    web.get_json.side_effect = get_json
+    crawler = MuramuraCrawler(client=HttpClient(web=web))
+
+    meta = await crawler.fetch(SearchQuery(number="112226_001"))
+
+    assert meta is not None
+    assert meta.extrafanart == []
+
+
+@pytest.mark.asyncio
+async def test_both_gallery_flags_prefer_new_endpoint() -> None:
+    """两个标志都真时按新一代接口取, 与站点自己的取值顺序一致, 早年接口不请求."""
+    web = AsyncMock()
+    requested: list[str] = []
+
+    async def get_json(url: str, **kwargs: object) -> object:
+        requested.append(url)
+        if "movie_galleries" in url:
+            raise AssertionError("legacy endpoint must not be requested when Gallery is true")
+        return {
+            "MovieID": "112226_01",
+            "Rows": [{"Img": "movie_gallery/sample/112226_01/a.jpg", "Protected": False}],
+        }
+
+    detail = {**_payload(), "Gallery": True, "HasGallery": True}
+
+    async def route(url: str, **kwargs: object) -> object:
+        return detail if "movie_details" in url else await get_json(url)
+
+    web.get_json.side_effect = route
+    crawler = TenMusumeCrawler(client=HttpClient(web=web))
+
+    meta = await crawler.fetch(SearchQuery(number="112226_01"))
+
+    assert meta is not None
+    assert meta.extrafanart == ["https://www.10musume.com/dyn/dla/images/movie_gallery/sample/112226_01/a.jpg"]
+    assert not any("movie_galleries" in url for url in requested)

@@ -79,6 +79,7 @@ import { APP_SHELL_MAIN_HEIGHT } from "@/components/layout/app-shell-metrics";
 import i18n from "@/i18n";
 import { extractErrorMessage } from "@/lib/api-error";
 import { apiFetch } from "@/lib/api-token";
+import { copyText } from "@/lib/clipboard";
 import { useFold } from "@/lib/agent/fold";
 import {
   foldTrace,
@@ -1125,12 +1126,11 @@ function SessionItem({
 
   /** 会话 id 是 debug 的入口 (目录名、日志、trace 端点), 因此单独给一个复制项. */
   const copySessionId = async (id: number) => {
-    try {
-      await navigator.clipboard.writeText(String(id));
-      notifications.show({ message: t("sessionIdCopied", { id }), color: "blue" });
-    } catch {
-      notifications.show({ message: t("sessionIdCopyFailed"), color: "red" });
-    }
+    const copied = await copyText(String(id));
+    notifications.show({
+      message: copied ? t("sessionIdCopied", { id }) : t("sessionIdCopyFailed"),
+      color: copied ? "blue" : "red",
+    });
   };
 
   if (editing) {

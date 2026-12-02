@@ -24,6 +24,8 @@ export const metaListDefaultsSchema = metaSearchSchema.omit({
   q: true,
   page: true,
   saved_query_id: true,
+  // 随机排序的种子是当次浏览的临时态: 作为默认保存会让每次进片库都换顺序.
+  seed: true,
 });
 export const actorListDefaultsSchema = actorsBrowseSearchSchema.omit({
   q: true,

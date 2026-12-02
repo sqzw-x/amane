@@ -42,7 +42,9 @@ async def test_write_nfo_has_required_fields(tmp_path: Path, metadata: Metadata)
     assert "<studio>Studio X</studio>" in content
     assert "<genre>Drama</genre>" in content
     assert "<director>Director Z</director>" in content
-    assert "<rating>85.0</rating>" in content
+    assert "<rating>85.00</rating>" in content
+    # 项目没有影评人评分来源, 不写 <criticrating>.
+    assert "<criticrating>" not in content
     # 系列使用规范嵌套: <set><name>…</name></set>
     assert "<series>Series Y</series>" in content
     assert "<set>" in content

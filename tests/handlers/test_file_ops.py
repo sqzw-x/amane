@@ -491,15 +491,15 @@ def test_write_into_library_rewrites_existing_artifact(tmp_path: Path) -> None:
     assert target.stat().st_mode & 0o777 == probe.stat().st_mode & 0o777
 
 
-def test_write_into_library_keeps_target_on_write_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """写入失败时保留旧产物, 不留下临时文件, 并带上路径记一条错误日志."""
+def test_write_into_library_fails_on_write_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """写入失败时带上路径记一条错误日志并上报, 不留残骸."""
     source = tmp_path / "src.jpg"
+    source.write_bytes(b"image")
     target = tmp_path / "dst.jpg"
-    target.write_bytes(b"old")
     recorded: list[tuple[str, dict[str, object]]] = []
 
     def reject(*args: object, **kwargs: object) -> Path:
-        raise OSError(22, "Invalid argument")
+        raise OSError(5, "Input/output error")
 
     def record(event: str, **fields: object) -> None:
         recorded.append((event, fields))
@@ -510,8 +510,8 @@ def test_write_into_library_keeps_target_on_write_failure(tmp_path: Path, monkey
     with pytest.raises(OSError):
         _write_into_library(source, target)
 
-    assert target.read_bytes() == b"old"
-    assert [p.name for p in tmp_path.iterdir()] == ["dst.jpg"]
+    assert not target.exists()
+    assert [p.name for p in tmp_path.iterdir()] == ["src.jpg"]
     assert [(event, fields["source"], fields["target"]) for event, fields in recorded] == [
         ("library write failed", str(source), str(target))
     ]

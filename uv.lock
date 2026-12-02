@@ -66,7 +66,7 @@ wheels = [
 
 [[package]]
 name = "amane"
-version = "0.30.0"
+version = "0.31.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -84,14 +84,13 @@ dependencies = [
     { name = "packaging" },
     { name = "parsel" },
     { name = "pillow" },
-    { name = "pydantic-ai-slim", extra = ["ag-ui", "anthropic", "openai"] },
+    { name = "pydantic-ai-slim", extra = ["ag-ui", "anthropic", "openai", "retries"] },
     { name = "pydantic-settings" },
     { name = "pyobjc-framework-coreml", marker = "sys_platform == 'darwin'" },
     { name = "python-multipart" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "sqlmodel" },
     { name = "structlog" },
-    { name = "tenacity" },
     { name = "tokenizers" },
     { name = "tomli-w" },
     { name = "uvicorn", extra = ["standard"] },
@@ -142,14 +141,13 @@ requires-dist = [
     { name = "parsel", specifier = ">=1.11.0" },
     { name = "patchright", marker = "extra == 'browser'", specifier = ">=1.59.1" },
     { name = "pillow", specifier = ">=12.2.0" },
-    { name = "pydantic-ai-slim", extras = ["ag-ui", "anthropic", "openai"], specifier = ">=2.27.0" },
+    { name = "pydantic-ai-slim", extras = ["ag-ui", "anthropic", "openai", "retries"], specifier = ">=2.27.0" },
     { name = "pydantic-settings", specifier = ">=2.14.1" },
     { name = "pyobjc-framework-coreml", marker = "sys_platform == 'darwin'", specifier = ">=12.2.0" },
     { name = "python-multipart", specifier = ">=0.0.32" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.51" },
     { name = "sqlmodel", specifier = ">=0.0.38" },
     { name = "structlog", specifier = ">=25.0.0" },
-    { name = "tenacity", specifier = ">=9.2.1" },
     { name = "tokenizers", specifier = ">=0.23.0" },
     { name = "tomli-w", specifier = ">=1.2.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.46.0" },
@@ -2134,6 +2132,10 @@ anthropic = [
 openai = [
     { name = "openai" },
     { name = "tiktoken" },
+]
+retries = [
+    { name = "httpx" },
+    { name = "tenacity" },
 ]
 
 [[package]]

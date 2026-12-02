@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..enums import ActorGender
+from ..parsing.actor_name import normalize_actor_name
 from ..utils.dates import normalize_calendar_date
 
 if TYPE_CHECKING:
@@ -45,15 +46,38 @@ class ResponseModel(BaseModel):
 
 
 class FilmActor(BaseModel):
-    """影片出演者. ``gender`` 缺省 ``unknown``; 名单语义能判定时爬虫必须写出 ``female`` / ``male``."""
+    """影片出演者. ``gender`` 缺省 ``unknown``; 名单语义能判定时爬虫必须写出 ``female`` / ``male``.
+
+    名字在构造时收成落库取值 (``parsing/actor_name.py::normalize_actor_name``), 因此各来源的书写差异
+    不会带着进入聚合与落库.
+    """
 
     name: str
     gender: ActorGender = ActorGender.UNKNOWN
 
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str) -> str:
+        return normalize_actor_name(value)
+
 
 def film_actors(names: Iterable[str], *, gender: ActorGender = ActorGender.FEMALE) -> list[FilmActor]:
-    """按同一性别构造出演者列表; 空名丢弃. 缺省女优, 与多数 JAV 出演栏语义一致."""
-    return [FilmActor(name=name, gender=gender) for name in names if name]
+    """按同一性别构造出演者列表; 空名丢弃. 缺省女优, 与多数 JAV 出演栏语义一致.
+
+    只含空白的名字在归一后为空, 因此按归一结果判空而不是按入参.
+    """
+    return [FilmActor(name=name, gender=gender) for name in names if normalize_actor_name(name)]
+
+
+#: 来源未声明 ``score_max`` 时按十分制处理.
+DEFAULT_SCORE_MAX = 10.0
+
+
+def normalize_score(score: float, score_max: float | None) -> float:
+    """按来源满分把评分换成十分制. 满分缺失或非正数时原样返回."""
+    if score_max is None or score_max <= 0:
+        return score
+    return score * DEFAULT_SCORE_MAX / score_max
 
 
 class MediaMetadata(BaseModel):
@@ -72,6 +96,8 @@ class MediaMetadata(BaseModel):
     thumb_urls: list[str] = Field(default_factory=list)
     trailer_urls: list[str] = Field(default_factory=list)
     score: float | None = None
+    # 评分满分: 来源量表不同 (5 / 10), 聚合据此归一为十分制. 缺省按 10 计.
+    score_max: float | None = None
     external_id: str | None = None
     source_url: str | None = None
     directors: list[str] = Field(default_factory=list)

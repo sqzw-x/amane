@@ -2,7 +2,9 @@
 # Amane 元数据管理服务
 
 # --- 前端构建阶段 ---
-FROM node:26-slim AS web-builder
+# 前端产物与架构无关: 固定在建构机架构上跑, 否则 arm64 那一路要在 QEMU 下跑 node,
+# 会以 Illegal instruction 崩溃或静默挂死.
+FROM --platform=$BUILDPLATFORM node:26-slim AS web-builder
 WORKDIR /app/web
 RUN npm install -g pnpm@11
 # pnpm-workspace.yaml 含 allowBuilds; 必须在 install 前拷入, 否则 ERR_PNPM_IGNORED_BUILDS

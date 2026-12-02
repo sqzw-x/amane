@@ -139,6 +139,7 @@ class JavDBCrawler(Crawler):
         thumb_url = extract_text(html, "//img[@class='video-cover']/@src")
 
         score_text = extract_text(html, "//span[@class='score-stars']/following-sibling::text()[1]")
+        # 站内评分是五分制.
         score = self._parse_score(score_text)
 
         extrafanart = extract_all_texts(html, "//div[@class='tile-images preview-images']/a[@class='tile-item']/@href")
@@ -157,6 +158,7 @@ class JavDBCrawler(Crawler):
             directors=directors,
             thumb_urls=[thumb_url] if thumb_url else [],
             score=score,
+            score_max=5.0,
             extrafanart=extrafanart,
             trailer_urls=[trailer_url] if trailer_url else [],
             source_url=url,

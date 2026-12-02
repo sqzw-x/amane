@@ -91,6 +91,7 @@ class MetadataSortField(StrEnum):
     UPDATED_AT = "updated_at"
     FILE_COUNT = "file_count"
     SCORE = "score"
+    RANDOM = "random"
 
 
 class MediaSortField(StrEnum):

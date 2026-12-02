@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "amane"
-version = "0.30.0"
+version = "0.31.0"
 description = "Amane — media metadata management service"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -26,7 +26,7 @@ dependencies = [
     "fastapi>=0.136.0",
     "uvicorn[standard]>=0.46.0",
     "httpx2[socks]>=2.2.0",
-    "pydantic-ai-slim[ag-ui,anthropic,openai]>=2.27.0",
+    "pydantic-ai-slim[ag-ui,anthropic,openai,retries]>=2.27.0",
     "sqlalchemy[asyncio]>=2.0.51",
     "feedparser>=6.0.14",
     "packaging>=26.3",
@@ -35,7 +35,6 @@ dependencies = [
     "onnxruntime>=1.31.0; sys_platform != 'darwin'",
     "tokenizers>=0.23.0",
     "pyobjc-framework-CoreML>=12.2.0; sys_platform == 'darwin'",
-    "tenacity>=9.2.1",
 ]
 
 [project.optional-dependencies]
