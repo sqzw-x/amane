@@ -34,8 +34,8 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   batchClearActorPersonMutation,
+  batchFacetsMutation,
   batchSubmitTasksMutation,
-  deleteFacetMutation,
   getActorOptions,
   getActorQueryKey,
   listActorsQueryKey,
@@ -222,8 +222,13 @@ function ActorDetailPage() {
   });
 
   const deleteMutation = useMutation({
-    ...deleteFacetMutation(),
-    onSuccess: () => {
+    ...batchFacetsMutation(),
+    onSuccess: (res) => {
+      // changed 为 0 说明演员已不在 (并发删除或陈旧页面), 此时留在原地报失败而不是「成功并跳走」.
+      if (res.changed === 0) {
+        notifications.show({ message: t("common:toast.operationFailed"), color: "red" });
+        return;
+      }
       notifications.show({ message: t("common:toast.facetDeleted"), color: "blue" });
       void navigate({ to: "/actors" });
     },
@@ -339,7 +344,7 @@ function ActorDetailPage() {
       confirmLabel: t("common:actions.delete"),
     });
     if (!ok) return;
-    deleteMutation.mutate({ path: { kind: "actor", facet_id: id } });
+    deleteMutation.mutate({ path: { kind: "actor" }, body: { facet_ids: [id], action: "delete" } });
   }
 
   const items = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);

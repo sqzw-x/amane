@@ -28,7 +28,7 @@
 |------|------|
 | `metadata-ops` | 修改字段、字段锁、合并、user tag、刮削入队、删除 |
 | `actor-ops` | 演员人物字段、字段锁、别名行 (查询 / 解析 / 增删)、展示名切换、user tag、演员刮削入队 |
-| `facet-identity` | rename / merge / delete / 规则列表与删除 / user tag 按名取回 |
+| `facet-identity` | rename / merge / 批量删除分类与规则 / 规则列表 / user tag 按名取回 |
 | `comment-ops` | 评论增删改 |
 | `library-ops` | 库 CRUD、REFRESH 入队 |
 | `feed-ops` | 源 CRUD、立即拉取、FeedItem 历史批量操作 |
