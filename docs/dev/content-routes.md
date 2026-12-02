@@ -67,7 +67,7 @@
 
 **kin8tengoku.com** — 单厂牌, 不纳入默认表. 番号 `KIN8-####` 的类型归欧美链 (第一源 theporndb, 按 4 位 `movie_id` 对齐其 `external_id`), `release` 恒为空; 番号须带 `kin8` / `kin8tengoku` 前缀, 数字段 1–9999 补零为 4 位拼详情页, 越界或无前缀不发 HTTP. 页是 Next.js 应用, 可解析的只剩 `og:` 元标签与 CSS-module 类名.
 
-**theporndb.net** — 欧美路由第一, 与演员爬虫共用 `site_config.api_token`; 无 token 时两者都直接 `None`. 影片走 REST (`api.theporndb.net`, 规格在 `/specs`), 演员仍走 GraphQL: 性别与合并目标只有 GraphQL 给得出. 检索端点与条目所在的池一一对应 (`/jav` / `/movies` / `/scenes`), 同一条目只存在一个池里, 因此按 `content_type` 只发判定得了的端点; 唯欧美日期号要同时查 movie 与 scene 两池, 同厂同日两边各有一条, 只查一池会命中错的那条. 日期号 (`Studio.YY.MM.DD`) 按片商 + 发布日期确认, 同厂同日多条时再用文件名做标题包含性校验消歧, 仍不唯一即视为未命中. 检索应答已含全部详情字段, 不按 id 再取一次; 指纹只覆盖 scene 池 (Movie / JAV 的 hash 端点回 404). 探测走 `/auth/user`: REST 根路径回 403, 不能作入口.
+**theporndb.net** — 欧美路由第一, 与演员爬虫共用 `site_config.api_token`, 无则两者直接 `None`. 影片走 REST (`api.theporndb.net`, 规格在 `/specs`), 演员仍走 GraphQL: 性别与合并目标只有它给得出. 检索端点与条目所在的池一一对应 (`/jav` / `/movies` / `/scenes`), 同一条目只在一个池, 因此按 `content_type` 只发判定得了的端点 (amateur 已用真实番号核对; hentai / chinese / fc2 无样本, 沿用 REST 之前的 `?type=`); 欧美日期号要同查 movie 与 scene 两池: 同厂同日两边各有一条, 只查一池会命中错的那条. 日期号按片商 + 发布日期确认, 同厂同日多条时再用文件名做标题包含性校验, 仍不唯一即视为未命中. 指纹只覆盖 scene 池 (Movie / JAV 的 hash 端点回 404), 404 视为该池未命中而非来源失败.
 
 **official** — Will / Outvision 官网集群; 前缀对不上不发 HTTP.
 
