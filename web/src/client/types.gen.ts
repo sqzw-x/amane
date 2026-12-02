@@ -4628,6 +4628,10 @@ export type ScrapingConfig = {
      */
     crop_poster?: boolean;
     /**
+     * Multi Trailer
+     */
+    multi_trailer?: boolean;
+    /**
      * Poster Ratio
      */
     poster_ratio?: number;
@@ -5041,6 +5045,7 @@ export type SiteConfig = {
      * Api Token
      */
     api_token?: string | null;
+    trailer_mode?: TrailerMode;
     /**
      * Official Routes
      */
@@ -5766,6 +5771,13 @@ export type ToolSummary = {
      */
     signature: string;
 };
+
+/**
+ * TrailerMode
+ *
+ * 来源提供多种视频时的抓取范围: 完整预告片 / 预览片 / 两者.
+ */
+export type TrailerMode = 'trailer' | 'preview' | 'all';
 
 /**
  * TrashSummaryResponse
