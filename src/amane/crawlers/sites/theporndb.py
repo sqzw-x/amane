@@ -11,12 +11,14 @@ from urllib.parse import urlencode
 
 from ...enums import ActorGender, SiteName
 from ...net.connectivity import ConnectivityOutcome, SkipReason
+from ...net.errors import FailureReason, RequestError
+from ...parsing.file_info import ContentType
 from ...plugins.models import SourceTrait
 from ..base import Crawler, CrawlerProfile
 from ..models import FetchOptions, FilmActor, MediaMetadata, SearchQuery
 from ..parsing import fold_number, fold_studio, is_same_number, parse_western_number
 from .kin8 import movie_id as kin8_movie_id
-from .theporndb_api import SceneRecord, parse_records
+from .theporndb_api import SceneRecord, _Media, _Performer, parse_records
 
 _PERFORMER_GENDER: dict[str, ActorGender] = {
     "female": ActorGender.FEMALE,
@@ -28,15 +30,17 @@ _PERFORMER_GENDER: dict[str, ActorGender] = {
 _KIN8_STUDIO = fold_studio("Kin8tengoku")
 
 #: 条目所在池 → 检索端点. 同一条目只存在于一个池, 因此按类型只发判定得了的端点.
-_ENDPOINTS: dict[str, tuple[str, ...]] = {
-    "censored": ("jav",),
-    "amateur": ("jav",),
-    "hentai": ("jav",),
-    "uncensored": ("scenes",),
-    "chinese": ("scenes",),
-    "fc2": ("scenes",),
+#: censored / amateur / uncensored 已用真实番号核对过池归属; hentai / chinese / fc2 没有可用的
+#: 样本, 沿用它们此前在 GraphQL `?type=` 上的归属 (前两者 JAV, fc2 在 scene 池).
+_ENDPOINTS: dict[ContentType, tuple[str, ...]] = {
+    ContentType.CENSORED: ("jav",),
+    ContentType.AMATEUR: ("jav",),
+    ContentType.HENTAI: ("jav",),
+    ContentType.UNCENSORED: ("scenes",),
+    ContentType.CHINESE: ("scenes",),
+    ContentType.FC2: ("scenes",),
     # 同一日期号在两池各有一条同厂同日条目 (DP Diva 就是这种), 只查一池会命中错的那条.
-    "western": ("movies", "scenes"),
+    ContentType.WESTERN: ("movies", "scenes"),
 }
 
 #: 详情页地址的站点根; 路径段与检索端点同名.
@@ -75,7 +79,7 @@ class ThePornDBCrawler(Crawler):
                 return self._to_metadata(record)
 
         # 两池的候选先合并再判定: 同厂同日两边各有一条 (DP Diva 就是这种), 逐池短路会认领先查到的那条.
-        endpoints = _ENDPOINTS.get(str(query.content_type), ("scenes",))
+        endpoints = _ENDPOINTS.get(query.content_type, ("scenes",))
         records: list[SceneRecord] = []
         for endpoint in endpoints:
             records.extend(await self._search_records(endpoint, query.number, headers))
@@ -104,7 +108,17 @@ class ThePornDBCrawler(Crawler):
         return parse_records(payload)
 
     async def _fingerprint(self, file_hash: str, headers: dict[str, str]) -> SceneRecord | None:
-        payload = await self.client.get_json(f"{self.base_url}/scenes/hash/{file_hash}", headers=headers)
+        """指纹只覆盖 scene 池; Movie 与 JAV 条目的 hash 端点回 404, 此时继续按番号检索.
+
+        404 表示「这条指纹在 scene 池里没有」, 不是来源失败: 抛出去会让整次刮削中止, 而合集与 JAV
+        恰好都落在这条路径上. 其余失败照旧冒泡.
+        """
+        try:
+            payload = await self.client.get_json(f"{self.base_url}/scenes/hash/{file_hash}", headers=headers)
+        except RequestError as exc:
+            if exc.reason is FailureReason.NOT_FOUND:
+                return None
+            raise
         data = payload.get("data") if isinstance(payload, dict) else None
         return SceneRecord.model_validate(data) if isinstance(data, dict) else None
 
@@ -124,6 +138,7 @@ class ThePornDBCrawler(Crawler):
             plot=record.description or None,
             poster_urls=_poster_urls(record),
             thumb_urls=_thumb_urls(record),
+            # 站点未声明量表, 实采到的非零值只有 3 与 5, 都落在十分制内; 按默认十分制给出.
             score=record.rating or None,
             external_id=record.id or None,
             source_url=_source_url(record),
@@ -188,16 +203,15 @@ def _is_kin8_record(record: SceneRecord, kin8_id: str) -> bool:
     )
 
 
-def _gender_of(perf: object) -> ActorGender:
+def _gender_of(perf: _Performer) -> ActorGender:
     """站点把性别写在 `extra.gender`, 首字母大写; 缺省与未知取值一律 unknown."""
-    extra = getattr(perf, "extra", None)
-    raw = extra.gender if extra is not None else ""
-    return _PERFORMER_GENDER.get(str(raw).casefold(), ActorGender.UNKNOWN)
+    raw = perf.extra.gender if perf.extra is not None else ""
+    return _PERFORMER_GENDER.get(raw.casefold(), ActorGender.UNKNOWN)
 
 
-def _runtime_minutes(duration: object) -> int | None:
-    """秒 → 分钟; 缺省与 0 视为没有时长."""
-    if isinstance(duration, bool) or not isinstance(duration, int) or duration <= 0:
+def _runtime_minutes(duration: int | None) -> int | None:
+    """秒 → 分钟; 缺省与 0 视为没有时长. 非法形态由 `ResponseModel` 在读数时挡掉."""
+    if duration is None or duration <= 0:
         return None
     return duration // 60
 
@@ -211,17 +225,17 @@ def _poster_urls(record: SceneRecord) -> list[str]:
 
 
 def _thumb_urls(record: SceneRecord) -> list[str]:
-    """横版背景图最小尺寸; 没有背景图时不退回别的尺寸, 它们是同一张图的不同裁切."""
-    url = _media_url(record.background, prefer="small")
+    """横版背景图的最小尺寸; 缺这一档就不给, 别的档是同一张图的不同裁切, 不能顶替."""
+    background = record.background
+    url = background.small if background is not None else ""
     return [url] if url else []
 
 
-def _media_url(media: object, prefer: str = "large") -> str:
-    """多尺寸媒体的某一档; 优先档缺失时退回其余档, 都没有则为空串."""
+def _media_url(media: _Media | None) -> str:
+    """海报取最大档, 缺档时逐级回退; 都没有则为空串."""
     if media is None:
         return ""
-    values = [getattr(media, name, "") for name in (prefer, "full", "large", "medium", "small")]
-    return next((url for url in values if url), "")
+    return next((url for url in (media.full, media.large, media.medium, media.small) if url), "")
 
 
 def _source_url(record: SceneRecord) -> str | None:
@@ -234,9 +248,13 @@ def _source_url(record: SceneRecord) -> str | None:
 
 
 def _tokens(text: str) -> set[str]:
-    """比对用的词元: 折叠大小写与重音, 丢弃单字符与纯数字段以外的噪声."""
-    folded = unicodedata.normalize("NFKC", text).casefold()
-    return {token for token in re.split(r"[^a-z0-9]+", folded) if len(token) > 1}
+    """比对用的词元: 折叠大小写与重音, 丢弃单字符噪声.
+
+    纯数字词元要保留: 欧美合集大量带番次, 丢掉 2 与 3 会让续集互相认领.
+    """
+    folded = unicodedata.normalize("NFKD", text).casefold()
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return {token for token in re.split(r"[^a-z0-9]+", stripped) if token.isdigit() or len(token) > 1}
 
 
 _PAGE_SEGMENT: dict[str, str] = {"movie": "movies", "scene": "scenes", "jav": "jav"}

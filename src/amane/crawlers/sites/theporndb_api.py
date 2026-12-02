@@ -4,7 +4,7 @@
 三个端点的检索参数相同, 应答同构, 因此共用一套模型. `type` 仍要读: 它决定详情页地址.
 """
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from ..models import ResponseModel
 
@@ -67,10 +67,21 @@ class SceneRecord(ResponseModel):
 
 
 def parse_records(payload: object) -> list[SceneRecord]:
-    """应答 → 条目列表; 结构不符给空表, 由调用方按未命中处理."""
+    """应答 → 条目列表; 结构不符给空表, 由调用方按未命中处理.
+
+    单条校验失败只跳过该条: 检索池里一条脏数据不该毁掉整次检索, 而候选本来就要逐条判定.
+    """
     if not isinstance(payload, dict):
         return []
     data = payload.get("data")
     if not isinstance(data, list):
         return []
-    return [SceneRecord.model_validate(item) for item in data if isinstance(item, dict)]
+    records: list[SceneRecord] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        try:
+            records.append(SceneRecord.model_validate(item))
+        except ValidationError:
+            continue
+    return records
