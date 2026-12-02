@@ -1,4 +1,4 @@
-import { Badge, Group } from "@mantine/core";
+import { Badge, Box, Group } from "@mantine/core";
 import {
   IconBadgeHd,
   IconBlur,
@@ -158,36 +158,81 @@ export function FilePhaseBadges({ phase, size = "xs" }: FilePhaseBadgesProps) {
   );
 }
 
-const CORNER_GROUP = { zIndex: 1, maxWidth: "68%" } as const;
+// 上下各一条横带, 两端各占一个角. 右角按内容宽度钉在角上, 左角占掉剩余宽度并在
+// 自己内部折行; 两者在同一个 flex 流里, 因此不会互相重叠.
+const CORNER_BAND = {
+  position: "absolute",
+  left: 6,
+  right: 6,
+  display: "flex",
+  // 两个角实在并排放不下时整条横带折行, 绝不交叠.
+  flexWrap: "wrap",
+  gap: 6,
+  zIndex: 1,
+} as const;
+
+const CORNER_TOP_BAND = { ...CORNER_BAND, top: 6, alignItems: "flex-start" } as const;
+const CORNER_BOTTOM_BAND = { ...CORNER_BAND, bottom: 6, alignItems: "flex-end" } as const;
+
+const CORNER_LEFT = {
+  display: "flex",
+  flexWrap: "wrap",
+  gap: 4,
+  flex: "1 1 auto",
+  // 至少容得下最宽的一枚; 再挤就让整条横带折行, 而不是压到右角身上.
+  minWidth: "min-content",
+} as const;
+const CORNER_RIGHT = {
+  display: "flex",
+  gap: 4,
+  flex: "0 0 auto",
+  marginLeft: "auto",
+  justifyContent: "flex-end",
+} as const;
 
 interface FilePhaseOverlayProps {
   phase: FilePhaseLike | FilePhaseSummary | null | undefined;
   /** 左下角追加 (出演年龄), 与中字/分辨率同组. */
   bottomExtra?: ReactNode;
+  /** 右上角追加 (VR / 评分), 与马赛克组同角. */
+  topRight?: ReactNode;
+  /** 右下角追加 (发行日期), 与中字/分辨率同角. */
+  bottomRight?: ReactNode;
 }
 
-/** 海报/封面 CSS 水印. 左上马赛克组, 左下中字+分辨率; 样式对齐评分/日期 chip. */
-export function FilePhaseOverlay({ phase, bottomExtra }: FilePhaseOverlayProps) {
+/** 海报/封面 CSS 水印. 左上马赛克组, 左下中字+分辨率; 样式对齐右角 chip. */
+export function FilePhaseOverlay({
+  phase,
+  bottomExtra,
+  topRight,
+  bottomRight,
+}: FilePhaseOverlayProps) {
   const { t } = useTranslation("metadata");
   const mosaic = phase != null ? mosaicChips(phase, t) : [];
   const media = phase != null ? mediaChips(phase, t) : [];
 
   return (
     <>
-      {mosaic.length > 0 && (
-        <Group pos="absolute" top={6} left={6} gap={4} wrap="wrap" style={CORNER_GROUP}>
-          {mosaic.map((chip) => (
-            <PhaseOverlayChip key={chip.key} chip={chip} />
-          ))}
-        </Group>
+      {(mosaic.length > 0 || topRight != null) && (
+        <Box style={CORNER_TOP_BAND}>
+          <Box style={CORNER_LEFT}>
+            {mosaic.map((chip) => (
+              <PhaseOverlayChip key={chip.key} chip={chip} />
+            ))}
+          </Box>
+          <Box style={CORNER_RIGHT}>{topRight}</Box>
+        </Box>
       )}
-      {(media.length > 0 || bottomExtra != null) && (
-        <Group pos="absolute" bottom={6} left={6} gap={4} wrap="wrap" style={CORNER_GROUP}>
-          {media.map((chip) => (
-            <PhaseOverlayChip key={chip.key} chip={chip} />
-          ))}
-          {bottomExtra}
-        </Group>
+      {(media.length > 0 || bottomExtra != null || bottomRight != null) && (
+        <Box style={CORNER_BOTTOM_BAND}>
+          <Box style={CORNER_LEFT}>
+            {media.map((chip) => (
+              <PhaseOverlayChip key={chip.key} chip={chip} />
+            ))}
+            {bottomExtra}
+          </Box>
+          <Box style={CORNER_RIGHT}>{bottomRight}</Box>
+        </Box>
       )}
     </>
   );
