@@ -143,8 +143,8 @@
   "fieldStrmContentTemplate": "STRM content template",
   "fieldStrmContentTemplateHint": "Applies when the link mode is STRM. Default writes the video file absolute path",
   "fieldInitialRefresh": "Refresh on Creation",
-  "templateGroup": { "title": "Templates from preset" },
-  "linkGroup": { "title": "Link and STRM" },
+  "templateGroup": { "title": "Path templates" },
+  "linkGroup": { "title": "Link template" },
   "advancedTemplates": "Sidecar Templates",
   "placeholders": {
     "label": "Placeholders",
@@ -187,8 +187,10 @@
     }
   },
   "templatesPreset": {
-    "label": "Template preset",
-    "hint": "The whole template group comes from the preset; detach to edit locally"
+    "label": "Select a preset",
+    "hint": "Choose a",
+    "manage": "library path template",
+    "hintSuffix": " preset; leave it empty to edit the fields below"
   },
   "tpl": {
     "video": "Video path template",

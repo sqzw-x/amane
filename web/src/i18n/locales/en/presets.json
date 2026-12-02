@@ -90,7 +90,7 @@
     "deleted": "Preset deleted"
   },
   "kind": {
-    "output_templates": "Output templates",
+    "output_templates": "Library path templates",
     "llm_endpoint": "Model provider"
   },
   "usageCount_one": "1 reference",

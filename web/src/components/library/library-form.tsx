@@ -18,6 +18,7 @@ import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { getPathTemplateSchemaOptions } from "@/client/@tanstack/react-query.gen";
 import { LibraryCreateRequestSchema, LibraryResponseSchema } from "@/client/schemas.gen";
@@ -503,10 +504,17 @@ export function LibraryFormFields({ value, onChange, showCreateOnly }: LibraryFo
         <PresetSelect
           kind="output_templates"
           label={t("templatesPreset.label")}
-          description={t("templatesPreset.hint")}
           value={value.templates_preset}
           onChange={(presetId) => onChange({ ...value, templates_preset: presetId })}
         />
+        {/* 说明带跳转: 没有可用预设时, 用户需要一条去创建的路. */}
+        <Text size="xs" c="dimmed">
+          {t("templatesPreset.hint")}
+          <Anchor component={Link} to="/presets" size="xs">
+            {t("templatesPreset.manage")}
+          </Anchor>
+          {t("templatesPreset.hintSuffix")}
+        </Text>
         <TemplateInput
           label={t("fieldVideoTemplate")}
           description={t("fieldVideoTemplateHint")}

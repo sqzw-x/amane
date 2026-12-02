@@ -141,8 +141,8 @@
   "fieldStrmContentTemplate": "STRM 内容模板",
   "fieldStrmContentTemplateHint": "链接方式为 STRM 时有效. 默认写入视频文件绝对路径",
   "fieldInitialRefresh": "创建后立即扫描",
-  "templateGroup": { "title": "由预设提供的模板" },
-  "linkGroup": { "title": "链接与 STRM" },
+  "templateGroup": { "title": "路径模板" },
+  "linkGroup": { "title": "链接模板" },
   "advancedTemplates": "附属资源模板",
   "placeholders": {
     "label": "可用占位符",
@@ -185,8 +185,10 @@
     }
   },
   "templatesPreset": {
-    "label": "模板预设",
-    "hint": "整组模板由预设提供; 解除引用后可改成本地取值"
+    "label": "选择预设",
+    "hint": "可选择",
+    "manage": "媒体库路径模板",
+    "hintSuffix": "预设; 留空可在下方直接编辑"
   },
   "tpl": {
     "video": "视频路径模板",

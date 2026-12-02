@@ -92,7 +92,7 @@
     "deleted": "预设已删除"
   },
   "kind": {
-    "output_templates": "输出模板组",
+    "output_templates": "媒体库路径模板",
     "llm_endpoint": "模型供应商"
   },
   "usageCount": "{{count}} 处引用",
