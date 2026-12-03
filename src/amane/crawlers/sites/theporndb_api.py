@@ -67,25 +67,32 @@ class SceneRecord(ResponseModel):
     posters: _Media | None = None
 
 
-def parse_records(payload: object) -> tuple[list[SceneRecord], str]:
-    """应答 → (条目列表, 丢弃原因); 原因非空时由调用方记日志.
+class ParseOutcome(ResponseModel):
+    """应答的解析结果. `unreadable` 非空说明整表结构不对, `dropped` 是逐条跳过的字段路径."""
+
+    records: list[SceneRecord] = Field(default_factory=list)
+    unreadable: str = ""
+    dropped: list[str] = Field(default_factory=list)
+
+
+def parse_records(payload: object) -> ParseOutcome:
+    """应答 → 解析结果; 丢弃的字段路径交出去, 由调用方决定怎么记日志.
 
     单条校验失败只跳过该条: 检索池里一条脏数据不该毁掉整次检索. 但整表 schema 变更与
-    「池里真没这条」同形, 因此把被跳过条目的字段路径交出去, 让上游能把这个断点记下来.
+    「池里真没这条」同形, 所以要留下可记录的痕迹.
     """
     if not isinstance(payload, dict):
-        return [], "payload is not an object"
+        return ParseOutcome(unreadable="payload is not an object")
     data = payload.get("data")
     if not isinstance(data, list):
-        return [], "data is not an array"
-    records: list[SceneRecord] = []
-    dropped: list[str] = []
+        return ParseOutcome(unreadable="data is not an array")
+    outcome = ParseOutcome()
     for item in data:
         if not isinstance(item, dict):
-            dropped.append(f"non-object item ({type(item).__name__})")
+            outcome.dropped.append(f"<{type(item).__name__}>")
             continue
         try:
-            records.append(SceneRecord.model_validate(item))
+            outcome.records.append(SceneRecord.model_validate(item))
         except ValidationError as exc:
-            dropped.append(parse_detail(exc))
-    return records, f"dropped {len(dropped)}: {', '.join(dict.fromkeys(dropped))}" if dropped else ""
+            outcome.dropped.append(parse_detail(exc))
+    return outcome

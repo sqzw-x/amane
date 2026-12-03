@@ -108,11 +108,21 @@ class ThePornDBCrawler(Crawler):
         """检索应答已含详情字段; 结构不符按未命中处理, 但把丢弃原因记下来."""
         query = urlencode({"parse": number, "per_page": _PER_PAGE})
         payload = await self.client.get_json(f"{self.base_url}/{endpoint}?{query}", headers=headers)
-        records, dropped = parse_records(payload)
-        if dropped:
+        outcome = parse_records(payload)
+        if outcome.unreadable:
             # 整表 schema 变更与「池里真没这条」同形, 不记日志就只能靠猜.
-            self.logger.warning("search response items dropped", endpoint=endpoint, number=number, detail=dropped)
-        return records
+            self.logger.warning(
+                "search response unreadable", endpoint=endpoint, number=number, detail=outcome.unreadable
+            )
+        elif outcome.dropped:
+            self.logger.warning(
+                "search response items dropped",
+                endpoint=endpoint,
+                number=number,
+                dropped=len(outcome.dropped),
+                detail=", ".join(dict.fromkeys(outcome.dropped)),
+            )
+        return outcome.records
 
     async def _fingerprint(self, file_hash: str, headers: dict[str, str]) -> SceneRecord | None:
         """指纹只覆盖 scene 池; Movie 与 JAV 条目的 hash 端点回 404, 此时继续按番号检索.
@@ -232,15 +242,14 @@ def _runtime_minutes(duration: int | None) -> int | None:
 def _poster_urls(record: SceneRecord) -> list[str]:
     """竖版海报优先, 退回横版封面.
 
-    movie 池的 `posters` / `poster` 与 `background` 是同一组横版图, 真正的竖版封面只在 `image`
-    (外站渲染图). 三者同源时全部跳过, 否则 `image` 永远轮不到.
+    movie 池的 `posters` / `poster` 与 `background` 指向同一张横版图, 竖版封面只在 `image` (外站渲染图).
+    按 full 档逐项比对而不是整组相等: 键集合差一档时整组比较会漏判, 横版背景就又被当成海报.
     """
-    background = record.background
-    is_alias = background is not None and record.posters == background
-    poster = record.poster
-    if is_alias and _media_url(background) == poster:
-        poster = ""
-    for candidate in (None if is_alias else _media_url(record.posters), poster, record.image):
+    background_full = record.background.full if record.background is not None else ""
+    is_alias = bool(background_full) and (record.posters is None or record.posters.full == background_full)
+    posters = None if is_alias else record.posters
+    poster = "" if is_alias and record.poster == background_full else record.poster
+    for candidate in (_media_url(posters), poster, record.image):
         if candidate:
             return [candidate]
     return []
