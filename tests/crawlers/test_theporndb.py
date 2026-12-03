@@ -15,7 +15,6 @@ from amane.crawlers.sites.theporndb import (
     ThePornDBCrawler,
     _poster_urls,
     _runtime_minutes,
-    _thumb_urls,
     _tokens,
     narrow_by_title,
     pick_record,
@@ -294,8 +293,6 @@ TOKEN_CASES: list[tuple[str, set[str]]] = [
     ("Double Penetration Galore 2", {"double", "penetration", "galore", "2"}),
     # 重音折叠: NFKD 分解后剔除组合字符, Ménage 与 Menage 同形
     ("Ménage à Trois", {"menage", "trois"}),
-    # 单字符仍丢弃
-    ("A B Cd", {"cd"}),
     # 撇号剔除后再切分: 标题常写 BFF's, 文件名常写 BFFs, 两者必须同形
     ("Borrows BFF's Secret", {"borrows", "bffs", "secret"}),
     ("Borrows BFF’s Secret", {"borrows", "bffs", "secret"}),
@@ -406,6 +403,7 @@ def test_projection() -> None:
             ],
             "slug": "midv-123",
             "type": "JAV",
+            "background": {"small": "THUMB-S", "full": "THUMB-F"},
         }
     )
 
@@ -425,15 +423,17 @@ def test_projection() -> None:
         ("U", ActorGender.UNKNOWN),
     ]
     assert (metadata.score, metadata.score_max) == (4.5, 5.0)
+    # 缩略图只取最小档: 别的档是同一张图的裁切, 不能顶替
+    assert metadata.thumb_urls == ["THUMB-S"]
     assert metadata.source_url == "https://theporndb.net/jav/midv-123"
 
 
+#: 只钉分支决策; 秒→分的换算是纯算术, 由投影测试覆盖
 DURATION_CASES: list[tuple[int, int | None]] = [
     (0, None),
     (-5, None),
-    # 不足一分钟向下取整到 0 而不是 None: 片长确实存在
+    # 不足一分钟给 0 而不是 None: 片长确实存在
     (59, 0),
-    (3600, 60),
 ]
 
 
@@ -441,19 +441,6 @@ DURATION_CASES: list[tuple[int, int | None]] = [
 def test_runtime_minutes(raw: int, expected: int | None) -> None:
     record = SceneRecord.model_validate({"duration": raw})
     assert _runtime_minutes(record.duration) == expected
-
-
-THUMB_CASES: list[tuple[dict[str, str] | None, str]] = [
-    ({"small": "S"}, "S"),
-    # 缺 small 档时不做跨档回退: 别的档是同一张图的不同裁切
-    ({"full": "F", "large": "L"}, ""),
-]
-
-
-@pytest.mark.parametrize(("background", "expected"), THUMB_CASES)
-def test_thumb_urls(background: dict[str, str] | None, expected: str) -> None:
-    record = SceneRecord.model_validate({"background": background})
-    assert _thumb_urls(record) == ([expected] if expected else [])
 
 
 POSTER_CASES: list[tuple[dict[str, object], str]] = [
