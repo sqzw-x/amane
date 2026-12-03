@@ -2,6 +2,7 @@ import { Group, Menu, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import {
   IconAdjustmentsHorizontal,
+  IconCopy,
   IconFolderDown,
   IconScan,
   IconTrash,
@@ -25,14 +26,16 @@ import { confirm } from "@/lib/confirm";
 interface LibraryActionButtonsProps {
   library: LibraryResponse;
   onConfigure: () => void;
+  onCopyConfig?: () => void;
   /** 删除成功后的额外动作 (详情页离开). 列表页不传. */
   onDeleted?: () => void;
 }
 
-/** 扫描 / 整理 / 清理文件 / 配置 / 删除. 列表卡片与详情表体顶栏共用. */
+/** 列表卡片与详情表体顶栏共用. */
 export function LibraryActionButtons({
   library,
   onConfigure,
+  onCopyConfig,
   onDeleted,
 }: LibraryActionButtonsProps) {
   const { t } = useTranslation(["library", "common"]);
@@ -152,6 +155,15 @@ export function LibraryActionButtons({
       <HintedActionIcon variant="light" onClick={onConfigure} label={t("configureLibrary")}>
         <IconAdjustmentsHorizontal size={16} />
       </HintedActionIcon>
+      {onCopyConfig && (
+        <HintedActionIcon
+          variant="light"
+          onClick={onCopyConfig}
+          label={t("common:actions.copyConfig")}
+        >
+          <IconCopy size={16} />
+        </HintedActionIcon>
+      )}
       <HintedActionIcon
         variant="light"
         color="red"

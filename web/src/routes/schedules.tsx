@@ -12,7 +12,7 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconClockPlay, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconClockPlay, IconCopy, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -45,6 +45,8 @@ function SchedulesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [cron, setCron] = useState(DEFAULT_CRON);
+  const [initialSubmission, setInitialSubmission] = useState<ScheduleResponse["payload"]>();
+  const [enabled, setEnabled] = useState(true);
 
   const [editing, setEditing] = useState<ScheduleResponse | null>(null);
   const [editName, setEditName] = useState("");
@@ -59,8 +61,6 @@ function SchedulesPage() {
     onSuccess: () => {
       notifications.show({ message: t("common:toast.scheduleCreated"), color: "blue" });
       setCreateOpen(false);
-      setName("");
-      setCron(DEFAULT_CRON);
       invalidate();
     },
     onError: (err) =>
@@ -106,6 +106,14 @@ function SchedulesPage() {
       }),
   });
 
+  function openCreate(source?: ScheduleResponse) {
+    setName(source?.name ? t("common:copyName", { name: source.name }) : "");
+    setCron(source?.cron ?? DEFAULT_CRON);
+    setInitialSubmission(source?.payload);
+    setEnabled(source?.enabled ?? true);
+    setCreateOpen(true);
+  }
+
   function submitEdit() {
     if (!editing) return;
     updateMutation.mutate({
@@ -128,14 +136,7 @@ function SchedulesPage() {
     <Stack gap="md">
       <Group justify="space-between">
         <Title order={2}>{t("title")}</Title>
-        <Button
-          leftSection={<IconPlus size={16} />}
-          onClick={() => {
-            setName("");
-            setCron(DEFAULT_CRON);
-            setCreateOpen(true);
-          }}
-        >
+        <Button leftSection={<IconPlus size={16} />} onClick={() => openCreate()}>
           {t("newSchedule")}
         </Button>
       </Group>
@@ -212,6 +213,14 @@ function SchedulesPage() {
                 <Button
                   size="xs"
                   variant="light"
+                  leftSection={<IconCopy size={14} />}
+                  onClick={() => openCreate(schedule)}
+                >
+                  {t("common:actions.copyConfig")}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="light"
                   color="red"
                   leftSection={<IconTrash size={14} />}
                   loading={deleteMutation.isPending}
@@ -241,7 +250,8 @@ function SchedulesPage() {
         {createOpen && (
           <DiscriminatedSchemaForm
             types={ROUTINE_TYPES}
-            defaultType="cleanup"
+            defaultType={initialSubmission?.type ?? "cleanup"}
+            initialSubmission={initialSubmission}
             active={createOpen}
             schemaQuery={getScheduleSchemaOptions()}
             saving={createMutation.isPending}
@@ -256,6 +266,13 @@ function SchedulesPage() {
                   onChange={(e) => setName(e.currentTarget.value)}
                 />
                 <CronPicker value={cron} onChange={setCron} />
+                {initialSubmission != null && (
+                  <Switch
+                    label={t("fields.enabled")}
+                    checked={enabled}
+                    onChange={(event) => setEnabled(event.currentTarget.checked)}
+                  />
+                )}
               </Stack>
             }
             onSubmit={(submission) => {
@@ -263,7 +280,7 @@ function SchedulesPage() {
                 body: {
                   name: name.trim() || null,
                   cron: cron.trim(),
-                  enabled: true,
+                  enabled,
                   // Schema 表单产出松散 Record; 此处桥接到 OpenAPI submission 联合.
                   submission: submission as ScheduleCreateRequest["submission"],
                 },

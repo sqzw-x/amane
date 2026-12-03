@@ -16,7 +16,14 @@ import {
   type MantineBreakpoint,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconClockPlay, IconDots, IconFilter, IconPencil, IconTrash } from "@tabler/icons-react";
+import {
+  IconClockPlay,
+  IconCopy,
+  IconDots,
+  IconFilter,
+  IconPencil,
+  IconTrash,
+} from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -103,6 +110,7 @@ export interface FeedSourcesTableProps {
   onPageChange: (page: number) => void;
   onSort: (field: FeedSourceSortField) => void;
   onEdit: (feed: FeedResponse) => void;
+  onCopyConfig: (feed: FeedResponse) => void;
   highlightId?: number;
 }
 
@@ -117,6 +125,7 @@ export function FeedSourcesTable({
   onPageChange,
   onSort,
   onEdit,
+  onCopyConfig,
   highlightId,
 }: FeedSourcesTableProps) {
   const { t } = useTranslation(["feeds", "common"]);
@@ -638,7 +647,7 @@ export function FeedSourcesTable({
                   />
                 </Table.Td>
                 <Table.Td>
-                  {/* 窄屏动作列只容得下一个按钮, 三个动作移入菜单. */}
+                  {/* 窄屏动作列只容得下一个按钮, 动作移入菜单. */}
                   <Group gap={4} justify="flex-end" wrap="nowrap" visibleFrom="sm">
                     <HintedActionIcon
                       variant="subtle"
@@ -655,6 +664,14 @@ export function FeedSourcesTable({
                       onClick={() => onEdit(feed)}
                     >
                       <IconPencil size={16} />
+                    </HintedActionIcon>
+                    <HintedActionIcon
+                      variant="subtle"
+                      disabled={busy}
+                      label={t("common:actions.copyConfig")}
+                      onClick={() => onCopyConfig(feed)}
+                    >
+                      <IconCopy size={16} />
                     </HintedActionIcon>
                     <HintedActionIcon
                       variant="subtle"
@@ -688,6 +705,13 @@ export function FeedSourcesTable({
                           onClick={() => onEdit(feed)}
                         >
                           {t("common:actions.edit")}
+                        </Menu.Item>
+                        <Menu.Item
+                          leftSection={<IconCopy size={14} />}
+                          disabled={busy}
+                          onClick={() => onCopyConfig(feed)}
+                        >
+                          {t("common:actions.copyConfig")}
                         </Menu.Item>
                         <Menu.Divider />
                         <Menu.Item
