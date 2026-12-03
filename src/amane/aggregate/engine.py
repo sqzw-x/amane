@@ -143,7 +143,10 @@ def _snapshot_with_declarations(
         dump = metadata.model_dump()
         fields = (declared or {}).get(name) or frozenset()
         if fields:
-            dump = {key: value for key, value in dump.items() if key in fields}
+            # source_url 始终保留: 聚合型插件用它记录命中的子站, 对比框要靠它显示 av_wiki
+            # 这类真实来源名, 不在 metadata_fields 里也要带上.
+            keep = fields | {"source_url"}
+            dump = {key: value for key, value in dump.items() if key in keep}
         out[name] = dump
     return out
 

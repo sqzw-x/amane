@@ -1384,7 +1384,11 @@ def test_snapshot_keeps_only_declared_fields() -> None:
     declared = {"monocon.uncensored_gallery": frozenset({"extrafanart"})}
     raw = _snapshot_with_declarations(fetched, declared)
 
-    assert sorted(raw["monocon.uncensored_gallery"]) == ["extrafanart"]
+    # source_url 恒定保留: 对比框靠它显示命中的子站.
+    kept = set(raw["monocon.uncensored_gallery"])
+    assert "extrafanart" in kept
+    assert "source_url" in kept
+    assert "title" not in kept
     # 未声明的来源全量保留.
     assert "title" in raw["dmm"]
     assert raw["dmm"]["title"] == "标题"
