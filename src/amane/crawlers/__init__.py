@@ -21,12 +21,14 @@ from .sites import (
     C0930Crawler,
     CaribbeanComCrawler,
     DahliaCrawler,
+    Data18Crawler,
     DmmCrawler,
     FalenoCrawler,
     FC2ClubCrawler,
     FC2Crawler,
     FC2PPVDBCrawler,
     FreejavbtCrawler,
+    GammaCrawler,
     GetchuCrawler,
     GigaCrawler,
     H0930Crawler,
@@ -68,11 +70,13 @@ registry.register(MuramuraCrawler)
 registry.register(AvbaseCrawler)
 registry.register(XCityCrawler)
 registry.register(DahliaCrawler)
+registry.register(Data18Crawler)
 registry.register(FalenoCrawler)
 registry.register(GigaCrawler)
 registry.register(Kin8Crawler)
 registry.register(FC2ClubCrawler)
 registry.register(FC2PPVDBCrawler)
+registry.register(GammaCrawler)
 registry.register(GetchuCrawler)
 registry.register(IqqtvCrawler)
 registry.register(PrestigeCrawler)
@@ -97,6 +101,7 @@ __all__ = [
     "CaribbeanComCrawler",
     "Crawler",
     "DahliaCrawler",
+    "Data18Crawler",
     "DmmCrawler",
     "FC2ClubCrawler",
     "FC2Crawler",
@@ -106,6 +111,7 @@ __all__ = [
     "FilmActor",
     "FreejavbtCrawler",
     "GFriendsActorCrawler",
+    "GammaCrawler",
     "GetchuCrawler",
     "GigaCrawler",
     "H0930Crawler",

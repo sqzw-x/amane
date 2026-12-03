@@ -167,7 +167,9 @@
               "10musume": "10musume",
               "pacopacomama": "pacopacomama",
               "muramura": "muramura",
-              "heyzo": "heyzo"
+              "heyzo": "heyzo",
+              "data18": "data18",
+              "gamma": "gamma"
             }
           }
         }
@@ -268,7 +270,9 @@
               "10musume": "10musume",
               "pacopacomama": "pacopacomama",
               "muramura": "muramura",
-              "heyzo": "heyzo"
+              "heyzo": "heyzo",
+              "data18": "data18",
+              "gamma": "gamma"
             }
           }
         }
@@ -433,6 +437,15 @@
                 "en": "English"
               }
             }
+          },
+          "trailer_mode": {
+            "label": "Trailer scope",
+            "description": "What data18 fetches: full trailer, preview clip, or both.",
+            "options": {
+              "trailer": "Full trailer only",
+              "preview": "Preview only",
+              "all": "Both"
+            }
           }
         }
       },
@@ -524,10 +537,16 @@
               "10musume": "10musume",
               "pacopacomama": "pacopacomama",
               "muramura": "muramura",
-              "heyzo": "heyzo"
+              "heyzo": "heyzo",
+              "data18": "data18",
+              "gamma": "gamma"
             }
           }
         }
+      },
+      "multi_trailer": {
+        "label": "Multiple trailers",
+        "description": "Save every trailer candidate under trailers/ instead of keeping a single trailer.mp4."
       }
     },
     "media_server": {
