@@ -71,15 +71,13 @@ _OTHER_STUDIO_SAME_DAY = _record(
     date="2023-10-17",
     site="Hustler Unlimited",
 )
-_APOSTROPHE = SceneRecord.model_validate(
-    {
-        "id": "18034cf2",
-        "external_id": "blacked:natural-stunner-borrows-bffs-secret-boy-toy",
-        "title": "Natural Stunner Borrows BFF's Secret Boy-Toy",
-        "date": "2026-03-29",
-        "type": "Scene",
-        "site": {"name": "Blacked"},
-    }
+_APOSTROPHE = _record(
+    "blacked:natural-stunner-borrows-bffs-secret-boy-toy",
+    title="Natural Stunner Borrows BFF's Secret Boy-Toy",
+    date="2026-03-29",
+    site="Blacked",
+    record_id="18034cf2",
+    slug="blacked-natural-stunner-borrows-bffs-secret-boy-toy",
 )
 _GALORE_2 = _record(
     "4675481",

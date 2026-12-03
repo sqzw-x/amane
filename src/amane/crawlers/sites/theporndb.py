@@ -80,9 +80,9 @@ class ThePornDBCrawler(Crawler):
                 return self._to_metadata(record, query.number)
 
         # 两池的候选先合并再判定: 同厂同日两边各有一条 (DP Diva 就是这种), 逐池短路会认领先查到的那条.
-        endpoints = _ENDPOINTS.get(query.content_type, ("scenes",))
+        endpoints = _ENDPOINTS.get(query.content_type) if query.content_type else None
         records: list[SceneRecord] = []
-        for endpoint in endpoints:
+        for endpoint in endpoints or ("scenes",):
             records.extend(await self._search_records(endpoint, query.number, headers))
 
         hit = pick_record(records, query.number, query.file_path)
