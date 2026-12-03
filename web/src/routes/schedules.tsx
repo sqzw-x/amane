@@ -12,7 +12,7 @@ import {
   Title,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { IconClockPlay, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconClockPlay, IconCopy, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
@@ -27,6 +27,7 @@ import {
   updateScheduleMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { ScheduleCreateRequest, ScheduleResponse } from "@/client/types.gen";
+import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { CronPicker, CronSummary } from "@/components/cron-picker";
 import { SchedulePayloadFacts, SchedulePayloadSummary } from "@/components/schedule/payload-view";
 import { DiscriminatedSchemaForm } from "@/components/schema-form/discriminated-schema-form";
@@ -45,6 +46,8 @@ function SchedulesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [cron, setCron] = useState(DEFAULT_CRON);
+  const [initialSubmission, setInitialSubmission] = useState<ScheduleResponse["payload"]>();
+  const [enabled, setEnabled] = useState(true);
 
   const [editing, setEditing] = useState<ScheduleResponse | null>(null);
   const [editName, setEditName] = useState("");
@@ -59,8 +62,6 @@ function SchedulesPage() {
     onSuccess: () => {
       notifications.show({ message: t("common:toast.scheduleCreated"), color: "blue" });
       setCreateOpen(false);
-      setName("");
-      setCron(DEFAULT_CRON);
       invalidate();
     },
     onError: (err) =>
@@ -106,6 +107,14 @@ function SchedulesPage() {
       }),
   });
 
+  function openCreate(source?: ScheduleResponse) {
+    setName(source?.name ? t("common:copyName", { name: source.name }) : "");
+    setCron(source?.cron ?? DEFAULT_CRON);
+    setInitialSubmission(source?.payload);
+    setEnabled(source?.enabled ?? true);
+    setCreateOpen(true);
+  }
+
   function submitEdit() {
     if (!editing) return;
     updateMutation.mutate({
@@ -128,14 +137,7 @@ function SchedulesPage() {
     <Stack gap="md">
       <Group justify="space-between">
         <Title order={2}>{t("title")}</Title>
-        <Button
-          leftSection={<IconPlus size={16} />}
-          onClick={() => {
-            setName("");
-            setCron(DEFAULT_CRON);
-            setCreateOpen(true);
-          }}
-        >
+        <Button leftSection={<IconPlus size={16} />} onClick={() => openCreate()}>
           {t("newSchedule")}
         </Button>
       </Group>
@@ -177,7 +179,7 @@ function SchedulesPage() {
                   </Group>
                 </div>
               </Group>
-              <Group gap="xs">
+              <Group gap={4} wrap="nowrap">
                 <Switch
                   checked={schedule.enabled}
                   onChange={() =>
@@ -187,19 +189,17 @@ function SchedulesPage() {
                     })
                   }
                 />
-                <Button
-                  size="xs"
+                <HintedActionIcon
                   variant="light"
-                  leftSection={<IconClockPlay size={14} />}
+                  label={t("actions.trigger")}
                   loading={triggerMutation.isPending}
                   onClick={() => triggerMutation.mutate({ path: { schedule_id: schedule.id } })}
                 >
-                  {t("actions.trigger")}
-                </Button>
-                <Button
-                  size="xs"
+                  <IconClockPlay size={16} />
+                </HintedActionIcon>
+                <HintedActionIcon
                   variant="light"
-                  leftSection={<IconPencil size={14} />}
+                  label={t("common:actions.edit")}
                   onClick={() => {
                     setEditing(schedule);
                     setEditName(schedule.name ?? "");
@@ -207,18 +207,24 @@ function SchedulesPage() {
                     setEditEnabled(schedule.enabled);
                   }}
                 >
-                  {t("common:actions.edit")}
-                </Button>
-                <Button
-                  size="xs"
+                  <IconPencil size={16} />
+                </HintedActionIcon>
+                <HintedActionIcon
+                  variant="light"
+                  label={t("common:actions.copyConfig")}
+                  onClick={() => openCreate(schedule)}
+                >
+                  <IconCopy size={16} />
+                </HintedActionIcon>
+                <HintedActionIcon
                   variant="light"
                   color="red"
-                  leftSection={<IconTrash size={14} />}
+                  label={t("common:actions.delete")}
                   loading={deleteMutation.isPending}
                   onClick={() => void handleDelete(schedule.id)}
                 >
-                  {t("common:actions.delete")}
-                </Button>
+                  <IconTrash size={16} />
+                </HintedActionIcon>
               </Group>
             </Group>
             <Group mt="xs" gap="xs" wrap="wrap">
@@ -241,7 +247,8 @@ function SchedulesPage() {
         {createOpen && (
           <DiscriminatedSchemaForm
             types={ROUTINE_TYPES}
-            defaultType="cleanup"
+            defaultType={initialSubmission?.type ?? "cleanup"}
+            initialSubmission={initialSubmission}
             active={createOpen}
             schemaQuery={getScheduleSchemaOptions()}
             saving={createMutation.isPending}
@@ -256,6 +263,13 @@ function SchedulesPage() {
                   onChange={(e) => setName(e.currentTarget.value)}
                 />
                 <CronPicker value={cron} onChange={setCron} />
+                {initialSubmission != null && (
+                  <Switch
+                    label={t("fields.enabled")}
+                    checked={enabled}
+                    onChange={(event) => setEnabled(event.currentTarget.checked)}
+                  />
+                )}
               </Stack>
             }
             onSubmit={(submission) => {
@@ -263,7 +277,7 @@ function SchedulesPage() {
                 body: {
                   name: name.trim() || null,
                   cron: cron.trim(),
-                  enabled: true,
+                  enabled,
                   // Schema 表单产出松散 Record; 此处桥接到 OpenAPI submission 联合.
                   submission: submission as ScheduleCreateRequest["submission"],
                 },

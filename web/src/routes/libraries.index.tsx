@@ -27,7 +27,15 @@ import { extractErrorMessage } from "@/lib/api-error";
 
 export const Route = createFileRoute("/libraries/")({ component: LibrariesPage });
 
-function LibraryCard({ library, onEdit }: { library: LibraryResponse; onEdit: () => void }) {
+function LibraryCard({
+  library,
+  onEdit,
+  onCopyConfig,
+}: {
+  library: LibraryResponse;
+  onEdit: () => void;
+  onCopyConfig: () => void;
+}) {
   const { t } = useTranslation(["library", "common"]);
 
   return (
@@ -63,7 +71,7 @@ function LibraryCard({ library, onEdit }: { library: LibraryResponse; onEdit: ()
           </div>
         </Group>
 
-        <LibraryActionButtons library={library} onConfigure={onEdit} />
+        <LibraryActionButtons library={library} onConfigure={onEdit} onCopyConfig={onCopyConfig} />
       </Group>
     </Paper>
   );
@@ -110,6 +118,18 @@ function LibrariesPage() {
       }),
   });
 
+  function openCreate(source?: LibraryResponse) {
+    setCreateForm(
+      source == null
+        ? emptyLibraryForm()
+        : {
+            ...libraryFormFromResponse(source),
+            name: source.name ? t("common:copyName", { name: source.name }) : "",
+          },
+    );
+    setCreateOpen(true);
+  }
+
   function submitCreate() {
     createMutation.mutate({
       body: libraryFormToCreateBody(createForm),
@@ -128,7 +148,7 @@ function LibrariesPage() {
     <Stack gap="md">
       <Group justify="space-between">
         <Title order={2}>{t("title")}</Title>
-        <Button leftSection={<IconPlus size={16} />} onClick={() => setCreateOpen(true)}>
+        <Button leftSection={<IconPlus size={16} />} onClick={() => openCreate()}>
           {t("common:actions.add")}
         </Button>
       </Group>
@@ -148,6 +168,7 @@ function LibrariesPage() {
               setEditing(lib);
               setEditForm(libraryFormFromResponse(lib));
             }}
+            onCopyConfig={() => openCreate(lib)}
           />
         ))}
       </Stack>

@@ -56,6 +56,7 @@ export interface DiscriminatedSchemaFormProps<T extends string, TQueryKey extend
   /** Discriminator values shown in the type selector. */
   types: readonly T[];
   defaultType: T;
+  initialSubmission?: Readonly<Record<string, unknown>> & { type: T };
   /** When false, schema query is disabled (e.g. modal closed). */
   active?: boolean;
   /**
@@ -83,6 +84,7 @@ export interface DiscriminatedSchemaFormProps<T extends string, TQueryKey extend
 export function DiscriminatedSchemaForm<T extends string, TQueryKey extends QueryKey>({
   types,
   defaultType,
+  initialSubmission,
   active = true,
   schemaQuery,
   i18nPrefix = "tasks:submit",
@@ -117,10 +119,11 @@ export function DiscriminatedSchemaForm<T extends string, TQueryKey extends Quer
     return stripDiscriminatorField(resolveSchema(raw, rootSchema), "type");
   }, [rootSchema, type]);
 
-  const initialValues = useMemo(
-    () => (variantSchema ? defaultsFromSchema(variantSchema) : {}),
-    [variantSchema],
-  );
+  const initialValues = useMemo(() => {
+    if (!variantSchema) return {};
+    const defaults = defaultsFromSchema(variantSchema);
+    return initialSubmission?.type === type ? { ...defaults, ...initialSubmission } : defaults;
+  }, [initialSubmission, type, variantSchema]);
 
   function handleSave(values: Record<string, unknown>) {
     if (!variantSchema) return;

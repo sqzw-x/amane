@@ -6,6 +6,7 @@
     "add": "Add",
     "remove": "Remove",
     "edit": "Edit",
+    "copyConfig": "Copy configuration",
     "reset": "Reset",
     "discard": "Discard",
     "retry": "Retry",
@@ -26,6 +27,7 @@
     "moveUp": "Move up",
     "moveDown": "Move down"
   },
+  "copyName": "{{name}} (copy)",
   "status": {
     "loading": "Loading...",
     "error": "Failed to load",

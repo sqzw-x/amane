@@ -157,6 +157,18 @@ function FeedSourcesPage() {
     }
   }, [filtered, isLoading, limit, locateKey, navigate, search.feed, search.page]);
 
+  function openCreate(source?: FeedResponse) {
+    setCreateForm(
+      source == null
+        ? emptyFeedForm()
+        : {
+            ...feedFormFromResponse(source),
+            name: source.name ? t("common:copyName", { name: source.name }) : "",
+          },
+    );
+    setCreateOpen(true);
+  }
+
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: listFeedsQueryKey() });
     void queryClient.invalidateQueries({ queryKey: listAllFeedItemsQueryKey() });
@@ -230,13 +242,7 @@ function FeedSourcesPage() {
               groupOptions={groupOptions}
               onImported={invalidate}
             />
-            <Button
-              leftSection={<IconPlus size={16} />}
-              onClick={() => {
-                setCreateForm(emptyFeedForm());
-                setCreateOpen(true);
-              }}
-            >
+            <Button leftSection={<IconPlus size={16} />} onClick={() => openCreate()}>
               {t("newFeed")}
             </Button>
           </Group>
@@ -328,6 +334,7 @@ function FeedSourcesPage() {
               setEditing(feed);
               setEditForm(feedFormFromResponse(feed));
             }}
+            onCopyConfig={openCreate}
           />
         )}
       </BrowsePageShell>
