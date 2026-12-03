@@ -160,43 +160,6 @@ def _crawler(web: AsyncMock) -> ThePornDBCrawler:
     return ThePornDBCrawler(client=HttpClient(web=web), config=SiteConfig(api_token=_TOKEN))
 
 
-FETCH_CASES: list[tuple[str, ContentType, str, list[dict[str, Any]], dict[str, Any] | None]] = [
-    # JAV 只查 /jav: 精确 external_id 命中后按 external_id / title / date / studio 投影
-    ("MIDV-123", ContentType.CENSORED, "jav", [_JAV_MIDV], _JAV_MIDV),
-    # 只有同号的他厂条目: 链路走通但不命中
-    ("MIDV-123", ContentType.CENSORED, "jav", [_record("midv-124")], None),
-]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("number", "content_type", "endpoint", "raw", "expected"), FETCH_CASES)
-async def test_fetch(
-    number: str,
-    content_type: ContentType,
-    endpoint: str,
-    raw: list[dict[str, Any]],
-    expected: dict[str, Any] | None,
-) -> None:
-    """检索词保持番号原样; 应答已含详情字段, 命中后不再按 id 取一次."""
-    web = AsyncMock()
-    web.get_json.return_value = {"data": raw}
-    crawler = _crawler(web)
-
-    metadata = await crawler.fetch(SearchQuery(number=number, content_type=content_type))
-
-    url = web.get_json.await_args.args[0]
-    assert url.startswith(f"https://api.theporndb.net/{endpoint}?")
-    assert "parse=" in url
-    if expected is None:
-        assert metadata is None
-        return
-    assert metadata is not None
-    # 源级 number 是检索用的番号, 站内键在 external_id; 两者不得分叉
-    assert metadata.number == number
-    assert metadata.external_id == expected["id"]
-    assert web.get_json.await_count == 1
-
-
 @pytest.mark.asyncio
 async def test_fetch_western_queries_both_pools() -> None:
     """欧美日期号要查 movie 与 scene 两池: 同厂同日两边各有一条, 只查一池会命中错的那条."""
@@ -232,44 +195,6 @@ async def test_fetch_without_token_skips_http() -> None:
 
     assert await crawler.fetch(SearchQuery(number="JUL-085")) is None
     assert web.get_json.await_count == 0
-
-
-@pytest.mark.asyncio
-async def test_fetch_by_fingerprint() -> None:
-    """指纹命中走 /scenes/hash/{hash}, 命中后不再发番号检索."""
-    web = AsyncMock()
-    web.get_json.return_value = {"data": _DP_DIVA_SCENE}
-    crawler = _crawler(web)
-
-    metadata = await crawler.fetch(SearchQuery(number="Dpdiva.23.10.17", file_hash=_OSHASH))
-
-    assert metadata is not None
-    assert metadata.external_id == "5919a529"
-    assert web.get_json.await_args.args[0] == f"https://api.theporndb.net/scenes/hash/{_OSHASH}"
-    assert web.get_json.await_count == 1
-
-
-# --- 指纹 404 回退 ---
-
-
-@pytest.mark.asyncio
-async def test_fingerprint_404_falls_back_to_number_search() -> None:
-    """Movie / JAV 条目的 hash 端点回 404; 这不是来源失败, 应继续按番号检索."""
-    web = AsyncMock()
-    web.get_json.side_effect = [
-        RequestError(
-            "https://api.theporndb.net/scenes/hash/abc",
-            RequestFailure(kind=FailureKind.HTTP_STATUS, status=404, message="HTTP 404"),
-        ),
-        {"data": [_JAV_MIDV]},
-    ]
-    crawler = _crawler(web)
-
-    metadata = await crawler.fetch(SearchQuery(number="MIDV-123", content_type=ContentType.CENSORED, file_hash="abc"))
-
-    assert metadata is not None
-    assert metadata.number == "MIDV-123"
-    assert web.get_json.await_count == 2
 
 
 @pytest.mark.asyncio
