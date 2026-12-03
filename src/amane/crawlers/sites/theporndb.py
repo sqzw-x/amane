@@ -20,7 +20,7 @@ from ..base import Crawler, CrawlerProfile
 from ..models import FetchOptions, FilmActor, MediaMetadata, SearchQuery
 from ..parsing import fold_number, fold_studio, is_same_number, parse_western_number
 from .kin8 import movie_id as kin8_movie_id
-from .theporndb_api import SceneRecord, _Media, _Performer, parse_records
+from .theporndb_api import SceneRecord, _Link, _Media, _Performer, parse_records
 
 _PERFORMER_GENDER: dict[str, ActorGender] = {
     "female": ActorGender.FEMALE,
@@ -163,7 +163,13 @@ class ThePornDBCrawler(Crawler):
             score_max=_SCORE_MAX,
             external_id=record.id or None,
             source_url=_source_url(record),
+            homepage_urls=_homepage_urls(record.urls),
         )
+
+
+def _homepage_urls(urls: list[_Link]) -> list[str]:
+    """厂商官网链接; 部分条目没有, 交给下游的通用官网源决定是否可用."""
+    return [link.url for link in urls if link.url]
 
 
 def pick_record(records: list[SceneRecord], number: str, file_path: str | None) -> SceneRecord | None:

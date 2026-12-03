@@ -9,7 +9,7 @@ import pytest
 from parsel import Selector
 
 from amane.crawlers.http import HttpClient
-from amane.crawlers.sites.dmm import DmmCrawler, _dmm_release_date, _extrafanart_urls
+from amane.crawlers.sites.dmm import DmmCrawler, _dmm_release_date, _extrafanart_urls, _strip_cid_prefix
 from amane.crawlers.sites.dmm_cdn import image_candidates, poster_candidates
 
 
@@ -229,3 +229,54 @@ def test_extrafanart_urls(html: str, expected: list[str]) -> None:
 )
 def test_cid_to_number(cid: str, retail: bool, expected: str) -> None:
     assert DmmCrawler._cid_to_number(cid, retail=retail) == expected
+
+
+@pytest.mark.parametrize(
+    ("content_id", "expected"),
+    [
+        # 数字版 cid 带站点前缀, 剥掉后才是番号段.
+        ("1sgki00013", "sgki00013"),
+        ("118abp313", "abp313"),
+        ("13gvg00148", "gvg00148"),
+        ("1stars00312", "stars00312"),
+        ("h_086goul00001", "goul00001"),
+        # 旁支后缀保留, 剥完仍与番号不等, 因而不算精确匹配.
+        ("1sgki00013c", "sgki00013c"),
+        ("118abp313dod", "abp313dod"),
+        ("118abw014dod", "abw014dod"),
+        ("sora00652a", "sora00652a"),
+        # 纯数字标识不受影响.
+        ("1234567", "1234567"),
+    ],
+)
+def test_strip_cid_prefix(content_id: str, expected: str) -> None:
+    assert _strip_cid_prefix(content_id) == expected
+
+
+@pytest.mark.parametrize(
+    ("urls", "expected"),
+    [
+        # 同番号的旁支 (c 分卷) 不能因为字典序更大就胜出.
+        (
+            [
+                "https://video.dmm.co.jp/av/content/?id=1sgki00013",
+                "https://video.dmm.co.jp/av/content/?id=1sgki00013a",
+                "https://video.dmm.co.jp/av/content/?id=1sgki00013b",
+                "https://video.dmm.co.jp/av/content/?id=1sgki00013c",
+            ],
+            "https://video.dmm.co.jp/av/content/?id=1sgki00013",
+        ),
+        # 特典版 (dod) 同理.
+        (
+            [
+                "https://www.dmm.co.jp/mono/dvd/-/detail/=/cid=118abp313dod/",
+                "https://www.dmm.co.jp/mono/dvd/-/detail/=/cid=118abp313/",
+            ],
+            "https://www.dmm.co.jp/mono/dvd/-/detail/=/cid=118abp313/",
+        ),
+    ],
+)
+def test_selection_prefers_plain_cid_over_variant(urls: list[str], expected: str) -> None:
+    exact_ids = frozenset({"sgki00013", "sgki013", "abp00313", "abp313"})
+    chosen = max(urls, key=lambda u: DmmCrawler._selection_key(u, exact_ids))
+    assert chosen == expected
