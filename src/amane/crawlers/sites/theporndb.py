@@ -32,9 +32,7 @@ _PERFORMER_GENDER: dict[str, ActorGender] = {
 _KIN8_STUDIO = fold_studio("Kin8tengoku")
 
 #: 条目所在池 → 检索端点. 同一条目只存在于一个池, 因此按类型只发判定得了的端点.
-#: censored / uncensored 已用真实番号核对过池归属; amateur 沿用 REST 之前 `?type=Scene` 的归属 (同时是
-#: 六型里唯一从 scene 改到 jav 的一型), hentai 沿用 `?type=JAV`, fc2 沿用 `?type=Scene`; chinese 此前
-#: 没有 filter, 无从沿用. 这四型都没有真实样本, 归属待验.
+#: censored / uncensored 的归属有真实样本; amateur / hentai / chinese / fc2 无样本, 归属待验.
 _ENDPOINTS: dict[ContentType, tuple[str, ...]] = {
     ContentType.CENSORED: ("jav",),
     ContentType.AMATEUR: ("jav",),
@@ -245,10 +243,11 @@ def _poster_urls(record: SceneRecord) -> list[str]:
     movie 池的 `posters` / `poster` 与 `background` 指向同一张横版图, 竖版封面只在 `image` (外站渲染图).
     按 full 档逐项比对而不是整组相等: 键集合差一档时整组比较会漏判, 横版背景就又被当成海报.
     """
-    background_full = record.background.full if record.background is not None else ""
-    is_alias = bool(background_full) and (record.posters is None or record.posters.full == background_full)
+    # 按档位 URL 集合判同源: 只比 full 档时, posters.full 为空走回退会取到 background 的另一档, 仍被当成海报.
+    background_urls = _media_urls(record.background)
+    is_alias = bool(background_urls) and (record.posters is None or _media_url(record.posters) in background_urls)
     posters = None if is_alias else record.posters
-    poster = "" if is_alias and record.poster == background_full else record.poster
+    poster = "" if is_alias and record.poster in background_urls else record.poster
     for candidate in (_media_url(posters), poster, record.image):
         if candidate:
             return [candidate]
@@ -260,6 +259,13 @@ def _thumb_urls(record: SceneRecord) -> list[str]:
     background = record.background
     url = background.small if background is not None else ""
     return [url] if url else []
+
+
+def _media_urls(media: _Media | None) -> set[str]:
+    """多尺寸媒体的全部非空档位, 供同源判定按值比对."""
+    if media is None:
+        return set()
+    return {url for url in (media.full, media.large, media.medium, media.small) if url}
 
 
 def _media_url(media: _Media | None) -> str:

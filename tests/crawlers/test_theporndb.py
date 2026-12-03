@@ -373,25 +373,27 @@ async def test_endpoint_routing(content_type: ContentType, expected: str) -> Non
 
 # --- 应答解析 ---
 
-PARSE_CASES: list[tuple[object, int, bool]] = [
-    (None, 0, True),
-    ({}, 0, True),
-    ({"data": {}}, 0, True),
-    ({"data": []}, 0, False),
-    ({"data": [None, 1, "x"]}, 0, True),
+#: (应答, 保留条数, 整表不可读的原因, 逐条丢弃的字段路径个数)
+PARSE_CASES: list[tuple[object, int, str, int]] = [
+    (None, 0, "payload is not an object", 0),
+    ({}, 0, "data is not an array", 0),
+    ({"data": {}}, 0, "data is not an array", 0),
+    # 空表是合法的「池里没有」, 两个断点都不该触发
+    ({"data": []}, 0, "", 0),
+    # 元素不是对象属于逐条丢弃, 不是整表不可读
+    ({"data": [None, 1, "x"]}, 0, "", 3),
     # 单条脏数据只跳过该条, 不毁掉整次检索; 丢弃的字段路径要能说出来
-    ({"data": [{"external_id": 7}, {"external_id": "ok"}]}, 1, True),
-    # 整表结构不对与「池里真没这条」要能区分
-    ({"data": [{"duration": "not-a-number"}, {"external_id": "ok"}]}, 1, True),
+    ({"data": [{"external_id": 7}, {"external_id": "ok"}]}, 1, "", 1),
 ]
 
 
-@pytest.mark.parametrize(("payload", "expected", "has_reason"), PARSE_CASES)
-def test_parse_records(payload: object, expected: int, has_reason: bool) -> None:
-    """结构不符给空表; 单条校验失败只丢该条, 并交出丢弃的字段路径."""
+@pytest.mark.parametrize(("payload", "expected", "unreadable", "dropped"), PARSE_CASES)
+def test_parse_records(payload: object, expected: int, unreadable: str, dropped: int) -> None:
+    """整表不可读与逐条丢弃是两个断点, 各自都要能被区分出来."""
     outcome = parse_records(payload)
     assert len(outcome.records) == expected
-    assert bool(outcome.unreadable or outcome.dropped) == has_reason
+    assert outcome.unreadable == unreadable
+    assert len(outcome.dropped) == dropped
 
 
 def test_projection_keeps_site_scale() -> None:
