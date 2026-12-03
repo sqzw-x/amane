@@ -27,6 +27,7 @@ import {
   updateScheduleMutation,
 } from "@/client/@tanstack/react-query.gen";
 import type { ScheduleCreateRequest, ScheduleResponse } from "@/client/types.gen";
+import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { CronPicker, CronSummary } from "@/components/cron-picker";
 import { SchedulePayloadFacts, SchedulePayloadSummary } from "@/components/schedule/payload-view";
 import { DiscriminatedSchemaForm } from "@/components/schema-form/discriminated-schema-form";
@@ -178,7 +179,7 @@ function SchedulesPage() {
                   </Group>
                 </div>
               </Group>
-              <Group gap="xs">
+              <Group gap={4} wrap="nowrap">
                 <Switch
                   checked={schedule.enabled}
                   onChange={() =>
@@ -188,19 +189,17 @@ function SchedulesPage() {
                     })
                   }
                 />
-                <Button
-                  size="xs"
+                <HintedActionIcon
                   variant="light"
-                  leftSection={<IconClockPlay size={14} />}
+                  label={t("actions.trigger")}
                   loading={triggerMutation.isPending}
                   onClick={() => triggerMutation.mutate({ path: { schedule_id: schedule.id } })}
                 >
-                  {t("actions.trigger")}
-                </Button>
-                <Button
-                  size="xs"
+                  <IconClockPlay size={16} />
+                </HintedActionIcon>
+                <HintedActionIcon
                   variant="light"
-                  leftSection={<IconPencil size={14} />}
+                  label={t("common:actions.edit")}
                   onClick={() => {
                     setEditing(schedule);
                     setEditName(schedule.name ?? "");
@@ -208,26 +207,24 @@ function SchedulesPage() {
                     setEditEnabled(schedule.enabled);
                   }}
                 >
-                  {t("common:actions.edit")}
-                </Button>
-                <Button
-                  size="xs"
+                  <IconPencil size={16} />
+                </HintedActionIcon>
+                <HintedActionIcon
                   variant="light"
-                  leftSection={<IconCopy size={14} />}
+                  label={t("common:actions.copyConfig")}
                   onClick={() => openCreate(schedule)}
                 >
-                  {t("common:actions.copyConfig")}
-                </Button>
-                <Button
-                  size="xs"
+                  <IconCopy size={16} />
+                </HintedActionIcon>
+                <HintedActionIcon
                   variant="light"
                   color="red"
-                  leftSection={<IconTrash size={14} />}
+                  label={t("common:actions.delete")}
                   loading={deleteMutation.isPending}
                   onClick={() => void handleDelete(schedule.id)}
                 >
-                  {t("common:actions.delete")}
-                </Button>
+                  <IconTrash size={16} />
+                </HintedActionIcon>
               </Group>
             </Group>
             <Group mt="xs" gap="xs" wrap="wrap">
