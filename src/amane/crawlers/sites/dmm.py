@@ -54,6 +54,18 @@ _CATEGORY_PRIORITY: dict[Category, int] = {
 }
 
 
+def _strip_cid_prefix(content_id: str) -> str:
+    """去掉内容标识前的站点前缀, 只留番号段.
+
+    DMM 的内容标识不是整齐的 ``番号 + 零填充``: 数字版常带 ``1`` 前缀 (``1sgki00013``),
+    有的带 ``118`` / ``13``, 月额与素人站带 ``h_086`` 一类. 不剥掉就和检索番号对不上,
+    同番号的旁支 (``1sgki00013c``) 反而因为字典序更大被选中.
+
+    只在前缀后面紧跟字母时剥离, 纯数字标识不受影响.
+    """
+    return re.sub(r"^(?:h_\d+|\d+)(?=[a-z])", "", content_id.lower())
+
+
 def _parse_category(url: str) -> Category:
     if "tv.dmm.co.jp" in url:
         return Category.FANZA_TV
@@ -222,12 +234,13 @@ class DmmCrawler(Crawler):
     def _selection_key(url: str, exact_ids: frozenset[str]) -> tuple[int, int, str]:
         """候选选择键, 值大者优先: 分类优先级 > 番号完全相等 > URL 字典序.
 
-        ``exact_ids`` 为检索番号的零填充与去填充两种形态. 详情 URL 的内容标识与之完全相等时,
-        优先于 ``sora00652a`` 一类带后缀变体. 末位键保证同优先级同精确度下仍有确定结果.
+        ``exact_ids`` 为检索番号的零填充与去填充两种形态. 详情 URL 的内容标识去掉站点前缀后
+        与之相等时, 优先于 ``sora00652a`` / ``118abp313dod`` 一类带后缀变体. 末位键保证同优先级
+        同精确度下仍有确定结果.
         """
         priority = _CATEGORY_PRIORITY.get(_parse_category(url), 0)
         content_id = DmmCrawler._url_content_id(url)
-        exact = 1 if content_id is not None and content_id in exact_ids else 0
+        exact = 1 if content_id is not None and _strip_cid_prefix(content_id) in exact_ids else 0
         return (priority, exact, url)
 
     @staticmethod
