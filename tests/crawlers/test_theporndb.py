@@ -21,6 +21,7 @@ from amane.crawlers.sites.theporndb import (
     pick_record,
 )
 from amane.crawlers.sites.theporndb_api import SceneRecord, parse_records
+from amane.enums import ActorGender
 from amane.net.errors import FailureKind, RequestError, RequestFailure
 from amane.parsing import ContentType
 
@@ -79,19 +80,35 @@ _APOSTROPHE = _record(
     record_id="18034cf2",
     slug="blacked-natural-stunner-borrows-bffs-secret-boy-toy",
 )
-_GALORE_2 = _record(
-    "4675481",
-    title="Double Penetration Galore 2",
-    date="2023-10-17",
-    site="DP Diva",
-    record_type="Movie",
-)
 _JAV_MIDV = _record(
     "midv-123",
     title="Midv 123",
     date="2022-06-03",
     site="Moodyz",
     record_type="JAV",
+)
+
+
+_KIN8_CUTIE = _record(
+    "0236",
+    title="Kin8 Cutie",
+    date="2010-05-27",
+    site="Kin8tengoku",
+    record_id="96842b9f",
+)
+_KIN8_SHARED_HOUSE = _record(
+    "4072",
+    title="KIN8 Shared House",
+    date="2025-07-31",
+    site="Kin8tengoku",
+    record_id="kin8-shared",
+)
+_OTHER_SHARED_ID = _record(
+    "4072",
+    title="Aiden Starr and Danny Wylde",
+    date="2013-02-04",
+    site="Men In Pain",
+    record_id="other-4072",
 )
 
 
@@ -117,19 +134,27 @@ PICK_CASES: list[tuple[str, list[dict[str, Any]], str | None, dict[str, Any] | N
     ("Blacked.26.03.29", [_DP_DIVA_SCENE], None, None),
     # 空结果
     ("JUL-085", [], None, None),
+    # kin8 番号带站前缀, external_id 是站内 4 位 id
+    ("KIN8-0236", [_KIN8_CUTIE], None, _KIN8_CUTIE),
+    ("KIN8TENGOKU-0236", [_KIN8_CUTIE], None, _KIN8_CUTIE),
+    # 他厂同号: 候选里有 kin8 条目时取 kin8 条目, 只有他厂条目不回退首条
+    ("KIN8-4072", [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE], None, _KIN8_SHARED_HOUSE),
+    ("KIN8-4072", [_OTHER_SHARED_ID], None, None),
 ]
+
+
+def _assert_picked(hit: SceneRecord | None, expected: dict[str, Any] | None) -> None:
+    assert (hit.model_dump() if hit is not None else None) == (
+        SceneRecord.model_validate(expected).model_dump() if expected is not None else None
+    )
 
 
 @pytest.mark.parametrize(("number", "raw", "file_path", "expected"), PICK_CASES)
 def test_pick_record(
     number: str, raw: list[dict[str, Any]], file_path: str | None, expected: dict[str, Any] | None
 ) -> None:
-
     records = [SceneRecord.model_validate(item) for item in raw]
-    hit = pick_record(records, number, file_path)
-    assert (hit.model_dump() if hit is not None else None) == (
-        SceneRecord.model_validate(expected).model_dump() if expected is not None else None
-    )
+    _assert_picked(pick_record(records, number, file_path), expected)
 
 
 def _crawler(web: AsyncMock) -> ThePornDBCrawler:
@@ -225,48 +250,6 @@ async def test_fetch_by_fingerprint() -> None:
     assert web.get_json.await_count == 1
 
 
-_KIN8_CUTIE = _record(
-    "0236",
-    title="Kin8 Cutie",
-    date="2010-05-27",
-    site="Kin8tengoku",
-    record_id="96842b9f",
-)
-_KIN8_SHARED_HOUSE = _record(
-    "4072",
-    title="KIN8 Shared House",
-    date="2025-07-31",
-    site="Kin8tengoku",
-    record_id="kin8-shared",
-)
-_OTHER_SHARED_ID = _record(
-    "4072",
-    title="Aiden Starr and Danny Wylde",
-    date="2013-02-04",
-    site="Men In Pain",
-    record_id="other-4072",
-)
-
-
-KIN8_CASES: list[tuple[str, list[dict[str, Any]], dict[str, Any] | None]] = [
-    # kin8 番号带站前缀, external_id 是站内 4 位 id
-    ("KIN8-0236", [_KIN8_CUTIE], _KIN8_CUTIE),
-    ("KIN8TENGOKU-0236", [_KIN8_CUTIE], _KIN8_CUTIE),
-    # 他厂同号: 候选里有 kin8 条目时取 kin8 条目, 只有他厂条目不回退首条
-    ("KIN8-4072", [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE], _KIN8_SHARED_HOUSE),
-    ("KIN8-4072", [_OTHER_SHARED_ID], None),
-]
-
-
-@pytest.mark.parametrize(("number", "raw", "expected"), KIN8_CASES)
-def test_pick_record_kin8(number: str, raw: list[dict[str, Any]], expected: dict[str, Any] | None) -> None:
-    records = [SceneRecord.model_validate(item) for item in raw]
-    hit = pick_record(records, number, None)
-    assert (hit.model_dump() if hit is not None else None) == (
-        SceneRecord.model_validate(expected).model_dump() if expected is not None else None
-    )
-
-
 # --- 指纹 404 回退 ---
 
 
@@ -326,13 +309,17 @@ def test_tokens(text: str, expected: set[str]) -> None:
 
 NARROW_CASES: list[tuple[list[dict[str, Any]], str | None, int | None]] = [
     # 续集第 3 部不能认领第 2 部
-    ([_GALORE_2], "/x/Dpdiva.23.10.17 Double Penetration Galore 3.mp4", None),
+    ([_DP_DIVA_MOVIE], "/x/Dpdiva.23.10.17 Double Penetration Galore 3.mp4", None),
     # 番次对得上才命中
-    ([_GALORE_2], "/x/Dpdiva.23.10.17 Double Penetration Galore 2.mp4", 0),
+    ([_DP_DIVA_MOVIE], "/x/Dpdiva.23.10.17 Double Penetration Galore 2.mp4", 0),
     # 候选标题带撇号、文件名不带时仍要命中 (真实欧美标题的常见形态)
     ([_APOSTROPHE], "/x/Blacked.26.03.29 Natural Stunner Borrows BFFs Secret Boy-Toy.mp4", 0),
     # 无文件路径时无法消歧
-    ([_GALORE_2], None, None),
+    ([_DP_DIVA_MOVIE], None, None),
+    # 候选标题没有可用词元时不能被认领
+    ([{"id": "x", "title": "..."}], "/x/anything.mp4", None),
+    # 纯日期号文件名对不上任何标题, 不会凭空认领同一日期的条目
+    ([_DP_DIVA_MOVIE], "/x/Dpdiva.23.10.17.mp4", None),
 ]
 
 
@@ -345,19 +332,23 @@ def test_narrow_by_title(raw: list[dict[str, Any]], file_path: str | None, expec
 
 # --- 端点路由 ---
 
-ENDPOINT_CASES: list[tuple[ContentType, str]] = [
-    (ContentType.CENSORED, "/jav?"),
-    (ContentType.AMATEUR, "/jav?"),
-    (ContentType.HENTAI, "/jav?"),
-    (ContentType.UNCENSORED, "/scenes?"),
-    (ContentType.CHINESE, "/scenes?"),
-    (ContentType.FC2, "/scenes?"),
+#: (类型, 端点前缀); WESTERN 是唯一取两池的, None 走回退端点
+ENDPOINT_CASES: list[tuple[ContentType | None, list[str]]] = [
+    (ContentType.CENSORED, ["/jav?"]),
+    (ContentType.AMATEUR, ["/jav?"]),
+    (ContentType.HENTAI, ["/jav?"]),
+    (ContentType.UNCENSORED, ["/scenes?"]),
+    (ContentType.CHINESE, ["/scenes?"]),
+    (ContentType.FC2, ["/scenes?"]),
+    (ContentType.WESTERN, ["/movies?", "/scenes?"]),
+    # Handler 未填类型时的回退: 只发场景池
+    (None, ["/scenes?"]),
 ]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("content_type", "expected"), ENDPOINT_CASES)
-async def test_endpoint_routing(content_type: ContentType, expected: str) -> None:
+async def test_endpoint_routing(content_type: ContentType | None, expected: list[str]) -> None:
     """单池类型只发判定得了的那个端点, 不跨池试探."""
     web = AsyncMock()
     web.get_json.return_value = {"data": []}
@@ -365,8 +356,10 @@ async def test_endpoint_routing(content_type: ContentType, expected: str) -> Non
 
     await crawler.fetch(SearchQuery(number="X-001", content_type=content_type))
 
-    assert web.get_json.await_count == 1
-    assert expected in web.get_json.await_args.args[0]
+    urls = [call.args[0] for call in web.get_json.await_args_list]
+    assert len(urls) == len(expected)
+    for url, prefix in zip(urls, expected, strict=True):
+        assert prefix in url
 
 
 # --- 应答解析 ---
@@ -394,14 +387,45 @@ def test_parse_records(payload: object, expected: int, unreadable: str, dropped:
     assert len(outcome.dropped) == dropped
 
 
-def test_projection_keeps_site_scale() -> None:
-    """评分是 5 分制: 原值照录并声明满分, 归一十分制由聚合层做.
+def test_projection() -> None:
+    """条目 → 元数据: 站内字段逐项落到目标字段, 评分保留原值并声明满分."""
+    record = SceneRecord.model_validate(
+        {
+            **_JAV_MIDV,
+            "duration": 7260,
+            "rating": 4.5,
+            "description": "plot",
+            "tags": [{"name": "A"}, {"name": ""}],
+            "directors": [{"name": "D"}],
+            "performers": [
+                {"name": "F", "extra": {"gender": "Female"}},
+                {"name": "M", "extra": {"gender": "Male"}},
+                # 欧美条目该字段大面积空缺, 此时落 unknown
+                {"name": "U"},
+                {"name": ""},
+            ],
+            "slug": "midv-123",
+            "type": "JAV",
+        }
+    )
 
-    `rating` 原样透传, 没有可测的分支, 表测试只会重述实现.
-    """
-    record = SceneRecord.model_validate({**_JAV_MIDV, "rating": 4.5})
     metadata = ThePornDBCrawler._to_metadata(record, "MIDV-123")
+
+    assert metadata.number == "MIDV-123"
+    assert metadata.title == "Midv 123"
+    assert metadata.studio == "Moodyz"
+    assert metadata.release == "2022-06-03"
+    assert metadata.runtime == 121
+    assert metadata.plot == "plot"
+    assert metadata.tags == ["A"]
+    assert metadata.directors == ["D"]
+    assert [(a.name, a.gender) for a in metadata.actors] == [
+        ("F", ActorGender.FEMALE),
+        ("M", ActorGender.MALE),
+        ("U", ActorGender.UNKNOWN),
+    ]
     assert (metadata.score, metadata.score_max) == (4.5, 5.0)
+    assert metadata.source_url == "https://theporndb.net/jav/midv-123"
 
 
 DURATION_CASES: list[tuple[int, int | None]] = [
@@ -466,16 +490,3 @@ POSTER_CASES: list[tuple[dict[str, object], str]] = [
 def test_poster_urls(fields: dict[str, object], expected: str) -> None:
     record = SceneRecord.model_validate(fields)
     assert _poster_urls(record) == ([expected] if expected else [])
-
-
-NARROW_EDGE_CASES: list[tuple[list[SceneRecord], str]] = [
-    # 候选标题没有可用词元时不能被认领
-    ([SceneRecord.model_validate({"title": "..."})], "/x/anything.mp4"),
-    # 纯日期号文件名对不上任何标题, 不会凭空认领同一日期的条目
-    ([SceneRecord.model_validate(_GALORE_2)], "/x/Dpdiva.23.10.17.mp4"),
-]
-
-
-@pytest.mark.parametrize(("candidates", "file_path"), NARROW_EDGE_CASES)
-def test_narrow_by_title_edges(candidates: list[SceneRecord], file_path: str) -> None:
-    assert narrow_by_title(candidates, file_path) is None
