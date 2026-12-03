@@ -379,17 +379,19 @@ PARSE_CASES: list[tuple[object, int, bool]] = [
     ({"data": {}}, 0, True),
     ({"data": []}, 0, False),
     ({"data": [None, 1, "x"]}, 0, True),
-    # 单条脏数据只跳过该条, 不毁掉整次检索; 丢弃原因要能说出来
+    # 单条脏数据只跳过该条, 不毁掉整次检索; 丢弃的字段路径要能说出来
     ({"data": [{"external_id": 7}, {"external_id": "ok"}]}, 1, True),
+    # 整表结构不对与「池里真没这条」要能区分
+    ({"data": [{"duration": "not-a-number"}, {"external_id": "ok"}]}, 1, True),
 ]
 
 
 @pytest.mark.parametrize(("payload", "expected", "has_reason"), PARSE_CASES)
 def test_parse_records(payload: object, expected: int, has_reason: bool) -> None:
-    """结构不符给空表; 单条校验失败只丢该条, 并交出丢弃原因."""
-    records, reason = parse_records(payload)
-    assert len(records) == expected
-    assert bool(reason) == has_reason
+    """结构不符给空表; 单条校验失败只丢该条, 并交出丢弃的字段路径."""
+    outcome = parse_records(payload)
+    assert len(outcome.records) == expected
+    assert bool(outcome.unreadable or outcome.dropped) == has_reason
 
 
 def test_projection_keeps_site_scale() -> None:
@@ -448,6 +450,15 @@ POSTER_CASES: list[tuple[dict[str, object], str]] = [
         {"posters": {"full": "P"}, "background": {"full": "BG"}, "image": "PORTRAIT"},
         "P",
     ),
+    # 只有 poster 指向背景图时同样算同源
+    ({"poster": "BG", "background": {"full": "BG"}, "image": "PORTRAIT"}, "PORTRAIT"),
+    # 键集合差一档时也要认出同源, 否则横版背景又被当成海报
+    (
+        {"posters": {"full": "BG", "small": "S"}, "background": {"full": "BG"}, "image": "PORTRAIT"},
+        "PORTRAIT",
+    ),
+    # 同源且没有竖版封面时给空表, 不拿横版图冒充海报
+    ({"posters": {"full": "BG"}, "background": {"full": "BG"}, "image": ""}, ""),
 ]
 
 
