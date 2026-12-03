@@ -1368,3 +1368,25 @@ class TestFacetRuleFallback:
             load_rules=loader,
         )
         assert result.metadata.series == BLOCKED_SERIES
+
+
+def test_snapshot_keeps_only_declared_fields() -> None:
+    """声明了字段的来源只留自己的字段; 未声明的来源保持全量 (与旧行为一致)."""
+    from amane.aggregate.engine import _snapshot_with_declarations
+    from amane.crawlers.models import MediaMetadata
+
+    fetched = {
+        "monocon.uncensored_gallery": MediaMetadata(
+            number="ABC-001", title="不该出现的标题", extrafanart=["https://x/1.jpg"]
+        ),
+        "dmm": MediaMetadata(number="ABC-001", title="标题", extrafanart=["https://x/2.jpg"]),
+    }
+    declared = {"monocon.uncensored_gallery": frozenset({"extrafanart"})}
+    raw = _snapshot_with_declarations(fetched, declared)
+
+    assert sorted(raw["monocon.uncensored_gallery"]) == ["extrafanart"]
+    # 未声明的来源全量保留.
+    assert "title" in raw["dmm"]
+    assert raw["dmm"]["title"] == "标题"
+    # 无声明映射时也不裁剪.
+    assert "title" in _snapshot_with_declarations(fetched, None)["monocon.uncensored_gallery"]
