@@ -11,7 +11,7 @@ from ..db.models import Library, MediaFile
 from ..db.repo_types import MediaFileUpdates
 from ..enums import ActorGender, DownloadableResource, LinkMode
 from ..library import MEDIA_EXTENSIONS, LibraryFileKind, LibraryScan, ancestor_dirs, prune_empty_dirs
-from ..library.rules import POINTER_EXTENSIONS, is_in_trash
+from ..library.rules import is_in_trash
 from ..media import ResourceStore, allows_poster_crop, apply_cover_watermarks_from_info, crop_poster
 from ..media import write_nfo as write_nfo_file
 from ..media.resource_store import internal_url_hash
@@ -270,9 +270,7 @@ async def commit_organized_media_file(
             await repo.delete_media_file(media.id)
         return
 
-    write = await repo.update_media_file_path(
-        media.id, str(placed), keep_size=placed.suffix.lower() not in POINTER_EXTENSIONS
-    )
+    write = await repo.update_media_file_path(media.id, str(placed))
     if write.updated is not None:
         if library is not None:
             await refresh_external_subtitle(repo, write.updated, library)

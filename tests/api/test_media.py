@@ -49,6 +49,10 @@ class TestMediaHttp:
         assert patched.status_code == 200
         assert patched.json()["number"] == "NEW-001"
         assert patched.json()["status"] == "scraped"
+        assert patched.json()["size"] == 42
+        same_path = await client.patch(f"media/{media.id}", json={"path": media.path})
+        assert same_path.status_code == 200
+        assert same_path.json()["size"] == 42
         meta = await repo.upsert_metadata(number="ABC-123")
         moved = await client.patch(f"media/{media.id}", json={"path": "/new/location/x.mp4", "metadata_id": meta.id})
         assert moved.json()["path"] == "/new/location/x.mp4"

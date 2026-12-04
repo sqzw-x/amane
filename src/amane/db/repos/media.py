@@ -192,19 +192,14 @@ class MediaRepoMixin(RepositoryMixinBase):
             result = await session.exec(stmt)
             return result.one() or 0
 
-    async def update_media_file(
-        self, media_id: int, *, keep_size: bool = False, **updates: Unpack[MediaFileUpdates]
-    ) -> MediaFile | None:
+    async def update_media_file(self, media_id: int, **updates: Unpack[MediaFileUpdates]) -> MediaFile | None:
         async with self._session() as session:
             media = await session.get(MediaFile, media_id)
             if media is None:
                 return None
             # 显式赋值, 禁止 setattr; 字段集由 MediaFileUpdates 与 MediaFile 静态对齐.
             if "path" in updates:
-                path = nfc_path(updates["path"])
-                if path != media.path and not keep_size:
-                    media.size = None
-                media.path = path
+                media.path = nfc_path(updates["path"])
                 _apply_path_phase(media)
             if "number" in updates:
                 media.number = updates["number"]
@@ -230,7 +225,7 @@ class MediaRepoMixin(RepositoryMixinBase):
             await session.refresh(media)
             return media
 
-    async def update_media_file_path(self, media_id: int, path: str, *, keep_size: bool = True) -> MediaFilePathWrite:
+    async def update_media_file_path(self, media_id: int, path: str) -> MediaFilePathWrite:
         """占用判定与改 path 同处一个事务, 目标已被另一行占用时不写并交回那一行.
 
         调用方先查后写会让两个会话都看到路径空闲, 后提交者撞上 media_files.path 的 UNIQUE,
@@ -247,8 +242,6 @@ class MediaRepoMixin(RepositoryMixinBase):
             if media is None:
                 return MediaFilePathWrite(updated=None, occupant=None)
             media.path = target
-            if not keep_size:
-                media.size = None
             _apply_path_phase(media)
             media.updated_at = _utcnow()
             session.add(media)

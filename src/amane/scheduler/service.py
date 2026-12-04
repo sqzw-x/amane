@@ -22,6 +22,7 @@ from .clouddrive import CloudDriveChange, CloudDriveRoute, local_for, match_rout
 from .watcher import FileWatcher
 
 if TYPE_CHECKING:
+    from ..db.repo_types import MediaFileUpdates
     from ..db.repository import Repository
 
 logger = structlog.get_logger()
@@ -432,9 +433,7 @@ class WatcherService:
             if src_route.library_id == dest_route.library_id:
                 if self._accept_cloud_file(dest_route, dest):
                     library = await self._repo.get_library(dest_route.library_id)
-                    updated = await self._repo.update_media_file(
-                        media.id, path=str(dest), keep_size=dest.suffix.lower() not in POINTER_EXTENSIONS
-                    )
+                    updated = await self._repo.update_media_file(media.id, path=str(dest))
                     if updated is not None and library is not None:
                         await refresh_external_subtitle(self._repo, updated, library)
                 else:
@@ -518,9 +517,10 @@ class WatcherService:
 
         assert media.id is not None
         library = await self._repo.get_library(library_id)
-        updated = await self._repo.update_media_file(
-            media.id, path=dest_str, keep_size=dest.suffix.lower() not in POINTER_EXTENSIONS
-        )
+        updates: MediaFileUpdates = {"path": dest_str}
+        if dest.suffix.lower() in POINTER_EXTENSIONS:
+            updates["size"] = None
+        updated = await self._repo.update_media_file(media.id, **updates)
         if updated is not None and library is not None:
             await refresh_external_subtitle(self._repo, updated, library)
         logger.info("file path updated", src=src_str, dest=dest_str, media_file_id=media.id)
