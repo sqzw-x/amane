@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 import structlog
 
 from ..db import TaskType
-from ..db.repos.media import MediaFileScanChanges, MediaFileScanUpdate
 from ..library import MEDIA_EXTENSIONS, InventoryStore, LibraryHit, LibraryScan, OrphanScan, scan_inventory
 from ..library.rules import POINTER_EXTENSIONS
 from ..parsing import parse_file_info
@@ -17,6 +16,7 @@ from .protocol import FollowupTask, TaskHandler, TaskResult
 
 if TYPE_CHECKING:
     from ..db.models import MediaFile
+    from ..db.repo_types import MediaFileUpdates
     from ..db.repository import Repository
 
 logger = structlog.get_logger()
@@ -95,7 +95,6 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
                 if library is not None and self._inventory_store is not None and inventory.scope_path is None:
                     # 子目录范围的巡检不代表整库, 因此不覆盖面板用的清单.
                     self._inventory_store.put(inventory)
-                scan_updates: list[MediaFileScanUpdate] = []
                 for hit in inventory.media_hits:
                     file_path = hit.path
                     path_key = nfc_path(str(file_path))
@@ -108,9 +107,8 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
                         media = await register_media_file(self._repo, payload.library_id, file_path, scan_hit=hit)
                         existing_by_path[path_key] = media
                         added += 1
-                    elif (update := _scan_update(existing_by_path[path_key], hit)) is not None:
-                        scan_updates.append(update)
-                subtitles = await self._repo.apply_media_scan_updates(scan_updates)
+                    else:
+                        subtitles += await self._sync_media_file(existing_by_path[path_key], hit)
                 if added:
                     logger.info("new files discovered", path=payload.path, count=added)
 
@@ -161,18 +159,18 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
 
         return TaskResult(True, result=RefreshResult(added=added, removed=removed, scrape=scrape), followups=followups)
 
-
-def _scan_update(media: MediaFile, hit: LibraryHit) -> MediaFileScanUpdate | None:
-    changes: MediaFileScanChanges = {}
-    if media.has_external_subtitle != hit.has_companion_subtitle:
-        changes["has_external_subtitle"] = hit.has_companion_subtitle
-    if media.size != hit.size and (hit.size is not None or hit.path.suffix.lower() in POINTER_EXTENSIONS):
-        changes["size"] = hit.size
-    if media.definition is not None:
-        definition = parse_file_info(hit.path).definition
-        if definition != media.definition:
-            changes["definition"] = definition
-    if not changes:
-        return None
-    assert media.id is not None
-    return MediaFileScanUpdate(media.id, media.path, changes)
+    async def _sync_media_file(self, media: MediaFile, hit: LibraryHit) -> int:
+        updates: MediaFileUpdates = {}
+        if media.has_external_subtitle != hit.has_companion_subtitle:
+            updates["has_external_subtitle"] = hit.has_companion_subtitle
+        if media.size != hit.size and (hit.size is not None or hit.path.suffix.lower() in POINTER_EXTENSIONS):
+            updates["size"] = hit.size
+        if media.definition is not None:
+            definition = parse_file_info(hit.path).definition
+            if definition != media.definition:
+                updates["definition"] = definition
+        if not updates:
+            return 0
+        assert media.id is not None
+        updated = await self._repo.update_media_file(media.id, **updates)
+        return int(updated is not None and "has_external_subtitle" in updates)

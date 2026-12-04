@@ -1,8 +1,8 @@
 from collections.abc import Iterable, Sequence
-from typing import NamedTuple, TypedDict, Unpack
+from typing import NamedTuple, Unpack
 
 from sqlalchemy import delete as sqla_delete
-from sqlalchemy import func, or_, update
+from sqlalchemy import func, or_
 from sqlalchemy.sql.functions import count
 from sqlmodel import col, select
 from sqlmodel.sql.expression import SelectOfScalar
@@ -46,18 +46,6 @@ class MediaFilePathWrite(NamedTuple):
 
     updated: MediaFile | None
     occupant: MediaFile | None
-
-
-class MediaFileScanChanges(TypedDict, total=False):
-    size: int | None
-    definition: str | None
-    has_external_subtitle: bool
-
-
-class MediaFileScanUpdate(NamedTuple):
-    media_id: int
-    path: str
-    changes: MediaFileScanChanges
 
 
 class MediaRepoMixin(RepositoryMixinBase):
@@ -204,21 +192,6 @@ class MediaRepoMixin(RepositoryMixinBase):
             result = await session.exec(stmt)
             return result.one() or 0
 
-    async def apply_media_scan_updates(self, updates: list[MediaFileScanUpdate]) -> int:
-        """仅写回仍指向扫描路径的记录, 返回已更新字幕标记的数量."""
-        subtitles = 0
-        for batch in chunks(updates):
-            async with self._session() as session:
-                for item in batch:
-                    stmt = update(MediaFile).where(col(MediaFile.id) == item.media_id, col(MediaFile.path) == item.path)
-                    if "has_external_subtitle" in item.changes:
-                        result = await session.exec(stmt.values(**item.changes, updated_at=_utcnow()))
-                        subtitles += int(bool(result.rowcount))
-                    elif item.changes:
-                        await session.exec(stmt.values(**item.changes))
-                await session.commit()
-        return subtitles
-
     async def update_media_file(
         self, media_id: int, *, keep_size: bool = False, **updates: Unpack[MediaFileUpdates]
     ) -> MediaFile | None:
@@ -247,6 +220,8 @@ class MediaRepoMixin(RepositoryMixinBase):
                 media.status = updates["status"]
             if "metadata_id" in updates:
                 media.metadata_id = updates["metadata_id"]
+            if "definition" in updates:
+                media.definition = updates["definition"]
             if "has_external_subtitle" in updates:
                 media.has_external_subtitle = updates["has_external_subtitle"]
             media.updated_at = _utcnow()

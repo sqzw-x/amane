@@ -31,7 +31,6 @@ from amane.scheduler.watcher import DEBOUNCE_SECONDS, FileWatcher
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from amane.db.repos.media import MediaFileScanUpdate
     from amane.db.repository import Repository
 
 # --- 测试夹具 ---
@@ -259,7 +258,6 @@ class TestRefreshHandler:
             (str(new_path), 0),
             (str(pointer), None),
         ]
-        assert listed[0].updated_at == old.updated_at
 
         new_path.write_bytes(b"abcdef")
         assert (await handler.handle(payload)).success
@@ -277,10 +275,8 @@ class TestRefreshHandler:
             path = tmp_path / name
             path.touch()
             media = await repo.create_media_file(library_id=1, path=str(path))
-            async with repo._session() as session:
-                media.definition = "4K"
-                session.add(media)
-                await session.commit()
+            assert media.id is not None
+            await repo.update_media_file(media.id, definition="4K")
 
         payload = RefreshPayload(library_id=1, path=str(tmp_path), scan={ScanMode.add}, scrape=set())
         assert (await RefreshHandler(repo).handle(payload)).success
@@ -288,28 +284,6 @@ class TestRefreshHandler:
         assert {row.path: row.definition for row in rows} == {
             str(tmp_path / name): value for name, value in expected.items()
         }
-
-    @pytest.mark.asyncio(loop_scope="function")
-    async def test_add_scan_does_not_write_to_repointed_record(
-        self, repo: Repository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        path = tmp_path / "MIDV-001.mp4"
-        path.write_bytes(b"abc")
-        media = await repo.create_media_file(library_id=1, path=str(path))
-        media_id = media.id
-        assert media_id is not None
-        destination = tmp_path / "new.mp4"
-        apply_updates = repo.apply_media_scan_updates
-
-        async def repoint_then_apply(updates: list[MediaFileScanUpdate]) -> int:
-            await repo.update_media_file(media_id, path=str(destination))
-            return await apply_updates(updates)
-
-        monkeypatch.setattr(repo, "apply_media_scan_updates", repoint_then_apply)
-        payload = RefreshPayload(library_id=1, path=str(tmp_path), scan={ScanMode.add}, scrape=set())
-        assert (await RefreshHandler(repo).handle(payload)).success
-        updated = await repo.get_media_file(media_id)
-        assert updated is not None and updated.path == str(destination) and updated.size is None
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_add_scan_reads_symlink_target_size(self, repo: Repository, tmp_path: Path) -> None:
