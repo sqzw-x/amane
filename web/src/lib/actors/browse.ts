@@ -7,6 +7,7 @@ import type { ParseKeys } from "i18next";
 import { z } from "zod";
 import type { ActorGender, ListActorsData } from "@/client/types.gen";
 import { ACTOR_SORT_FIELDS, SORT_ORDERS } from "@/lib/exhaustive-maps";
+import { coerceIdList, facetIdListSchema } from "@/lib/facets";
 
 export type ActorListQuery = NonNullable<ListActorsData["query"]>;
 
@@ -23,6 +24,7 @@ export const ACTOR_FILTER_KEYS = [
   "has_person",
   "has_image",
   "user_tag_id",
+  "user_tag_match",
   "gender",
   "birthday_min",
   "birthday_max",
@@ -43,20 +45,11 @@ export type ActorFilterKey = (typeof ACTOR_FILTER_KEYS)[number];
 
 export type ActorTriBool = "true" | "false";
 
-/** 面板与芯片共用的筛选值.
- * gender 缺省为 ``DEFAULT_ACTOR_GENDER_FILTER``; `[]` 表示不限.
- * ``age_*`` 仅草稿 UI: 应用时换算为 ``birthday_*``, 不写入 URL/API.
- */
-export type ActorFilterValues = {
+/** 面板与已选条件共用的筛选值. 缺省性别为女, 空列表表示不限. */
+export type ActorFilterValues = ActorUserTagFilter & {
   gender: ActorGender[];
   has_person?: ActorTriBool;
   has_image?: ActorTriBool;
-  /** 用户标签 id; 不设多选, 与面板其余单选控件同形 */
-  user_tag_id?: number;
-  /** 周岁下界 - 仅面板草稿, 应用时 → birthday_max */
-  age_min?: number;
-  /** 周岁上界 - 仅面板草稿, 应用时 → birthday_min */
-  age_max?: number;
   birthday_min?: string;
   birthday_max?: string;
   height_min?: number;
@@ -70,6 +63,11 @@ export type ActorFilterValues = {
   cup_min?: string;
   cup_max?: string;
   birthplace?: string;
+};
+
+type ActorUserTagFilter = {
+  user_tag_id?: number[];
+  user_tag_match?: "any";
 };
 
 export type ActorFilterPatch = Partial<ActorFilterValues>;
@@ -167,7 +165,8 @@ const optionalStrSchema = z.preprocess(coerceOptionalStr, z.string().optional())
 export const actorFilterSearchSchema = z.object({
   has_person: z.enum(["true", "false"]).optional(),
   has_image: z.enum(["true", "false"]).optional(),
-  user_tag_id: optionalIntSchema,
+  user_tag_id: facetIdListSchema,
+  user_tag_match: z.literal("any").optional().catch(undefined),
   gender: genderListSchema,
   birthday_min: optionalStrSchema,
   birthday_max: optionalStrSchema,
@@ -196,6 +195,16 @@ export const actorsBrowseSearchSchema = z.object({
 
 export type ActorsBrowseSearch = z.infer<typeof actorsBrowseSearchSchema>;
 
+export function normalizeActorUserTagFilter<T extends ActorUserTagFilter>(filters: T): T {
+  const user_tag_id = coerceIdList(filters.user_tag_id);
+  return {
+    ...filters,
+    user_tag_id,
+    user_tag_match:
+      user_tag_id && user_tag_id.length > 1 && filters.user_tag_match === "any" ? "any" : undefined,
+  };
+}
+
 /** URL 未带 gender → 默认女演员; `[]` 表示不限. */
 function resolvedActorGenders(search: Pick<ActorsBrowseSearch, "gender">): ActorGender[] {
   return search.gender ?? [...DEFAULT_ACTOR_GENDER_FILTER];
@@ -213,6 +222,7 @@ export function actorFilterValuesFromSearch(search: ActorsBrowseSearch): ActorFi
     has_person: search.has_person,
     has_image: search.has_image,
     user_tag_id: search.user_tag_id,
+    user_tag_match: search.user_tag_match,
     birthday_min: search.birthday_min,
     birthday_max: search.birthday_max,
     height_min: search.height_min,
@@ -231,6 +241,7 @@ export function actorFilterValuesFromSearch(search: ActorsBrowseSearch): ActorFi
 
 export function actorListQueryFromSearch(search: ActorsBrowseSearch): ActorListQuery {
   const gender = resolvedActorGenders(search);
+  const { user_tag_id, user_tag_match } = normalizeActorUserTagFilter(search);
   return {
     search: search.q || undefined,
     sort_by: search.sort_by,
@@ -238,7 +249,8 @@ export function actorListQueryFromSearch(search: ActorsBrowseSearch): ActorListQ
     has_person: parseTriBool(search.has_person),
     has_image: parseTriBool(search.has_image),
     gender: gender.length > 0 ? gender : undefined,
-    user_tag_ids: search.user_tag_id != null ? [search.user_tag_id] : undefined,
+    user_tag_ids: user_tag_id,
+    user_tag_match,
     birthday_min: search.birthday_min,
     birthday_max: search.birthday_max,
     height_min: search.height_min,
@@ -267,6 +279,7 @@ export function mergeActorFilterPatch(
   if ("has_person" in patch) next.has_person = patch.has_person;
   if ("has_image" in patch) next.has_image = patch.has_image;
   if ("user_tag_id" in patch) next.user_tag_id = patch.user_tag_id;
+  if ("user_tag_match" in patch) next.user_tag_match = patch.user_tag_match;
   if ("birthday_min" in patch) next.birthday_min = patch.birthday_min;
   if ("birthday_max" in patch) next.birthday_max = patch.birthday_max;
   if ("height_min" in patch) next.height_min = patch.height_min;
@@ -280,143 +293,77 @@ export function mergeActorFilterPatch(
   if ("cup_min" in patch) next.cup_min = patch.cup_min;
   if ("cup_max" in patch) next.cup_max = patch.cup_max;
   if ("birthplace" in patch) next.birthplace = patch.birthplace;
-  return next;
+  return normalizeActorUserTagFilter(next);
 }
 
-export function replaceActorFilters(
-  prev: ActorsBrowseSearch,
-  filters: ActorFilterValues,
-): ActorsBrowseSearch {
-  return {
-    ...prev,
-    page: 1,
-    gender: filters.gender,
-    has_person: filters.has_person,
-    has_image: filters.has_image,
-    user_tag_id: filters.user_tag_id,
-    birthday_min: filters.birthday_min,
-    birthday_max: filters.birthday_max,
-    height_min: filters.height_min,
-    height_max: filters.height_max,
-    bust_min: filters.bust_min,
-    bust_max: filters.bust_max,
-    waist_min: filters.waist_min,
-    waist_max: filters.waist_max,
-    hip_min: filters.hip_min,
-    hip_max: filters.hip_max,
-    cup_min: filters.cup_min,
-    cup_max: filters.cup_max,
-    birthplace: filters.birthplace,
-  };
+export function clearActorBrowseFilters({
+  view,
+  sort_by,
+  order,
+}: ActorsBrowseSearch): ActorsBrowseSearch {
+  return { view, sort_by, order, page: 1, gender: [] };
 }
 
-export function cloneActorFilterValues(filters: ActorFilterValues): ActorFilterValues {
-  return {
-    ...filters,
-    gender: [...filters.gender],
-  };
+const calendarDateSchema = z.iso.date();
+
+type ActorRangeInputKind = ActorRangeFilterKind | "age";
+
+export function parseActorRangeInput(
+  kind: ActorRangeInputKind,
+  lower: string,
+  upper: string,
+  asOf: Date = new Date(),
+): { min: string | undefined; max: string | undefined } | { error: "date" | "int" | "order" } {
+  const values = [lower.trim(), upper.trim()];
+  if (
+    kind === "date" &&
+    values.some(
+      (value) =>
+        value && (value.startsWith("0000") || !calendarDateSchema.safeParse(value).success),
+    )
+  ) {
+    return { error: "date" };
+  }
+  const numeric = kind === "int" || kind === "age";
+  if (
+    numeric &&
+    values.some(
+      (value) =>
+        value &&
+        (!/^\d+$/.test(value) ||
+          !Number.isSafeInteger(Number(value)) ||
+          (kind === "age" && Number(value) >= asOf.getFullYear())),
+    )
+  ) {
+    return { error: "int" };
+  }
+  const [min, max] = values.map((value) =>
+    value ? (numeric ? String(Number(value)) : value.toUpperCase()) : undefined,
+  );
+  if (min != null && max != null && (numeric ? Number(min) > Number(max) : min > max)) {
+    return { error: "order" };
+  }
+  return { min, max };
 }
 
-/** 相对 ``asOf`` 回推 N 年的日历日 YYYY-MM-DD (与周岁边界一致). */
-export function calendarDateYearsAgo(years: number, asOf: Date = new Date()): string {
-  const d = new Date(asOf.getFullYear() - years, asOf.getMonth(), asOf.getDate());
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function calendarDateYearsAgo(years: number, asOf: Date): string {
+  const date = new Date(asOf);
+  date.setFullYear(date.getFullYear() - years);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, "0"))
+    .join("-");
 }
 
-/**
- * 年龄范围 → 生日范围.
- * age ≥ min → birthday ≤ today−min; age ≤ max → birthday ≥ today−max.
- */
+/** 年龄与生日复用同一对 URL 参数. */
 export function birthdayBoundsFromAge(
-  ageMin: number | undefined,
-  ageMax: number | undefined,
+  min: string | undefined,
+  max: string | undefined,
   asOf: Date = new Date(),
 ): Pick<ActorFilterValues, "birthday_min" | "birthday_max"> {
-  let lo = ageMin;
-  let hi = ageMax;
-  if (lo != null && hi != null && lo > hi) {
-    const tmp = lo;
-    lo = hi;
-    hi = tmp;
-  }
   return {
-    birthday_max: lo != null ? calendarDateYearsAgo(lo, asOf) : undefined,
-    birthday_min: hi != null ? calendarDateYearsAgo(hi, asOf) : undefined,
+    birthday_max: min != null ? calendarDateYearsAgo(Number(min), asOf) : undefined,
+    birthday_min: max != null ? calendarDateYearsAgo(Number(max), asOf) : undefined,
   };
-}
-
-/** 应用前规范化: 去空白; 若填了年龄则覆盖生日并删除 age_*. */
-function trimFilterText(value: string | undefined): string | undefined {
-  if (value == null) return undefined;
-  const text = value.trim();
-  return text || undefined;
-}
-
-export function normalizeActorFilterValues(
-  filters: ActorFilterValues,
-  asOf: Date = new Date(),
-): ActorFilterValues {
-  const hasAge = filters.age_min != null || filters.age_max != null;
-  const fromAge = hasAge
-    ? birthdayBoundsFromAge(filters.age_min, filters.age_max, asOf)
-    : {
-        birthday_min: trimFilterText(filters.birthday_min),
-        birthday_max: trimFilterText(filters.birthday_max),
-      };
-
-  return {
-    gender: [...filters.gender],
-    has_person: filters.has_person,
-    has_image: filters.has_image,
-    user_tag_id: filters.user_tag_id,
-    birthday_min: fromAge.birthday_min,
-    birthday_max: fromAge.birthday_max,
-    height_min: filters.height_min,
-    height_max: filters.height_max,
-    bust_min: filters.bust_min,
-    bust_max: filters.bust_max,
-    waist_min: filters.waist_min,
-    waist_max: filters.waist_max,
-    hip_min: filters.hip_min,
-    hip_max: filters.hip_max,
-    cup_min: trimFilterText(filters.cup_min)?.toUpperCase(),
-    cup_max: trimFilterText(filters.cup_max)?.toUpperCase(),
-    birthplace: trimFilterText(filters.birthplace),
-  };
-}
-
-export function actorFiltersEqual(a: ActorFilterValues, b: ActorFilterValues): boolean {
-  if (a.gender.length !== b.gender.length) return false;
-  for (let i = 0; i < a.gender.length; i++) {
-    if (a.gender[i] !== b.gender[i]) return false;
-  }
-  return (
-    a.has_person === b.has_person &&
-    a.has_image === b.has_image &&
-    a.user_tag_id === b.user_tag_id &&
-    a.age_min === b.age_min &&
-    a.age_max === b.age_max &&
-    a.birthday_min === b.birthday_min &&
-    a.birthday_max === b.birthday_max &&
-    a.height_min === b.height_min &&
-    a.height_max === b.height_max &&
-    a.bust_min === b.bust_min &&
-    a.bust_max === b.bust_max &&
-    a.waist_min === b.waist_min &&
-    a.waist_max === b.waist_max &&
-    a.hip_min === b.hip_min &&
-    a.hip_max === b.hip_max &&
-    a.cup_min === b.cup_min &&
-    a.cup_max === b.cup_max &&
-    a.birthplace === b.birthplace
-  );
-}
-
-export function actorFilterFingerprint(filters: ActorFilterValues): string {
-  return JSON.stringify(normalizeActorFilterValues(filters));
 }
 
 export function clearActorFilterKeys(
@@ -431,7 +378,7 @@ export function clearActorFilterKeys(
       next[key] = undefined;
     }
   }
-  return next;
+  return normalizeActorUserTagFilter(next);
 }
 
 function actorGenderFilterIsDefault(gender: readonly ActorGender[]): boolean {
@@ -443,7 +390,7 @@ function actorGenderFilterIsDefault(gender: readonly ActorGender[]): boolean {
 
 function hasNonGenderActorFilters(filters: ActorFilterValues): boolean {
   if (filters.has_person != null || filters.has_image != null) return true;
-  if (filters.user_tag_id != null) return true;
+  if (filters.user_tag_id?.length) return true;
   if (filters.birthplace != null) return true;
   for (const range of ACTOR_RANGE_FILTERS) {
     if (filters[range.min] != null || filters[range.max] != null) return true;

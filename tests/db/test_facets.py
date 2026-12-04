@@ -20,7 +20,7 @@ from amane.db.models import (
     SortOrder,
     UserTag,
 )
-from amane.db.repo_types import ActorBrowseParams, FacetBatchResult
+from amane.db.repo_types import ActorBrowseParams, FacetBatchResult, MetadataMatchGroup
 from amane.db.repos.facet_helpers import _set_facet_rule
 from amane.enums import ActorGender
 
@@ -269,24 +269,59 @@ class TestFacetFilterCombine:
         assert n == 1
         assert items[0].number == "SSIS-001"
 
-    async def test_multi_actor_and(self, repo: Repository) -> None:
-        await repo.upsert_metadata(number="MA-001", actors=["Alice", "Bob"])
-        await repo.upsert_metadata(number="MA-002", actors=["Alice"])
-        await repo.upsert_metadata(number="MA-003", actors=["Bob", "Carol"])
-        actors, _ = await repo.list_facets(FacetKind.ACTOR)
-        by_name = {a.name: a.id for a in actors}
-        items, n = await repo.list_metadata(actor_ids=[by_name["Alice"], by_name["Bob"]])
-        assert n == 1 and items[0].number == "MA-001"
+    async def test_relation_groups_match_independently(self, repo: Repository) -> None:
+        first = await repo.upsert_metadata(
+            number="MA-001", actors=["Alice"], directors=["DirA", "DirB"], tags=["t1", "t2"]
+        )
+        second = await repo.upsert_metadata(number="MA-002", actors=["Bob"], directors=["DirB"], tags=["t2"])
+        both = await repo.upsert_metadata(
+            number="MA-003", actors=["Alice", "Bob"], directors=["DirA", "DirB"], tags=["t1", "t2"]
+        )
+        await repo.upsert_metadata(number="MA-004")
+        await repo.upsert_metadata(number="MA-005", actors=["Alice", "Bob"], tags=["t1"])
+        await repo.upsert_metadata(number="MA-006", tags=["t1", "t2"])
+        await repo.upsert_metadata(number="OTHER-001", actors=["Alice", "Bob"], tags=["t1", "t2"])
+        assert first.id is not None and second.id is not None and both.id is not None
+        user_a, user_b = await _tag_ids(repo, "user a", "user b")
+        await repo.apply_metadata_user_tags([first.id, both.id], [user_a], action="attach")
+        await repo.apply_metadata_user_tags([second.id, both.id], [user_b], action="attach")
+        actor_ids = [await _facet_id(repo, FacetKind.ACTOR, name) for name in ("Alice", "Bob")]
+        tag_ids = [await _facet_id(repo, FacetKind.TAG, name) for name in ("t1", "t2")]
+        director_ids = [await _facet_id(repo, FacetKind.DIRECTOR, name) for name in ("DirA", "DirB")]
 
-    async def test_multi_tag_and_with_actor(self, repo: Repository) -> None:
-        await repo.upsert_metadata(number="MT-001", actors=["Alice"], tags=["t1", "t2"])
-        await repo.upsert_metadata(number="MT-002", actors=["Alice"], tags=["t1"])
-        await repo.upsert_metadata(number="MT-003", actors=["Bob"], tags=["t1", "t2"])
-        actors, _ = await repo.list_facets(FacetKind.ACTOR, search="Alice")
-        tags, _ = await repo.list_facets(FacetKind.TAG)
-        by_tag = {t.name: t.id for t in tags}
-        items, n = await repo.list_metadata(actor_ids=[actors[0].id], tag_ids=[by_tag["t1"], by_tag["t2"]])
-        assert n == 1 and items[0].number == "MT-001"
+        for groups, expected in (
+            ((), {"MA-003"}),
+            ((MetadataMatchGroup.ACTOR,), {"MA-001", "MA-003"}),
+            ((MetadataMatchGroup.TAG,), {"MA-003", "MA-005"}),
+            ((MetadataMatchGroup.ACTOR, MetadataMatchGroup.TAG), {"MA-001", "MA-002", "MA-003", "MA-005"}),
+        ):
+            items, total = await repo.list_metadata(
+                keyword="MA-", actor_ids=actor_ids, tag_ids=tag_ids, match_any=groups
+            )
+            assert (total, {item.number for item in items}) == (len(expected), expected), groups
+
+        for groups, expected in (
+            ((), {"MA-003"}),
+            ((MetadataMatchGroup.DIRECTOR,), {"MA-003"}),
+            ((MetadataMatchGroup.USER_TAG,), {"MA-001", "MA-003"}),
+            ((MetadataMatchGroup.DIRECTOR, MetadataMatchGroup.USER_TAG), {"MA-001", "MA-002", "MA-003"}),
+        ):
+            items, total = await repo.list_metadata(
+                director_ids=director_ids, user_tag_ids=[user_a, user_b], match_any=groups
+            )
+            assert (total, {item.number for item in items}) == (len(expected), expected), groups
+
+        for selected, groups, expected in (
+            ([], (MetadataMatchGroup.ACTOR,), {"MA-001", "MA-002", "MA-003", "MA-004", "MA-005", "MA-006"}),
+            ([actor_ids[0]], (), {"MA-001", "MA-003", "MA-005"}),
+            ([actor_ids[0]], (MetadataMatchGroup.ACTOR,), {"MA-001", "MA-003", "MA-005"}),
+            ([*actor_ids, actor_ids[0]], (), {"MA-003", "MA-005"}),
+            ([*actor_ids, actor_ids[0], 99999], (), set()),
+            ([*actor_ids, actor_ids[0], 99999], (MetadataMatchGroup.ACTOR,), {"MA-001", "MA-002", "MA-003", "MA-005"}),
+            ([99999], (MetadataMatchGroup.ACTOR,), set()),
+        ):
+            items, total = await repo.list_metadata(keyword="MA-", actor_ids=selected, match_any=groups)
+            assert (total, {item.number for item in items}) == (len(expected), expected), (selected, groups)
 
     async def test_multi_studio_or(self, repo: Repository) -> None:
         await repo.upsert_metadata(number="MS-001", studio="StudioA")
@@ -851,22 +886,33 @@ class TestFacetFavorites:
 
 class TestActorUserTags:
     async def test_apply_list_and_filter(self, repo: Repository) -> None:
-        await repo.upsert_metadata(number="AUT-001", actors=["Alice", "Bob", "Carol"])
+        await repo.upsert_metadata(number="AUT-001", actors=["Alice", "Bob", "Carol", "Dave"])
         alice = await _facet_id(repo, FacetKind.ACTOR, "Alice")
         bob = await _facet_id(repo, FacetKind.ACTOR, "Bob")
         carol = await _facet_id(repo, FacetKind.ACTOR, "Carol")
+        dave = await _facet_id(repo, FacetKind.ACTOR, "Dave")
         fav_id, later_id = await _tag_ids(repo, "收藏", "稍后看")
 
         assert await repo.apply_actor_user_tags([alice, bob, 9999], [fav_id, later_id], action="attach") == (2, 0, 1)
         assert [t.name for t in await repo.list_actor_user_tags(alice)] == ["收藏", "稍后看"]
-        # 挂载后即成为演员列表的筛选条件, 多值为 AND
-        items, total = await repo.browse_actors(ActorBrowseParams(user_tag_ids=[fav_id]))
-        assert total == 2 and {i.name for i in items} == {"Alice", "Bob"}
-        items, total = await repo.browse_actors(ActorBrowseParams(user_tag_ids=[fav_id, later_id]))
-        assert total == 2
         await repo.apply_actor_user_tags([bob], [later_id], action="detach")
-        items, total = await repo.browse_actors(ActorBrowseParams(user_tag_ids=[fav_id, later_id]))
-        assert total == 1 and items[0].name == "Alice"
+        await repo.apply_actor_user_tags([dave], [later_id], action="attach")
+        many_ids = [fav_id, *range(10000, 11100)]
+        for params, expected in (
+            (ActorBrowseParams(user_tag_ids=[fav_id]), {"Alice", "Bob"}),
+            (ActorBrowseParams(user_tag_ids=[fav_id, later_id, fav_id]), {"Alice"}),
+            (
+                ActorBrowseParams(user_tag_ids=[fav_id, later_id, fav_id], user_tag_match="any"),
+                {"Alice", "Bob", "Dave"},
+            ),
+            (ActorBrowseParams(user_tag_ids=[later_id, 9999], user_tag_match="any", search="ave"), {"Dave"}),
+            (ActorBrowseParams(user_tag_ids=[], user_tag_match="any"), {"Alice", "Bob", "Carol", "Dave"}),
+            (ActorBrowseParams(user_tag_ids=[9999], user_tag_match="any"), set()),
+            (ActorBrowseParams(user_tag_ids=many_ids), set()),
+            (ActorBrowseParams(user_tag_ids=many_ids, user_tag_match="any"), {"Alice", "Bob"}),
+        ):
+            items, total = await repo.browse_actors(params)
+            assert (total, {item.name for item in items}) == (len(expected), expected), params
         assert await repo.list_actor_user_tags(carol) == []
 
     async def test_apply_unknown_tag_raises(self, repo: Repository) -> None:

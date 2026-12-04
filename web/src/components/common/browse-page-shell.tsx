@@ -3,6 +3,7 @@ import { useDisclosure } from "@mantine/hooks";
 import { IconAdjustmentsHorizontal } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { BrowseFilterClearAction } from "@/components/common/browse-filter-summary";
 import { APP_SHELL_MAIN_HEIGHT } from "@/components/layout/app-shell-metrics";
 import { useNarrowViewport } from "@/hooks/use-narrow-viewport";
 
@@ -31,6 +32,7 @@ export interface BrowsePageShellProps {
    * 宽屏按原样渲染在 children 之前; 窄屏进底部面板, 与它的开关同处一地.
    */
   filterPanel?: ReactNode;
+  onClearFilters?: () => void;
   /**
    * 撑满 AppShell.Main 剩余高度, children 吃掉标题/搜索之下的空间.
    * 给 list + ListToolbar; 不要给依赖 window 滚动的 grid/cloud.
@@ -62,12 +64,14 @@ export function BrowsePageShell({
   extras,
   pageSize,
   filterPanel,
+  onClearFilters,
   fill = false,
   children,
 }: BrowsePageShellProps) {
   const { t } = useTranslation("common");
   const narrowViewport = useNarrowViewport("md");
   const [filtersOpened, { open: openFilters, close: closeFilters }] = useDisclosure(false);
+  const drawerOpen = narrowViewport && filtersOpened;
 
   return (
     <Stack
@@ -168,14 +172,21 @@ export function BrowsePageShell({
       </Box>
 
       <Drawer
-        opened={filtersOpened && narrowViewport}
+        opened={drawerOpen}
         onClose={closeFilters}
         position="bottom"
         size="60%"
         title={t("actions.filters")}
       >
         <Stack gap="md" style={{ minWidth: 0 }}>
-          {summary}
+          {onClearFilters != null ? (
+            <Group justify="space-between" gap="xs">
+              {summary}
+              <BrowseFilterClearAction onClear={onClearFilters} />
+            </Group>
+          ) : (
+            summary
+          )}
           <Box style={{ minWidth: 0 }}>{search}</Box>
           {filterPanel}
           {extras}

@@ -1,16 +1,13 @@
-import { ActionIcon, Badge, Group, SegmentedControl, Text, TextInput, Title } from "@mantine/core";
-import { IconFilter, IconSearch, IconTable, IconX } from "@tabler/icons-react";
+import { type MantineColor, SegmentedControl, Text, TextInput, Title } from "@mantine/core";
+import { IconFilter, IconSearch } from "@tabler/icons-react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import type { ParseKeys } from "i18next";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  getFacetOptions,
-  listActorsInfiniteOptions,
-  listActorsOptions,
-} from "@/client/@tanstack/react-query.gen";
+import { listActorsInfiniteOptions, listActorsOptions } from "@/client/@tanstack/react-query.gen";
 import type { ActorGender, ActorSortField } from "@/client/types.gen";
+import { BrowseFilterChip, BrowseFilterSummary } from "@/components/common/browse-filter-summary";
 import { BrowsePageShell } from "@/components/common/browse-page-shell";
 import { HintedActionIcon } from "@/components/common/hinted-action-icon";
 import { InfiniteScrollSentinel } from "@/components/common/infinite-scroll-sentinel";
@@ -20,24 +17,28 @@ import { SortMenu } from "@/components/common/sort-menu";
 import { ActorFilterControls } from "@/components/media/actor-filter-controls";
 import { ActorGrid } from "@/components/media/actor-grid";
 import { ActorTable } from "@/components/media/actor-table";
+import { BrowseAppliedFacetGroup } from "@/components/media/browse-applied-facet-group";
+import { useNarrowViewport } from "@/hooks/use-narrow-viewport";
+import { useResettingState } from "@/hooks/use-resetting-state";
 import {
+  ACTOR_GENDERS,
   ACTOR_RANGE_FILTERS,
   type ActorFilterKey,
   type ActorFilterPatch,
-  type ActorFilterValues,
+  type ActorRangeFilter,
   actorFilterValuesFromSearch,
   actorListQueryFromSearch,
   actorsBrowseSearchSchema,
+  clearActorBrowseFilters,
   clearActorFilterKeys,
   DEFAULT_ACTOR_GENDER_FILTER,
   formatActorRangeChip,
   hasActiveActorFilters,
   hasNonDefaultActorFilters,
   mergeActorFilterPatch,
+  normalizeActorUserTagFilter,
   rangeValue,
-  replaceActorFilters,
 } from "@/lib/actors/browse";
-import { useNarrowViewport } from "@/hooks/use-narrow-viewport";
 import { exhaustiveRecord } from "@/lib/exhaustive";
 import { ACTOR_SORT_FIELDS } from "@/lib/exhaustive-maps";
 import { BROWSE_GC_TIME, GRID_PREFETCH_MARGIN, nextOffsetPageParam } from "@/lib/infinite-list";
@@ -63,10 +64,20 @@ const GENDER_I18N = {
   unknown: "browse.person.genderUnknown",
 } as const satisfies Record<ActorGender, ParseKeys<"metadata">>;
 
+const ACTOR_RANGE_COLOR = {
+  birthday_min: "gray",
+  height_min: "indigo",
+  cup_min: "violet",
+  bust_min: "pink",
+  waist_min: "teal",
+  hip_min: "lime",
+} satisfies Record<ActorRangeFilter["min"], MantineColor>;
+
 export const Route = createFileRoute("/actors/")({
-  validateSearch: actorsBrowseSearchSchema,
+  validateSearch: actorsBrowseSearchSchema.transform(normalizeActorUserTagFilter),
   search: {
     middlewares: [
+      ({ search, next }) => normalizeActorUserTagFilter(next(search)),
       stripSearchParams({
         view: "grid",
         page: 1,
@@ -82,26 +93,6 @@ export const Route = createFileRoute("/actors/")({
 /** 头像墙每批条数 - 与片库 grid 一样固定 chunk, 不暴露页大小控件. */
 const GRID_CHUNK = 30;
 
-function ActiveFilterChip({ label, onClear }: { label: string; onClear: () => void }) {
-  return (
-    <Group gap={4} wrap="nowrap">
-      <Badge variant="outline">{label}</Badge>
-      <ActionIcon size="sm" variant="subtle" color="gray" onClick={onClear} aria-label="clear">
-        <IconX size={14} />
-      </ActionIcon>
-    </Group>
-  );
-}
-
-/** 标签名经单条分类查询, 与片库的芯片同形. */
-function ActiveUserTagChip({ tagId, onClear }: { tagId: number; onClear: () => void }) {
-  const { t } = useTranslation("metadata");
-  const { data } = useQuery(getFacetOptions({ path: { kind: "user_tag", facet_id: tagId } }));
-  return (
-    <ActiveFilterChip label={`${t("detail.userTags")}: ${data?.name ?? tagId}`} onClear={onClear} />
-  );
-}
-
 function ActorsIndexPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -109,13 +100,21 @@ function ActorsIndexPage() {
   const listLimit = useUIStore((s) => s.pageSizes.actorsList);
 
   const filters = actorFilterValuesFromSearch(search);
-  const hasActiveFilters = hasActiveActorFilters(filters) || search.saved_query_id != null;
-  const hasNonDefaultFilters = hasNonDefaultActorFilters(filters) || search.saved_query_id != null;
+  const hasActorFilters = hasActiveActorFilters(filters);
+  const hasActiveFilters = hasActorFilters || search.saved_query_id != null || Boolean(search.q);
+  const hasNonDefaultFilters =
+    (hasActorFilters && hasNonDefaultActorFilters(filters)) || search.saved_query_id != null;
 
-  const [searchInput, setSearchInput] = useState(search.q ?? "");
-  const [advancedOpen, setAdvancedOpen] = useState(hasNonDefaultFilters);
+  const [filterReset, setFilterReset] = useState(0);
+  const [searchInput, setSearchInput] = useResettingState(() => search.q ?? "", search.q);
+  const hasFiltersToClear = hasActiveFilters || Boolean(searchInput);
+  const [initialAdvancedOpen] = useState(hasNonDefaultFilters);
+  const advancedOpen = useUIStore((s) => s.browseFilterOpen.actors) ?? initialAdvancedOpen;
+  const setBrowseFilterOpen = useUIStore((s) => s.setBrowseFilterOpen);
   const narrowViewport = useNarrowViewport("md");
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
 
   const isList = search.view === "list";
   const offset = (search.page - 1) * listLimit;
@@ -157,12 +156,30 @@ function ActorsIndexPage() {
 
   function handleSearchChange(v: string) {
     setSearchInput(v);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
+    clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
+      debounceRef.current = undefined;
       void navigate({
         search: (prev) => ({ ...prev, q: v || undefined, page: 1 }),
       });
     }, 300);
+  }
+
+  function resetSearchInput() {
+    clearTimeout(debounceRef.current);
+    debounceRef.current = undefined;
+    setSearchInput("");
+  }
+
+  function clearSearch() {
+    resetSearchInput();
+    void navigate({ search: (prev) => ({ ...prev, q: undefined, page: 1 }) });
+  }
+
+  function clearFilters() {
+    resetSearchInput();
+    setFilterReset((key) => key + 1);
+    void navigate({ search: clearActorBrowseFilters });
   }
 
   function onSort(field: ActorSortField) {
@@ -186,12 +203,6 @@ function ActorsIndexPage() {
   function applyFilterPatch(patch: ActorFilterPatch) {
     void navigate({
       search: (prev) => mergeActorFilterPatch(prev, patch),
-    });
-  }
-
-  function applyFilters(next: ActorFilterValues) {
-    void navigate({
-      search: (prev) => replaceActorFilters(prev, next),
     });
   }
 
@@ -245,7 +256,8 @@ function ActorsIndexPage() {
             <HintedActionIcon
               variant={advancedOpen || hasNonDefaultFilters ? "filled" : "default"}
               size={36}
-              onClick={() => setAdvancedOpen((v) => !v)}
+              aria-expanded={advancedOpen}
+              onClick={() => setBrowseFilterOpen("actors", !advancedOpen)}
               label={t("search.advanced")}
             >
               <IconFilter size={16} />
@@ -285,95 +297,107 @@ function ActorsIndexPage() {
       }
       filterPanel={
         <ActorFilterControls
+          key={filterReset}
           opened={narrowViewport || advancedOpen}
-          committed={filters}
-          onApply={applyFilters}
+          filters={filters}
+          onChange={applyFilterPatch}
         />
       }
+      onClearFilters={hasFiltersToClear ? clearFilters : undefined}
     >
-      {hasActiveFilters && (
-        <Group gap="xs">
-          {search.saved_query_id != null && (
-            <Group gap={4} wrap="nowrap">
-              <ActiveFilterChip
-                label={`${t("common:nav.savedQueries")}: #${search.saved_query_id}`}
-                onClear={() =>
-                  void navigate({
-                    search: (prev) => ({ ...prev, saved_query_id: undefined, page: 1 }),
-                  })
-                }
-              />
-              <ActionIcon
-                size="sm"
-                variant="subtle"
-                component="a"
-                href={`/saved-queries/${search.saved_query_id}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={t("savedQueries:openData")}
-              >
-                <IconTable size={14} />
-              </ActionIcon>
-            </Group>
+      {hasFiltersToClear && (
+        <BrowseFilterSummary onClear={clearFilters}>
+          {search.q && (
+            <BrowseFilterChip
+              label={`${t("search.keyword")}: ${search.q}`}
+              onRemove={clearSearch}
+            />
           )}
-          {filters.gender.map((g) => (
-            <ActiveFilterChip
+          {search.saved_query_id != null && (
+            <BrowseFilterChip
+              color="violet"
+              label={`${t("common:nav.savedQueries")}: #${search.saved_query_id}`}
+              onRemove={() =>
+                void navigate({
+                  search: (prev) => ({ ...prev, saved_query_id: undefined, page: 1 }),
+                })
+              }
+              href={`/saved-queries/${search.saved_query_id}`}
+              linkLabel={t("savedQueries:openData")}
+            />
+          )}
+          {ACTOR_GENDERS.filter((g) => filters.gender.includes(g)).map((g) => (
+            <BrowseFilterChip
               key={g}
+              color="grape"
               label={t(GENDER_I18N[g])}
-              onClear={() => applyFilterPatch({ gender: filters.gender.filter((x) => x !== g) })}
+              onRemove={() => applyFilterPatch({ gender: filters.gender.filter((x) => x !== g) })}
             />
           ))}
-          {ACTOR_RANGE_FILTERS.map((range) => {
-            const min = rangeValue(filters, range.min);
-            const max = rangeValue(filters, range.max);
-            if (min == null && max == null) return null;
-            return (
-              <ActiveFilterChip
-                key={range.min}
-                label={formatActorRangeChip(t(range.labelKey), min, max)}
-                onClear={() => clearFilterKeys([range.min, range.max])}
-              />
-            );
-          })}
-          {filters.birthplace != null && (
-            <ActiveFilterChip
-              label={`${t("browse.person.birthplace")}: ${filters.birthplace}`}
-              onClear={() => clearFilterKeys(["birthplace"])}
-            />
-          )}
-          {filters.user_tag_id != null && (
-            <ActiveUserTagChip
-              tagId={filters.user_tag_id}
-              onClear={() => applyFilterPatch({ user_tag_id: undefined })}
-            />
-          )}
           {filters.has_person != null && (
-            <ActiveFilterChip
+            <BrowseFilterChip
+              color="cyan"
               label={
                 filters.has_person === "true"
                   ? t("actors.filterHasPerson")
                   : t("actors.filterNoPerson")
               }
-              onClear={() => applyFilterPatch({ has_person: undefined })}
+              onRemove={() => applyFilterPatch({ has_person: undefined })}
             />
           )}
           {filters.has_image != null && (
-            <ActiveFilterChip
+            <BrowseFilterChip
+              color="blue"
               label={
                 filters.has_image === "true"
                   ? t("actors.filterHasImage")
                   : t("actors.filterNoImage")
               }
-              onClear={() => applyFilterPatch({ has_image: undefined })}
+              onRemove={() => applyFilterPatch({ has_image: undefined })}
             />
           )}
-        </Group>
+          {!!filters.user_tag_id?.length && (
+            <BrowseAppliedFacetGroup
+              kind="user_tag"
+              ids={filters.user_tag_id}
+              label={t("detail.userTags")}
+              match={filters.user_tag_id.length > 1 ? (filters.user_tag_match ?? "all") : undefined}
+              onRemoveAll={() => applyFilterPatch({ user_tag_id: undefined })}
+              onRemove={(id) =>
+                void navigate({
+                  search: (prev) =>
+                    mergeActorFilterPatch(prev, {
+                      user_tag_id: prev.user_tag_id?.filter((tagId) => tagId !== id),
+                    }),
+                })
+              }
+            />
+          )}
+          {ACTOR_RANGE_FILTERS.map((range) => {
+            const min = rangeValue(filters, range.min);
+            const max = rangeValue(filters, range.max);
+            if (min == null && max == null) return null;
+            return (
+              <BrowseFilterChip
+                key={range.min}
+                color={ACTOR_RANGE_COLOR[range.min]}
+                label={formatActorRangeChip(t(range.labelKey), min, max)}
+                onRemove={() => clearFilterKeys([range.min, range.max])}
+              />
+            );
+          })}
+          {filters.birthplace != null && (
+            <BrowseFilterChip
+              color="orange"
+              label={`${t("browse.person.birthplace")}: ${filters.birthplace}`}
+              onRemove={() => clearFilterKeys(["birthplace"])}
+            />
+          )}
+        </BrowseFilterSummary>
       )}
-
       {isList ? (
         <ActorTable
-          // 由列表请求本身派生: 可见集合的判定源有 18 个参数, 手写枚举会漏.
-          selectionScope={JSON.stringify(actorListQueryFromSearch(search))}
+          selectionScope={JSON.stringify(listQueryParams)}
           items={listItems}
           isLoading={listQuery.isLoading}
           total={listTotal}

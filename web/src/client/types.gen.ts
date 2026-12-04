@@ -3093,6 +3093,11 @@ export type MetadataLocksRequest = {
 };
 
 /**
+ * MetadataMatchGroup
+ */
+export type MetadataMatchGroup = 'actor' | 'director' | 'tag' | 'user_tag';
+
+/**
  * MetadataMergeEntriesRequest
  */
 export type MetadataMergeEntriesRequest = {
@@ -6666,19 +6671,19 @@ export type ListMetadataData = {
         /**
          * Actor Id
          *
-         * Filter by actor facet id(s); AND
+         * Filter by actor facet id(s)
          */
         actor_id?: Array<number> | null;
         /**
          * Director Id
          *
-         * Filter by director facet id(s); AND
+         * Filter by director facet id(s)
          */
         director_id?: Array<number> | null;
         /**
          * Tag Id
          *
-         * Filter by scraped tag facet id(s); AND
+         * Filter by scraped tag facet id(s)
          */
         tag_id?: Array<number> | null;
         /**
@@ -6702,7 +6707,7 @@ export type ListMetadataData = {
         /**
          * User Tag Id
          *
-         * Filter by user tag id(s); AND
+         * Filter by user tag id(s)
          */
         user_tag_id?: Array<number> | null;
         /**
@@ -6711,6 +6716,12 @@ export type ListMetadataData = {
          * Filter by linked MediaFile library id(s); OR
          */
         library_id?: Array<number> | null;
+        /**
+         * Match Any
+         *
+         * Facet groups matching any selected ID; default is all IDs
+         */
+        match_any?: Array<MetadataMatchGroup> | null;
         /**
          * Has Files
          *
@@ -7713,9 +7724,15 @@ export type ListActorsData = {
         /**
          * User Tag Ids
          *
-         * 按用户标签筛选; 多值为 AND
+         * 按用户标签筛选
          */
         user_tag_ids?: Array<number> | null;
+        /**
+         * User Tag Match
+         *
+         * 用户标签组内匹配方式
+         */
+        user_tag_match?: 'all' | 'any';
         /**
          * Saved Query Id
          *

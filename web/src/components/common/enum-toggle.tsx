@@ -1,4 +1,4 @@
-import { Button, SegmentedControl, Select } from "@mantine/core";
+import { Box, Button, SegmentedControl, Select } from "@mantine/core";
 import { useWindowEvent } from "@mantine/hooks";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNarrowViewport } from "@/hooks/use-narrow-viewport";
@@ -8,6 +8,7 @@ type EnumToggleBase<T extends string | number> = {
   options: readonly T[];
   getLabel: (opt: T, index: number) => string;
   disabled?: boolean;
+  ariaLabel?: string;
   /** Stretch to the parent row; default hugs label width. */
   fullWidth?: boolean;
 };
@@ -32,7 +33,7 @@ type EnumToggleMultiple<T extends string | number> = EnumToggleBase<T> & {
 export function EnumToggle<T extends string | number>(
   props: EnumToggleSingle<T> | EnumToggleMultiple<T>,
 ) {
-  const { options, getLabel, multiple, disabled, fullWidth = false } = props;
+  const { options, getLabel, multiple, disabled, ariaLabel, fullWidth = false } = props;
   const narrow = useNarrowViewport();
 
   const data = options.map((opt, i) => ({ value: String(opt), label: getLabel(opt, i) }));
@@ -60,7 +61,7 @@ export function EnumToggle<T extends string | number>(
   }, [labelsKey, clipped]);
 
   if (multiple) {
-    return (
+    const buttons = (
       <Button.Group
         className={classes.group}
         // `maxWidth` 限制分组宽度, 使窄屏换行发生在可视区域内.
@@ -75,6 +76,7 @@ export function EnumToggle<T extends string | number>(
               key={String(opt)}
               type="button"
               size="compact-sm"
+              aria-pressed={selected}
               variant={selected ? "filled" : "default"}
               disabled={disabled}
               // 窄屏按钮按内容宽度排列; 逐项 flex:1 会把同排按钮拉成等宽并重新压出省略号.
@@ -93,12 +95,20 @@ export function EnumToggle<T extends string | number>(
         })}
       </Button.Group>
     );
+    return ariaLabel ? (
+      <Box role="group" aria-label={ariaLabel} maw="100%">
+        {buttons}
+      </Box>
+    ) : (
+      buttons
+    );
   }
 
   if (clipped) {
     return (
       <Select
         size="sm"
+        aria-label={ariaLabel}
         disabled={disabled}
         w={fullWidth ? undefined : "max-content"}
         maw="100%"
@@ -118,6 +128,7 @@ export function EnumToggle<T extends string | number>(
   return (
     <SegmentedControl
       ref={controlRef}
+      aria-label={ariaLabel}
       size="sm"
       radius="sm"
       withItemsBorders
@@ -127,6 +138,7 @@ export function EnumToggle<T extends string | number>(
       maw="100%"
       styles={{
         control: fullWidth ? undefined : { flex: "0 0 auto" },
+        label: { whiteSpace: "nowrap" },
       }}
       value={props.value == null ? "" : String(props.value)}
       onChange={(v) => {

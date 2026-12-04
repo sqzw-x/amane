@@ -6196,6 +6196,17 @@ export const MetadataLocksRequestSchema = {
     description: '整体替换锁定字段集合.'
 } as const;
 
+export const MetadataMatchGroupSchema = {
+    type: 'string',
+    enum: [
+        'actor',
+        'director',
+        'tag',
+        'user_tag'
+    ],
+    title: 'MetadataMatchGroup'
+} as const;
+
 export const MetadataMergeEntriesRequestSchema = {
     properties: {
         target_id: {

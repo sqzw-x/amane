@@ -8,6 +8,7 @@ from typing import Annotated
 
 from fastapi import HTTPException, Query
 
+from ...db.repo_types import MetadataMatchGroup
 from ...parsing import ContentType, Mosaic, canonical_definition
 from ...utils.collections import unique_ids
 
@@ -22,6 +23,7 @@ class MetadataFilters:
     series_id: list[int] | None = None
     user_tag_id: list[int] | None = None
     library_id: list[int] | None = None
+    match_any: frozenset[MetadataMatchGroup] = frozenset()
     has_files: bool | None = None
     has_subtitle: bool | None = None
     vr: bool | None = None
@@ -84,14 +86,17 @@ def _enforce_id_limits(filters: MetadataFilters) -> None:
 
 
 async def parse_metadata_filters(
-    actor_id: Annotated[list[int] | None, Query(description="Filter by actor facet id(s); AND")] = None,
-    director_id: Annotated[list[int] | None, Query(description="Filter by director facet id(s); AND")] = None,
-    tag_id: Annotated[list[int] | None, Query(description="Filter by scraped tag facet id(s); AND")] = None,
+    actor_id: Annotated[list[int] | None, Query(description="Filter by actor facet id(s)")] = None,
+    director_id: Annotated[list[int] | None, Query(description="Filter by director facet id(s)")] = None,
+    tag_id: Annotated[list[int] | None, Query(description="Filter by scraped tag facet id(s)")] = None,
     studio_id: Annotated[list[int] | None, Query(description="Filter by studio facet id(s); OR")] = None,
     publisher_id: Annotated[list[int] | None, Query(description="Filter by publisher facet id(s); OR")] = None,
     series_id: Annotated[list[int] | None, Query(description="Filter by series facet id(s); OR")] = None,
-    user_tag_id: Annotated[list[int] | None, Query(description="Filter by user tag id(s); AND")] = None,
+    user_tag_id: Annotated[list[int] | None, Query(description="Filter by user tag id(s)")] = None,
     library_id: Annotated[list[int] | None, Query(description="Filter by linked MediaFile library id(s); OR")] = None,
+    match_any: Annotated[
+        list[MetadataMatchGroup] | None, Query(description="Facet groups matching any selected ID; default is all IDs")
+    ] = None,
     has_files: Annotated[bool | None, Query(description="Filter by presence of linked MediaFile(s)")] = None,
     has_subtitle: Annotated[bool | None, Query(description="Filter by linked file subtitle marker")] = None,
     vr: Annotated[bool | None, Query(description="Filter by VR marker (entry tag vocabulary)")] = None,
@@ -116,6 +121,7 @@ async def parse_metadata_filters(
         series_id=series_id,
         user_tag_id=user_tag_id,
         library_id=library_id,
+        match_any=frozenset(match_any or ()),
         has_files=has_files,
         has_subtitle=has_subtitle,
         vr=vr,

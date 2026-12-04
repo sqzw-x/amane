@@ -208,6 +208,17 @@ class TestActorsApi:
         # 列表行不带标签 (与简介 / 别名同为一律留空, 标签只在详情填充)
         assert listed.json()["items"][0]["user_tags"] == []
 
+        matches = await client.get(
+            "actors", params={"user_tag_ids": [tag_id, *range(10000, 10100)], "user_tag_match": "any"}
+        )
+        assert matches.status_code == 200
+        assert {item["name"] for item in matches.json()["items"]} == {"TagMe", "Other"}
+        invalid = await client.get("actors", params={"user_tag_ids": [tag_id], "user_tag_match": "some"})
+        assert invalid.status_code == 422
+        error = invalid.json()["detail"][0]
+        assert error["loc"] == ["query", "user_tag_match"]
+        assert error["input"] == "some"
+
         # PATCH 之后响应仍带标签
         patched = await client.patch(f"actors/{tag_me}", json={"overview": "bio"})
         assert [t["name"] for t in patched.json()["user_tags"]] == ["收藏", "稍后看"]
