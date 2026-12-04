@@ -479,6 +479,7 @@ class TestWatcherService:
         media = await repo.get_media_file_by_path(str(test_file))
         assert media is not None
         assert media.number == "MIDV-123"
+        assert media.size == 100
         assert await repo.list_tasks() == []
 
     @pytest.mark.asyncio(loop_scope="function")

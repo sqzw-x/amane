@@ -39,6 +39,7 @@ class LibraryHit:
     path: Path
     kind: LibraryFileKind
     has_companion_subtitle: bool = False
+    size: int | None = None
 
 
 class LibraryScan:

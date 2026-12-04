@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated
 from pydantic import AfterValidator
 
 from ..parsing.file_info import has_subtitle_in_dir
+from ..utils.path import path_forms
 from ..utils.threads import in_thread
 
 if TYPE_CHECKING:
@@ -116,6 +118,23 @@ MinFileSize = Annotated[int, AfterValidator(validate_min_file_size)]
 def is_video_media(path: Path, media_extensions: frozenset[str] | None = None) -> bool:
     extensions = MEDIA_EXTENSIONS if media_extensions is None else media_extensions
     return path.suffix.lower() in extensions
+
+
+@in_thread
+def media_file_size(path: Path, *, entry_stat: os.stat_result | None = None) -> int | None:
+    if path.suffix.lower() in POINTER_EXTENSIONS:
+        return None
+    if entry_stat is not None and not stat.S_ISLNK(entry_stat.st_mode):
+        return entry_stat.st_size if stat.S_ISREG(entry_stat.st_mode) else None
+    for candidate in path_forms(path):
+        try:
+            target_stat = candidate.stat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+        return target_stat.st_size if stat.S_ISREG(target_stat.st_mode) else None
+    return None
 
 
 def is_undersized_video(path: Path, min_file_size: int, media_extensions: frozenset[str] | None = None) -> bool:

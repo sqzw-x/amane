@@ -263,8 +263,10 @@ class TestCloudDriveIngest:
             ]
         )
         assert batches == [2]
-        assert await repo.get_media_file_by_path(str(video_a)) is not None
-        assert await repo.get_media_file_by_path(str(video_b)) is not None
+        first_media = await repo.get_media_file_by_path(str(video_a))
+        second_media = await repo.get_media_file_by_path(str(video_b))
+        assert first_media is not None and first_media.size == 32
+        assert second_media is not None and second_media.size == 32
         assert lib.id is not None
         await service.stop()
 

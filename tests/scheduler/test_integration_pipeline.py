@@ -19,9 +19,10 @@ from amane.config import HotSettings, ScrapingConfig
 from amane.crawlers.base import Crawler
 from amane.crawlers.factory import CrawlerFactory
 from amane.crawlers.models import MediaMetadata
-from amane.db.models import MediaFileStatus, TaskStatus, TaskType
+from amane.db.models import MediaFileStatus, MediaSortField, SortOrder, TaskStatus, TaskType
 from amane.enums import SiteName
 from amane.handlers import ActorScrapePayload, RefreshHandler, RefreshPayload, ScrapeHandler, ScrapePayload
+from amane.handlers.models import ScanMode
 from amane.handlers.protocol import TaskHandler, TaskResult
 from amane.parsing import ContentType
 from amane.plugins.models import SourceDescriptor, SourceTrait
@@ -30,6 +31,7 @@ from amane.scheduler.watcher import DEBOUNCE_SECONDS, FileWatcher
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from amane.db.repos.media import MediaFileScanUpdate
     from amane.db.repository import Repository
 
 # --- 测试夹具 ---
@@ -230,6 +232,90 @@ class TestRefreshHandler:
         scrapes = [f for f in (result.followups or []) if f.task_type == TaskType.SCRAPE]
         assert len(scrapes) == 1
         assert scrapes[0].payload["number"] == "MIDV-123"
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_add_scan_records_size_and_refreshes_existing_files(self, repo: Repository, tmp_path: Path) -> None:
+        old_path = tmp_path / "MIDV-001.mp4"
+        new_path = tmp_path / "MIDV-002.mp4"
+        pointer = tmp_path / "MIDV-003.strm"
+        old_path.write_bytes(b"abc")
+        new_path.touch()
+        pointer.write_text("https://example.test/video", encoding="utf-8")
+        old = await repo.create_media_file(library_id=1, path=str(old_path))
+        assert old.id is not None
+        await repo.create_media_file(library_id=1, path=str(pointer), size=100)
+
+        handler = RefreshHandler(repo)
+        payload = RefreshPayload(library_id=1, path=str(tmp_path), scan={ScanMode.remove}, scrape=set())
+        assert (await handler.handle(payload)).success
+        unchanged = await repo.get_media_file(old.id)
+        assert unchanged is not None and unchanged.size is None
+
+        payload = payload.model_copy(update={"scan": {ScanMode.add}})
+        assert (await handler.handle(payload)).success
+        listed = await repo.list_media_files(library_id=1, sort_by=MediaSortField.SIZE, order=SortOrder.DESC)
+        assert [(row.path, row.size) for row in listed] == [
+            (str(old_path), 3),
+            (str(new_path), 0),
+            (str(pointer), None),
+        ]
+        assert listed[0].updated_at == old.updated_at
+
+        new_path.write_bytes(b"abcdef")
+        assert (await handler.handle(payload)).success
+        listed = await repo.list_media_files(library_id=1, sort_by=MediaSortField.SIZE, order=SortOrder.DESC)
+        assert [(row.path, row.size) for row in listed] == [
+            (str(new_path), 6),
+            (str(old_path), 3),
+            (str(pointer), None),
+        ]
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_add_scan_does_not_write_to_repointed_record(
+        self, repo: Repository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        path = tmp_path / "MIDV-001.mp4"
+        path.write_bytes(b"abc")
+        media = await repo.create_media_file(library_id=1, path=str(path))
+        media_id = media.id
+        assert media_id is not None
+        destination = tmp_path / "new.mp4"
+        apply_updates = repo.apply_media_scan_updates
+
+        async def repoint_then_apply(updates: list[MediaFileScanUpdate]) -> int:
+            await repo.update_media_file(media_id, path=str(destination))
+            return await apply_updates(updates)
+
+        monkeypatch.setattr(repo, "apply_media_scan_updates", repoint_then_apply)
+        payload = RefreshPayload(library_id=1, path=str(tmp_path), scan={ScanMode.add}, scrape=set())
+        assert (await RefreshHandler(repo).handle(payload)).success
+        updated = await repo.get_media_file(media_id)
+        assert updated is not None and updated.path == str(destination) and updated.size is None
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_add_scan_reads_symlink_target_size(self, repo: Repository, tmp_path: Path) -> None:
+        target = tmp_path / "target.bin"
+        path = tmp_path / "MIDV-001.mp4"
+        target.write_bytes(b"abcd")
+        try:
+            path.symlink_to(target)
+        except OSError as exc:
+            pytest.skip(f"symlink not supported: {exc}")
+        broken = tmp_path / "MIDV-002.mp4"
+        broken.symlink_to(tmp_path / "missing.bin")
+
+        handler = RefreshHandler(repo)
+        payload = RefreshPayload(library_id=1, path=str(tmp_path), scan={ScanMode.add}, scrape=set())
+        assert (await handler.handle(payload)).success
+        media = await repo.get_media_file_by_path(str(path))
+        assert media is not None and media.size == 4
+        missing = await repo.get_media_file_by_path(str(broken))
+        assert missing is not None and missing.size is None
+
+        target.unlink()
+        assert (await handler.handle(payload)).success
+        retained = await repo.get_media_file_by_path(str(path))
+        assert retained is not None and retained.size == 4
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_refresh_does_not_compute_oshash(self, repo: Repository, tmp_path: Path):

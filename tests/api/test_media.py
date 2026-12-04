@@ -27,12 +27,13 @@ class TestMediaHttp:
         assert empty.json()["total"] == 0
         assert (await client.get("media?definition=not-a-def")).status_code == 422
 
-        media = await repo.create_media_file(library_id=1, path="/video/MIDV-001-C.mp4", number="XYZ-001")
+        media = await repo.create_media_file(library_id=1, path="/video/MIDV-001-C.mp4", number="XYZ-001", size=42)
         listed = await client.get("media?search=MIDV-001")
         assert listed.status_code == 200
         item = listed.json()["items"][0]
         assert item["has_subtitle"] is True
         assert item["mosaic"] is None
+        assert item["size"] == 42
 
         legacy = await repo.create_media_file(library_id=1, path="/video/MIDV-002-HD.mp4", number="XYZ-002")
         for value in ("720p", "HD"):
@@ -52,6 +53,7 @@ class TestMediaHttp:
         moved = await client.patch(f"media/{media.id}", json={"path": "/new/location/x.mp4", "metadata_id": meta.id})
         assert moved.json()["path"] == "/new/location/x.mp4"
         assert moved.json()["metadata_id"] == meta.id
+        assert moved.json()["size"] is None
         extra = await client.patch(f"media/{media.id}", json={"number": "NEW", "unknown_field": "should_be_ignored"})
         assert extra.status_code == 200
         assert extra.json()["number"] == "NEW"
