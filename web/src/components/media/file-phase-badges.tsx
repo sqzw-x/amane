@@ -122,10 +122,11 @@ function PhaseOverlayChip({ chip }: { chip: PhaseChip }) {
 interface FilePhaseBadgesProps {
   phase: FilePhaseLike | FilePhaseSummary | null | undefined;
   size?: "xs" | "sm";
+  variant?: "filled" | "light";
 }
 
 /** 条目相位与文件行共用: 有码 / 无码取条目相位, 破解 / 流出 / 中字 / 分辨率取文件行. */
-export function FilePhaseBadges({ phase, size = "xs" }: FilePhaseBadgesProps) {
+export function FilePhaseBadges({ phase, size = "xs", variant = "filled" }: FilePhaseBadgesProps) {
   const { t } = useTranslation("metadata");
   if (phase == null) return null;
 
@@ -147,7 +148,8 @@ export function FilePhaseBadges({ phase, size = "xs" }: FilePhaseBadgesProps) {
             key={badge.key}
             size={size}
             color={meta.color}
-            variant="filled"
+            variant={variant}
+            c={variant === "light" ? "var(--mantine-color-text)" : undefined}
             leftSection={<meta.Icon size={iconSize} />}
           >
             {badge.label}

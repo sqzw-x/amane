@@ -23,6 +23,7 @@ import {
   IconCheck,
   IconCrop,
   IconExternalLink,
+  IconFileInfo,
   IconFolders,
   IconGitMerge,
   IconLock,
@@ -72,7 +73,7 @@ import { extractErrorMessage } from "@/lib/api-error";
 import { confirm } from "@/lib/confirm";
 import { USER_TAG_FACET_LIST } from "@/lib/facets";
 import { FIELD_LABEL_KEY, LOCKABLE_FIELDS } from "@/lib/media/metadata-fields";
-import { proxyImageUrl } from "@/lib/utils";
+import { formatFileSize, proxyImageUrl } from "@/lib/utils";
 import { ProxyImage } from "@/components/media/proxy-image";
 import { CommentSection } from "@/components/media/comment-section";
 import { PlaybackPanel } from "@/components/media/playback-panel";
@@ -939,7 +940,19 @@ function TitleDetailPage() {
                     <Text size="sm" truncate="end" ff="monospace">
                       {f.path}
                     </Text>
-                    <FilePhaseBadges phase={f} />
+                    <Group gap={4}>
+                      <Badge
+                        size="xs"
+                        variant="light"
+                        color="lime"
+                        c="var(--mantine-color-text)"
+                        leftSection={<IconFileInfo size={10} aria-hidden />}
+                        title={t("library:columns.size")}
+                      >
+                        {formatFileSize(f.size)}
+                      </Badge>
+                      <FilePhaseBadges phase={f} variant="light" />
+                    </Group>
                   </Stack>
                   <Badge size="sm" variant="light">
                     {f.status}
