@@ -142,21 +142,12 @@ def is_undersized_video(path: Path, min_file_size: int, media_extensions: frozen
 
     - min_file_size <= 0 视为关闭.
     - 只对扫描视频扩展名判定; 图片 / nfo / 字幕等后缀一律不算.
-    - .strm 是路径指针, 大小无意义, 不参与过滤.
-    - 符号链接跟随目标, 比目标文件字节, 不是链接节点本身.
-    - stat 失败 (含悬空链接) 视为不匹配, 不能把读不到的正片当广告丢弃.
+    - 只比较可取得的媒体文件大小, 读取失败不参与过滤.
     """
-    if min_file_size <= 0:
+    if min_file_size <= 0 or not is_video_media(path, media_extensions):
         return False
-    suffix = path.suffix.lower()
-    if suffix in POINTER_EXTENSIONS:
-        return False
-    if not is_video_media(path, media_extensions):
-        return False
-    try:
-        return path.stat(follow_symlinks=True).st_size < min_file_size
-    except OSError:
-        return False
+    size = media_file_size.sync(path)
+    return size is not None and size < min_file_size
 
 
 def is_skipped_media(path: Path, pattern: str | None) -> bool:
