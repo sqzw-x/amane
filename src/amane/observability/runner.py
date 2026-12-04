@@ -67,8 +67,9 @@ async def run_record(record_path: Path, *, online: bool = False) -> int:
         tmp = Path(tempfile.mkdtemp(prefix="amane-record-"))
         try:
             engine = await create_async_engine_from_path(tmp / "record.db")
-            repo = Repository(engine)
-            resource_store = ResourceStore(engine=engine, base_dir=tmp / "resources")
+            write_lock = asyncio.Lock()
+            repo = Repository(engine, write_lock=write_lock)
+            resource_store = ResourceStore(engine=engine, base_dir=tmp / "resources", write_lock=write_lock)
 
             # 可选: 注入 raw_cache, 以便覆盖 metadata cache 路径
             raw_path = root / "raw_cache.json"

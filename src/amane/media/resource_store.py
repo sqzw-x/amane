@@ -36,8 +36,6 @@ logger = structlog.get_logger()
 
 RESOURCE_URL_PREFIX = "/api/resources"
 
-# 剧照按站点整批下载, 每张写回记录都要借一条连接. 不设上限时一个几十张的站点会占满连接池
-# (默认 5 + 10), 同进程的整理 / 刮削随后在取连接这一步排队超时. 见 docs/dev/database.md.
 EXTRAFANART_CONCURRENCY = 4
 
 # 上游把已下架资源重定向到 200 的占位图 (DMM 的 now_printing, up-timely 的 noimage) 时不能算获取成功:
@@ -133,8 +131,9 @@ class UpscaleOutcome(StrEnum):
 
 
 class ResourceStore:
-    def __init__(self, engine: AsyncEngine, base_dir: Path):
+    def __init__(self, engine: AsyncEngine, base_dir: Path, *, write_lock: asyncio.Lock | None = None):
         self._engine = engine
+        self._write_lock = write_lock if write_lock is not None else asyncio.Lock()
         self._base_dir = base_dir
         self._guards: dict[str, _LockEntry] = {}
         self._guards_lock = asyncio.Lock()
@@ -142,6 +141,11 @@ class ResourceStore:
 
     def _session(self) -> AsyncSession:
         return AsyncSession(self._engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def _write_session(self) -> AsyncGenerator[AsyncSession]:
+        async with self._write_lock, self._session() as session:
+            yield session
 
     @asynccontextmanager
     async def _serialized(self, locator: str) -> AsyncGenerator[None]:
@@ -180,22 +184,30 @@ class ResourceStore:
         return self._base_dir.parent
 
     async def resolve(self, url: str) -> Path | None:
-        async with self._session() as session:
-            stmt = select(Resource).where(Resource.url == url)
-            result = await session.exec(stmt)
-            record = result.first()
-            if record is None:
-                return None
-
-            full_path = self._base_dir / record.file_path
-            if not full_path.exists():
-                # 文件丢失则删除记录.
-                logger.warning("resource file missing, invalidating record", url=url, path=str(full_path))
-                await session.delete(record)
-                await session.commit()
-                return None
-
+        record = await self.get_by_url(url)
+        if record is None:
+            return None
+        full_path = self.full_path(record)
+        if full_path.exists():
             return full_path
+        async with self._serialized(url):
+            return await self._resolve_locked(url)
+
+    async def _resolve_locked(self, url: str) -> Path | None:
+        record = await self.get_by_url(url)
+        if record is None:
+            return None
+        full_path = self.full_path(record)
+        if full_path.exists():
+            return full_path
+        logger.warning("resource file missing, invalidating record", url=url, path=str(full_path))
+        await self._delete_record(record)
+        return None
+
+    async def _delete_record(self, record: Resource) -> None:
+        async with self._write_session() as session:
+            await session.delete(record)
+            await session.commit()
 
     async def acquire(
         self,
@@ -229,7 +241,7 @@ class ResourceStore:
         image_only: bool,
     ) -> Path | None:
         # 缓存命中且文件存在则直出. 判据是记录 + 文件存在, 不看哈希: 超分是就地覆盖, 哈希每次都会变.
-        cached = await self.resolve(url)
+        cached = await self._resolve_locked(url)
         if cached:
             return cached
 
@@ -265,7 +277,7 @@ class ResourceStore:
         content_hash = self._hash_file(dest)
 
         # 写入记录.
-        async with self._session() as session:
+        async with self._write_session() as session:
             record = Resource(
                 url=url,
                 file_path=self._relative_path(dest),
@@ -357,7 +369,7 @@ class ResourceStore:
             content_hash = self._hash_file(dest)
             meta = {"op": op, "src": src_url, "args": args}
 
-            async with self._session() as session:
+            async with self._write_session() as session:
                 if existing is not None:
                     existing.file_path = self._relative_path(dest)
                     existing.content_hash = content_hash
@@ -423,7 +435,7 @@ class ResourceStore:
             new_meta = dict(record.meta) if record.meta else {}
             new_meta["sr"] = sr_args
 
-            async with self._session() as session:
+            async with self._write_session() as session:
                 result = await session.exec(select(Resource).where(Resource.url == record.url))
                 row = result.first()
                 if row is None:
@@ -473,19 +485,12 @@ class ResourceStore:
             return await self.acquire(url, client)
 
     async def invalidate(self, url: str) -> None:
-        async with self._session() as session:
-            stmt = select(Resource).where(Resource.url == url)
-            result = await session.exec(stmt)
-            record = result.first()
+        async with self._serialized(url):
+            record = await self.get_by_url(url)
             if record is None:
                 return
-
-            full_path = self._base_dir / record.file_path
-            if full_path.exists():
-                full_path.unlink()
-
-            await session.delete(record)
-            await session.commit()
+            self.full_path(record).unlink(missing_ok=True)
+            await self._delete_record(record)
 
     async def purge_unreferenced(self, live_urls: set[str], live_hashes: set[str]) -> int:
         # 存活: url 在 live_urls, 或 url_hash 在 live_hashes (内部相对 URL /api/resources/{hash}).

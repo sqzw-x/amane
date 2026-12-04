@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 if TYPE_CHECKING:
     import asyncio
-    from collections.abc import Iterator
+    from collections.abc import AsyncGenerator, Iterator
 
     from ..embeddings import EmbeddingStore
     from ..repository import MediaChangeHook
@@ -36,15 +37,20 @@ async def acquire_write_lock(session: AsyncSession) -> None:
 
 
 class RepositoryMixinBase:
-    """子类须提供 ``_session()``. 任务 mixin 还依赖 ``_task_insert_lock`` 串行化入队互斥."""
+    """子类须提供 ``_session()`` 与所属主数据库的写入锁."""
 
-    _task_insert_lock: asyncio.Lock
+    _write_lock: asyncio.Lock
     # 向量 sidecar 与图片变化通知的钩子; 仅条目写路径与级联删除使用.
     _embeddings: EmbeddingStore | None
     _media_hook: MediaChangeHook | None
 
     def _session(self) -> AsyncSession:
         raise NotImplementedError
+
+    @asynccontextmanager
+    async def _write_session(self) -> AsyncGenerator[AsyncSession]:
+        async with self._write_lock, self._session() as session:
+            yield session
 
     async def notify_media_changed(self, metadata_id: int) -> None:
         raise NotImplementedError

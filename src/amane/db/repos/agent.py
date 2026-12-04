@@ -12,7 +12,7 @@ from .base import RepositoryMixinBase
 
 class AgentRepoMixin(RepositoryMixinBase):
     async def create_agent_session(self, title: str = DEFAULT_SESSION_TITLE) -> AgentSession:
-        async with self._session() as session:
+        async with self._write_session() as session:
             row = AgentSession(title=title, status=AgentSessionStatus.ACTIVE)
             session.add(row)
             await session.commit()
@@ -36,7 +36,7 @@ class AgentRepoMixin(RepositoryMixinBase):
         title: str | None = None,
         status: AgentSessionStatus | None = None,
     ) -> AgentSession | None:
-        async with self._session() as session:
+        async with self._write_session() as session:
             row = await session.get(AgentSession, session_id)
             if row is None:
                 return None
@@ -54,7 +54,7 @@ class AgentRepoMixin(RepositoryMixinBase):
         """未 persist 的 saved_query 一并删除; 已 persist 的保留并将 session_id 置空.
         无 ORM relationship, 须先 flush 子表再删会话, 否则 FK 会 IntegrityError.
         """
-        async with self._session() as session:
+        async with self._write_session() as session:
             row = await session.get(AgentSession, session_id)
             if row is None:
                 return False
@@ -81,7 +81,7 @@ class AgentRepoMixin(RepositoryMixinBase):
         session_id: int | None = None,
         persisted: bool = False,
     ) -> SavedQuery:
-        async with self._session() as session:
+        async with self._write_session() as session:
             row = SavedQuery(
                 name=name,
                 sql=sql,
@@ -117,7 +117,7 @@ class AgentRepoMixin(RepositoryMixinBase):
         query_id: int,
         **updates: Unpack[SavedQueryUpdates],
     ) -> SavedQuery | None:
-        async with self._session() as session:
+        async with self._write_session() as session:
             row = await session.get(SavedQuery, query_id)
             if row is None:
                 return None
@@ -136,7 +136,7 @@ class AgentRepoMixin(RepositoryMixinBase):
     async def delete_saved_queries(self, ids: list[int]) -> tuple[int, int]:
         """重复 id 只处理一次; 不存在的 id 计入 missing."""
         unique = unique_ids(ids)
-        async with self._session() as session:
+        async with self._write_session() as session:
             rows = (await session.exec(select(SavedQuery).where(col(SavedQuery.id).in_(unique)))).all()
             for row in rows:
                 await session.delete(row)
@@ -147,7 +147,7 @@ class AgentRepoMixin(RepositoryMixinBase):
     async def persist_saved_queries(self, ids: list[int]) -> tuple[int, int]:
         """置为已保留并解绑会话; 重复 id 只处理一次; 幂等: 已保留的行计入 persisted 且不重写."""
         unique = unique_ids(ids)
-        async with self._session() as session:
+        async with self._write_session() as session:
             rows = (await session.exec(select(SavedQuery).where(col(SavedQuery.id).in_(unique)))).all()
             for row in rows:
                 if not row.persisted or row.session_id is not None:

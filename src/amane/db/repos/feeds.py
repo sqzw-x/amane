@@ -33,7 +33,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
         ignore_keywords: list[str] | None = None,
         group: str = "",
     ) -> Feed:
-        async with self._session() as session:
+        async with self._write_session() as session:
             feed = Feed(
                 name=name,
                 url=url,
@@ -77,7 +77,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
             return result.first()
 
     async def update_feed(self, feed_id: int, **updates: Unpack[FeedUpdates]) -> Feed | None:
-        async with self._session() as session:
+        async with self._write_session() as session:
             feed = await session.get(Feed, feed_id)
             if feed is None:
                 return None
@@ -149,7 +149,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
 
     async def delete_feed(self, feed_id: int) -> bool:
         """须同时删除 FeedItem, 否则留下悬空 FK."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             feed = await session.get(Feed, feed_id)
             if feed is None:
                 return False
@@ -194,7 +194,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
         read: bool = False,
     ) -> FeedItem:
         """ignored / read 写入对应时间戳, 二者正交."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             now = datetime.now(UTC)
             item = FeedItem(
                 feed_id=feed_id,
@@ -223,7 +223,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
         keys = set(descriptions) | set(published_at)
         if not keys:
             return
-        async with self._session() as session:
+        async with self._write_session() as session:
             result = await session.exec(
                 select(FeedItem).where(col(FeedItem.feed_id) == feed_id, col(FeedItem.item_key).in_(list(keys)))
             )
@@ -360,7 +360,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
         if not ids:
             return 0, 0
 
-        async with self._session() as session:
+        async with self._write_session() as session:
             result = await session.exec(
                 select(FeedItem).where(col(FeedItem.feed_id) == feed_id, col(FeedItem.id).in_(ids))
             )
@@ -381,7 +381,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
         if not ids:
             return 0, 0
 
-        async with self._session() as session:
+        async with self._write_session() as session:
             result = await session.exec(
                 select(FeedItem).where(col(FeedItem.feed_id) == feed_id, col(FeedItem.id).in_(ids))
             )
@@ -403,7 +403,7 @@ class FeedsRepoMixin(RepositoryMixinBase):
         if not ids:
             return 0, 0
 
-        async with self._session() as session:
+        async with self._write_session() as session:
             result = await session.exec(
                 select(FeedItem.id).where(col(FeedItem.feed_id) == feed_id, col(FeedItem.id).in_(ids))
             )

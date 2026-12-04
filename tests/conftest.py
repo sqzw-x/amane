@@ -63,7 +63,7 @@ def candidates_first_scandir(monkeypatch: pytest.MonkeyPatch) -> None:
 def _file_engine(db_path: Path) -> AsyncEngine:
     """文件 SQLite 引擎 (与生产同构: 多连接 + WAL).
 
-    SQLite 自身通过连接级事务隔离 + WAL 控制并发写, 应用层无需加锁.
+    WAL 允许读取与写事务并行.
     """
     engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}", connect_args={"timeout": 5})
 

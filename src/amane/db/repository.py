@@ -28,13 +28,14 @@ class Repository(
     repos.SchedulesRepoMixin,
     repos.TasksRepoMixin,
 ):
-    def __init__(self, engine: AsyncEngine, *, embeddings: EmbeddingStore | None = None):
+    def __init__(
+        self, engine: AsyncEngine, *, embeddings: EmbeddingStore | None = None, write_lock: asyncio.Lock | None = None
+    ):
         self._engine = engine
+        self._write_lock = write_lock if write_lock is not None else asyncio.Lock()
         # 向量在 sidecar 库, 本库不持有其 schema; 级联删除经它清理.
         self._embeddings = embeddings
         self._media_hook: MediaChangeHook | None = None
-        # SQLite DEFERRED: 两个 session 的 SELECT 都在写锁前看到空表. 入队互斥检查与 INSERT 同锁.
-        self._task_insert_lock = asyncio.Lock()
 
     @property
     def embeddings(self) -> EmbeddingStore | None:
@@ -50,7 +51,7 @@ class Repository(
 
     async def initialize(self) -> None:
         """``create_all`` 仅补缺表; schema 演进须经 Alembic."""
-        async with self._engine.begin() as conn:
+        async with self._write_lock, self._engine.begin() as conn:
             await conn.run_sync(SQLModel.metadata.create_all)
 
     def _session(self) -> AsyncSession:

@@ -236,7 +236,7 @@ class TasksRepoMixin(RepositoryMixinBase):
         if not payloads:
             return []
         pending = [_PendingTask(task_type, _payload_dict(payload), priority) for payload in payloads]
-        async with self._task_insert_lock, self._session() as session:
+        async with self._write_session() as session:
             connection = await session.connection()
             await connection.exec_driver_sql("BEGIN IMMEDIATE")
             tasks = await _insert_tasks(session, pending)
@@ -253,7 +253,7 @@ class TasksRepoMixin(RepositoryMixinBase):
         选择与写入分两条语句, 因此 UPDATE 再带 ``status == QUEUED``: 候选在两步之间被取消,
         或被并发的认领取走时命中 0 行, 本轮不认领 (下一轮再取).
         """
-        async with self._session() as session:
+        async with self._write_session() as session:
             candidate = (
                 await session.exec(
                     select(col(Task.id))
@@ -278,7 +278,7 @@ class TasksRepoMixin(RepositoryMixinBase):
 
     async def complete_task(self, task_id: int, result: dict[str, object] | None = None) -> bool:
         """仅 ``RUNNING → DONE``, 返回是否命中. 已进入终态的行不被覆盖."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             updated = await session.exec(
                 update(Task)
                 .where(col(Task.id) == task_id, col(Task.status) == TaskStatus.RUNNING)
@@ -297,7 +297,7 @@ class TasksRepoMixin(RepositoryMixinBase):
 
         先以条件 UPDATE 取得 ``RUNNING → DONE``; 命中 0 行说明父任务不在运行中 (已终态或已删除), 不创建后继.
         """
-        async with self._task_insert_lock, self._session() as session:
+        async with self._write_session() as session:
             updated = await session.exec(
                 update(Task)
                 .where(col(Task.id) == task_id, col(Task.status) == TaskStatus.RUNNING)
@@ -340,7 +340,7 @@ class TasksRepoMixin(RepositoryMixinBase):
         排队中与已认领的任务都可能走到失败路径, 谓词因此是两种活动状态.
         失败也可带结果载荷: 刮削失败时站点明细仍要能展示; None 会清掉上一次运行的残留.
         """
-        async with self._session() as session:
+        async with self._write_session() as session:
             updated = await session.exec(
                 update(Task)
                 .where(
@@ -363,7 +363,7 @@ class TasksRepoMixin(RepositoryMixinBase):
 
         取消回退与取消兜底使用: 已进入终态的任务不得被覆盖为 FAILED. 取消同样落库载荷.
         """
-        async with self._session() as session:
+        async with self._write_session() as session:
             updated = await session.exec(
                 update(Task)
                 .where(col(Task.id) == task_id, col(Task.status) == TaskStatus.RUNNING)
@@ -380,7 +380,7 @@ class TasksRepoMixin(RepositoryMixinBase):
 
     async def fail_all_running_tasks(self) -> int:
         """将全部 RUNNING 标为 FAILED (进程重启后的僵尸任务)."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             stmt = (
                 update(Task)
                 .where(col(Task.status) == TaskStatus.RUNNING)
@@ -535,7 +535,7 @@ class TasksRepoMixin(RepositoryMixinBase):
                 return 0
         else:
             ids = None
-        async with self._session() as session:
+        async with self._write_session() as session:
             stmt = update(Task).where(col(Task.status) == TaskStatus.QUEUED)
             if ids is not None:
                 stmt = stmt.where(col(Task.id).in_(ids))
@@ -558,7 +558,7 @@ class TasksRepoMixin(RepositoryMixinBase):
         if not tasks:
             return []
         pending = [_PendingTask(task.type, task.payload or {}, task.priority) for task in tasks]
-        async with self._task_insert_lock, self._session() as session:
+        async with self._write_session() as session:
             connection = await session.connection()
             await connection.exec_driver_sql("BEGIN IMMEDIATE")
             clones = await _insert_tasks(session, pending)
@@ -575,7 +575,7 @@ class TasksRepoMixin(RepositoryMixinBase):
 
     async def delete_task(self, task_id: int) -> bool:
         """有未纳入本次删除的后裔时拒绝, 否则剩余子任务失去链根后无法在列表中显示."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             task = await session.get(Task, task_id)
             if task is None:
                 return False
@@ -595,7 +595,7 @@ class TasksRepoMixin(RepositoryMixinBase):
         ids = [i for i in task_ids if i is not None]
         if not ids:
             return 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             protected = await _ids_with_external_descendants(session, ids)
             deletable = [i for i in ids if i not in protected]
             if not deletable:
