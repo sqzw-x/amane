@@ -972,6 +972,50 @@ class TestRefreshHandler:
         assert await repo.get_media_file_by_path(str(tmp_path / "note.nfo")) is None
 
     @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.parametrize("recursive", [True, False], ids=["recursive", "nonrecursive"])
+    async def test_add_and_remove_limits_deletions_to_scan_scope(
+        self, repo: Repository, tmp_path: Path, recursive: bool
+    ) -> None:
+        scope = tmp_path / "selected"
+        nested = scope / "nested"
+        sibling = tmp_path / "selected-other"
+        nested.mkdir(parents=True)
+        sibling.mkdir()
+        kept = scope / "MIDV-101.mp4"
+        missing = scope / "MIDV-102.mp4"
+        deep = nested / "MIDV-103.mp4"
+        outside = sibling / "MIDV-104.mp4"
+        kept.touch()
+        outside.touch()
+        library = await repo.create_library(name="t", path=str(tmp_path))
+        assert library.id is not None
+        metadata = await repo.upsert_metadata("MIDV-104")
+        assert metadata.id is not None
+        for path in (kept, missing, deep):
+            await repo.create_media_file(library.id, path=str(path))
+        await repo.create_media_file(
+            library.id, path=str(outside), status=MediaFileStatus.SCRAPED, metadata_id=metadata.id
+        )
+
+        result = await RefreshHandler(repo).handle(
+            RefreshPayload(
+                library_id=library.id,
+                path=str(scope),
+                recursive=recursive,
+                scan={ScanMode.add, ScanMode.remove},
+                scrape=set(),
+            )
+        )
+
+        assert result.success and result.result is not None
+        assert result.result.removed == (2 if recursive else 1)
+        assert await repo.get_media_file_by_path(str(kept)) is not None
+        assert await repo.get_media_file_by_path(str(missing)) is None
+        assert (await repo.get_media_file_by_path(str(deep)) is None) == recursive
+        retained = await repo.get_media_file_by_path(str(outside))
+        assert retained is not None and retained.metadata_id == metadata.id
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_remove_only_checks_db_paths(self, repo: Repository, tmp_path):
         """仅 remove 不对整树 glob, 对库内路径 exists: 磁盘上没有的记录删掉, 还在的保留."""
         lib = await repo.create_library(name="t", path=str(tmp_path))

@@ -8,7 +8,7 @@ from ..db import TaskType
 from ..library import MEDIA_EXTENSIONS, InventoryStore, LibraryHit, LibraryScan, OrphanScan, scan_inventory
 from ..library.rules import POINTER_EXTENSIONS
 from ..parsing import parse_file_info
-from ..utils.path import nfc_path
+from ..utils.path import nfc_path, path_is_under, path_key
 from ..utils.threads import path_exists, path_is_dir
 from ._common import register_media_file
 from .models import RefreshPayload, RefreshResult, ScanMode, ScrapePayload
@@ -61,8 +61,8 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
         if payload.scan:
             want_add = ScanMode.add in payload.scan
             want_remove = ScanMode.remove in payload.scan
-            # add 与 remove 同时启用: 一次遍历收集 seen, 再做集合差.
-            # 仅 remove: 不对整树 glob, 对库内记录逐条 exists (O(索引) 而非 O(磁盘树)).
+            recursive = payload.recursive is not False
+            # 仅 remove 时逐条检查库内记录, 不遍历磁盘树.
             seen: set[str] | None = set() if want_add and want_remove else None
 
             # 扫描磁盘并注册未见过的媒体.
@@ -75,7 +75,7 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
                     scan_dir,
                     library_id=payload.library_id,
                     library_root=library_root,
-                    recursive=payload.recursive if payload.recursive is not None else True,
+                    recursive=recursive,
                     patterns=payload.patterns or [],
                     scan=scan,
                     collect_media=True,
@@ -97,25 +97,32 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
                     self._inventory_store.put(inventory)
                 for hit in inventory.media_hits:
                     file_path = hit.path
-                    path_key = nfc_path(str(file_path))
+                    file_key = nfc_path(str(file_path))
                     walked += 1
                     if seen is not None:
-                        seen.add(path_key)
+                        seen.add(file_key)
                     if walked % _WALK_LOG_EVERY == 0:
                         logger.info("scan walking", path=payload.path, seen=walked, added=added)
-                    if path_key not in existing_by_path:
+                    if file_key not in existing_by_path:
                         media = await register_media_file(self._repo, payload.library_id, file_path, scan_hit=hit)
-                        existing_by_path[path_key] = media
+                        existing_by_path[file_key] = media
                         added += 1
                     else:
-                        subtitles += await self._sync_media_file(existing_by_path[path_key], hit)
+                        subtitles += await self._sync_media_file(existing_by_path[file_key], hit)
                 if added:
                     logger.info("new files discovered", path=payload.path, count=added)
 
-            # 删除索引中已不存在的记录.
             if want_remove:
                 if seen is not None:
-                    missing = [f for f in existing if nfc_path(f.path) not in seen]
+                    # 遍历只覆盖指定范围, 范围外未命中的记录不参与差集.
+                    scope_key = path_key(scan_dir)
+                    missing = [
+                        f
+                        for f in existing
+                        if nfc_path(f.path) not in seen
+                        and path_is_under(f.path, scan_dir)
+                        and (recursive or path_key(Path(f.path).parent) == scope_key)
+                    ]
                 else:
                     missing = []
                     for f in existing:
