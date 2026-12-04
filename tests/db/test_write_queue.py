@@ -11,7 +11,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from amane.db.models import TaskStatus, TaskType
 from amane.db.repository import Repository
 from amane.handlers.file import commit_organized_media_file
-from amane.media import ResourceStore
+from amane.media import ResourceStore, UpscaleOutcome
+from amane.media import resource_store as resource_store_module
 from tests.helpers import LOAD_TOLERANT_TIMEOUT
 
 if TYPE_CHECKING:
@@ -299,4 +300,71 @@ async def test_resource_publication_finishes_before_returning(
     assert target.read_bytes() == expected
     found = await store.get_by_url(record.url)
     assert found is not None and found.content_hash == sha256(expected).hexdigest()
+    assert set(target.parent.iterdir()) == {target}
+
+
+@pytest.mark.asyncio
+async def test_rollback_holds_sqlite_lock_against_other_store_publication(
+    resource_engine: AsyncEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = ResourceStore(resource_engine, tmp_path / "resources", write_lock=asyncio.Lock())
+    second = ResourceStore(resource_engine, tmp_path / "resources", write_lock=asyncio.Lock())
+    record = await _seed_publication_resource(first)
+    target = first.full_path(record)
+    commit = AsyncSession.commit
+    lock_sqlite = resource_store_module.acquire_write_lock
+    recovery_locked, competing_waiting, release_recovery = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    lock_calls = 0
+
+    async def commit_fails_once(session: AsyncSession) -> None:
+        nonlocal commit_fails_once_called
+        if not commit_fails_once_called:
+            commit_fails_once_called = True
+            raise RuntimeError("rollback first publication")
+        await commit(session)
+
+    commit_fails_once_called = False
+
+    async def observe_sqlite_lock(session: AsyncSession) -> None:
+        nonlocal lock_calls
+        lock_calls += 1
+        call = lock_calls
+        if call == 3:
+            competing_waiting.set()
+        await lock_sqlite(session)
+        if call == 2:
+            recovery_locked.set()
+            await release_recovery.wait()
+
+    async def publish_first() -> RuntimeError | None:
+        try:
+            await first.upscale_in_place(record, {"scale": 2}, _replace_resource)
+        except RuntimeError as exc:
+            return exc
+        return None
+
+    async def replace_second(_src: Path, dst: Path) -> bool:
+        dst.write_bytes(b"second publication")
+        return True
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(AsyncSession, "commit", commit_fails_once)
+            patch.setattr("amane.media.resource_store.acquire_write_lock", observe_sqlite_lock)
+            async with asyncio.timeout(LOAD_TOLERANT_TIMEOUT), asyncio.TaskGroup() as tasks:
+                failed = tasks.create_task(publish_first())
+                await recovery_locked.wait()
+                competing = tasks.create_task(second.upscale_in_place(record, {"scale": 3}, replace_second))
+                await competing_waiting.wait()
+                assert not competing.done()
+                release_recovery.set()
+                assert await failed is not None
+                assert await competing is UpscaleOutcome.UPSCALED
+    finally:
+        release_recovery.set()
+
+    updated = await second.get_by_url(record.url)
+    assert updated is not None
+    assert target.read_bytes() == b"second publication"
+    assert updated.content_hash == sha256(target.read_bytes()).hexdigest()
     assert set(target.parent.iterdir()) == {target}

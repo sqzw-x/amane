@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+import errno
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -16,8 +18,6 @@ from amane.parsing import ContentType
 from tests.helpers import LOAD_TOLERANT_TIMEOUT, await_for
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from amane.net.http import WebClient
 
 
@@ -647,8 +647,21 @@ async def test_thumb_trailer_reordered_when_first_dead(resource_store: ResourceS
 
 
 @pytest.mark.asyncio
-async def test_manual_crop_image_external_source(resource_store: ResourceStore, tmp_path: Path):
+@pytest.mark.parametrize("deny_staging", [False, True])
+async def test_manual_crop_image_external_source(
+    resource_store: ResourceStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, deny_staging: bool
+) -> None:
     client = FakeClient({"https://s/a.jpg": (800, 538)})
+    save = Image.Image.save
+    rejected: list[Path] = []
+
+    def save_image(image: Image.Image, path: Path, format: str | None = None, **kwargs: object) -> None:
+        if deny_staging and ".part" in path.name and image.width == 400:
+            rejected.append(path)
+            raise OSError(errno.ENOSPC, "not enough space for a sibling image")
+        save(image, path, format=format, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "save", save_image)
 
     url = await manual_crop_image(
         "https://s/a.jpg",
@@ -666,6 +679,8 @@ async def test_manual_crop_image_external_source(resource_store: ResourceStore, 
     record, path = got
     assert record.meta == {"op": "crop", "src": "https://s/a.jpg", "args": "box:0,0,400,538"}
     assert Image.open(path).size == (400, 538)
+    assert len(rejected) == int(deny_staging)
+    assert not any(staged.exists() for staged in rejected)
 
 
 @pytest.mark.asyncio

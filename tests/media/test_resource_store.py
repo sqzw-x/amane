@@ -1,14 +1,19 @@
 """测试 ResourceStore 的派生资源 (裁剪), 就地超分与获取失败的收尾."""
 
 import asyncio
+import errno
+from hashlib import sha256
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from amane.db.models import Resource
 from amane.media import ResourceStore, UpscaleOutcome, derived_locator
+from amane.media import resource_store as resource_store_module
 from amane.media.resource_store import (
     EXTRAFANART_CONCURRENCY,
     RESOURCE_URL_PREFIX,
@@ -20,8 +25,6 @@ from amane.net.egress import EgressPolicy
 from amane.net.http import RateLimiters, WebClient
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from sqlalchemy.ext.asyncio import AsyncEngine
 
 
@@ -37,6 +40,147 @@ def test_derived_locator_deterministic():
 
 
 class TestAcquireDerived:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("copy_allowed", [True, False], ids=["可复制备份", "备份空间不足"])
+    async def test_replace_without_hardlinks(
+        self, resource_store: ResourceStore, monkeypatch: pytest.MonkeyPatch, copy_allowed: bool
+    ) -> None:
+        async def producer(path: Path) -> bool:
+            path.write_bytes(b"original")
+            return True
+
+        record = await resource_store.acquire_derived("https://s/t.jpg", "crop", "1", producer)
+        assert record is not None
+        target = resource_store.full_path(record)
+        attempts: list[Path] = []
+
+        def reject_hardlink(_path: Path, source: Path) -> None:
+            attempts.append(source)
+            raise OSError(errno.ENOTSUP, "hard links are not supported")
+
+        def reject_copy(_source: Path, backup: Path, *, follow_symlinks: bool) -> None:
+            assert not follow_symlinks
+            backup.write_bytes(b"partial")
+            raise OSError(errno.ENOSPC, "no space for a backup copy")
+
+        async def replace(_source: Path, dest: Path) -> bool:
+            dest.write_bytes(b"replacement")
+            return True
+
+        async def reject_commit(_session: AsyncSession) -> None:
+            raise RuntimeError("injected commit failure")
+
+        monkeypatch.setattr(Path, "hardlink_to", reject_hardlink)
+        if copy_allowed:
+            with monkeypatch.context() as patch:
+                patch.setattr(AsyncSession, "commit", reject_commit)
+                with pytest.raises(RuntimeError, match="injected commit failure"):
+                    await resource_store.upscale_in_place(record, {"scale": 2}, replace)
+            expected = b"original"
+        else:
+            monkeypatch.setattr(resource_store_module, "copy2", reject_copy)
+            assert await resource_store.upscale_in_place(record, {"scale": 2}, replace) is UpscaleOutcome.UPSCALED
+            expected = b"replacement"
+
+        actual = await resource_store.get_by_url(record.url)
+        assert attempts == [target]
+        assert actual is not None and actual.content_hash == sha256(expected).hexdigest()
+        assert target.read_bytes() == expected
+        assert set(target.parent.iterdir()) == {target}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("restriction", ["create", "replace"])
+    async def test_derived_uses_original_path_when_staging_is_unavailable(
+        self, resource_store: ResourceStore, monkeypatch: pytest.MonkeyPatch, restriction: str
+    ) -> None:
+        src_url = "https://s/t.jpg"
+        dest = resource_store._compute_path(derived_locator(src_url, "crop", "1"), ext=".jpg")
+        dest.parent.mkdir(parents=True)
+        dest.write_bytes(b"old")
+        producer_paths: list[Path] = []
+        replace = Path.replace
+
+        def reject_replace(path: Path, target: Path) -> Path:
+            if target == dest:
+                raise PermissionError("mounted directory does not allow replacement")
+            return replace(path, target)
+
+        async def producer(path: Path) -> bool:
+            producer_paths.append(path)
+            if path != dest and restriction == "create":
+                raise PermissionError(errno.EACCES, "mounted directory does not allow sibling creation", str(path))
+            path.write_bytes(b"new")
+            return True
+
+        if restriction == "replace":
+            monkeypatch.setattr(Path, "replace", reject_replace)
+        record = await resource_store.acquire_derived(src_url, "crop", "1", producer)
+
+        assert record is not None and resource_store.full_path(record) == dest
+        assert record.content_hash == sha256(b"new").hexdigest() and dest.read_bytes() == b"new"
+        assert len(producer_paths) == 2 and producer_paths[0] != dest and producer_paths[1] == dest
+        assert set(dest.parent.iterdir()) == {dest}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("rename_errno", [errno.ENOTSUP, errno.ENOENT])
+    async def test_invalidate_falls_back_when_rename_is_unavailable(
+        self, resource_store: ResourceStore, monkeypatch: pytest.MonkeyPatch, rename_errno: int
+    ) -> None:
+        async def producer(path: Path) -> bool:
+            path.write_bytes(b"image")
+            return True
+
+        record = await resource_store.acquire_derived("https://s/t.jpg", "crop", "1", producer)
+        assert record is not None
+        target = resource_store.full_path(record)
+        rename = Path.replace
+
+        def reject_backup(path: Path, destination: Path) -> Path:
+            if path == target and destination.name.endswith(".backup"):
+                raise OSError(rename_errno, "mounted filesystem cannot move to the backup path")
+            return rename(path, destination)
+
+        monkeypatch.setattr(Path, "replace", reject_backup)
+        await resource_store.invalidate(record.url)
+
+        assert await resource_store.get_by_url(record.url) is None
+        assert not target.exists()
+        assert set(target.parent.iterdir()) == set()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("source_error", [False, True])
+    async def test_partial_derived_failure_never_writes_formal_path(
+        self, resource_store: ResourceStore, tmp_path: Path, source_error: bool
+    ) -> None:
+        async def initial(path: Path) -> bool:
+            path.write_bytes(b"original")
+            return True
+
+        record = await resource_store.acquire_derived("https://s/t.jpg", "crop", "1", initial)
+        assert record is not None
+        target = resource_store.full_path(record)
+        target.write_bytes(b"locally changed")
+        paths: list[Path] = []
+
+        async def partial(path: Path) -> bool:
+            paths.append(path)
+            path.write_bytes(b"incomplete")
+            if source_error:
+                raise FileNotFoundError(errno.ENOENT, "cannot read input", str(tmp_path / "source.jpg"))
+            return False
+
+        if source_error:
+            with pytest.raises(FileNotFoundError, match="cannot read input"):
+                await resource_store.acquire_derived("https://s/t.jpg", "crop", "1", partial)
+        else:
+            assert await resource_store.acquire_derived("https://s/t.jpg", "crop", "1", partial) is None
+
+        current = await resource_store.get_by_url(record.url)
+        assert current is not None and current.content_hash == record.content_hash
+        assert len(paths) == 1 and paths[0] != target
+        assert target.read_bytes() == b"locally changed"
+        assert set(target.parent.iterdir()) == {target}
+
     @pytest.mark.asyncio
     async def test_derived_cache_rebuilds_when_file_changes(self, resource_store: ResourceStore) -> None:
         calls = 0
@@ -62,12 +206,20 @@ class TestAcquireDerived:
         assert calls == 2
 
     @pytest.mark.asyncio
-    async def test_producer_failure_returns_none(self, resource_store: ResourceStore):
+    @pytest.mark.parametrize("mode", ["failed", "no_output", "exclusive_create"])
+    async def test_producer_contract(self, resource_store: ResourceStore, mode: str) -> None:
         async def producer(dest: Path) -> bool:
-            return False  # 不生成文件
+            if mode == "exclusive_create":
+                with dest.open("xb") as stream:
+                    stream.write(b"derived")
+            return mode != "failed"
 
-        r = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
-        assert r is None
+        record = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
+        url = derived_locator("https://s/t.jpg", "crop", "0.7")
+        if mode == "exclusive_create":
+            assert record is not None and resource_store.full_path(record).read_bytes() == b"derived"
+        else:
+            assert record is None and await resource_store.get_by_url(url) is None
 
     @pytest.mark.asyncio
     async def test_different_args_distinct_records(self, resource_store: ResourceStore):
