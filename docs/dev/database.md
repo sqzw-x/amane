@@ -24,7 +24,7 @@ r18 库由项目导入 / 管理但 schema 不受我们控制, **不能纳入 Ale
 
 这类写入读取前统一经 `src/amane/db/repos/base.py::acquire_write_lock` 取得写锁 (条目的 upsert / update / merge、分类治理、用户标签挂载、整理侧 `MediaFile.path` 的改路径); 事务由 Repo 公开方法提交, `src/amane/db/repos/facet_helpers.py` 内的 helper 不提交. 也可写成带源状态谓词的单条 UPDATE 并检查命中行数 (任务状态迁移, 见 `src/amane/db/repos/tasks.py`).
 
-- Repository 与 ResourceStore 共用主库写入锁. 写会话在借连接前排队, 关闭会话后释放锁. 独立读取不排队, 事务内读取复用写会话. 临界区内不允许联网或访问文件系统.
+- Repository 与 ResourceStore 共用主库写入锁. 纯读使用 `_session()`, 写入及同一事务内的读取使用 `_write_session()`. 写会话先排队再借连接, 关闭后释放锁. 锁内不得联网或访问文件系统.
 - 临界区内的查询也须收敛: 条目写入所需的分类规则按本行候选名一次读出 (候选名含别名表解析出的展示名, 见 [data-model.md](data-model.md)「分类索引」), 不读整张规则表 — 规则表规模由用户决定, 全表读会线性拉长千次写入的持锁时间.
 - 写事务内不得再借连接或嵌套写会话. 需要查询或写入的通知须在会话退出后调用.
 - 会话在进入该调用之前不得已有未结束的数据库事务, 否则 `BEGIN IMMEDIATE` 失败.
