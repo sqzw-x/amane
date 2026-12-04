@@ -9,10 +9,9 @@ import asyncio
 import hashlib
 import re
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from shutil import copy2
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -24,10 +23,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from ..db.models import Resource
 from ..db.repos.base import acquire_write_lock
 from .file_type import detect_media_type, is_image_mime
-from .images import CropOutputError, probe_size
+from .images import probe_size
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
+    from collections.abc import AsyncGenerator, Awaitable, Callable
 
     from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -132,126 +131,6 @@ class UpscaleOutcome(StrEnum):
     FAILED = "failed"
 
 
-class _StagedReplaceError(OSError):
-    """派生资源可在正式路径未变更时回退直接写入."""
-
-
-def _discard_temporary(path: Path) -> None:
-    try:
-        path.unlink(missing_ok=True)
-    except OSError as exc:
-        logger.warning("resource temporary file cleanup failed", path=str(path), error=str(exc))
-
-
-def _file_identity(path: Path) -> tuple[int, int, int, int] | None:
-    try:
-        stat = path.stat(follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
-
-
-@dataclass
-class _ResourcePublication:
-    """正式路径的单次变更及恢复材料."""
-
-    target: Path
-    staged: Path | None = None
-    backup: Path = field(init=False)
-    keep_backup: bool = False
-    _had_target: bool = field(default=True, init=False)
-    _has_backup: bool = field(default=False, init=False)
-    _source: tuple[int, int, int, int] | None = field(default=None, init=False)
-
-    def __post_init__(self) -> None:
-        self.backup = self.target.with_name(f"{self.target.name}.{uuid4().hex}.backup")
-
-    def prepare_backup(self) -> None:
-        try:
-            self._source = _file_identity(self.target)
-            if self._source is None:
-                return
-            try:
-                self.backup.hardlink_to(self.target)
-            except OSError:
-                copy2(self.target, self.backup, follow_symlinks=False)
-            self._has_backup = _file_identity(self.target) == self._source
-        except OSError as exc:
-            logger.debug("resource rollback backup unavailable", path=str(self.target), error=str(exc))
-            _discard_temporary(self.backup)
-
-    def verify_backup(self) -> None:
-        # 锁外准备的备份只可恢复同一份文件. 不依赖挂载提供额外的备份能力.
-        try:
-            current = _file_identity(self.target)
-        except OSError as exc:
-            self._has_backup = False
-            logger.debug("resource rollback backup verification failed", path=str(self.target), error=str(exc))
-        else:
-            self._had_target = current is not None
-            self._has_backup = self._has_backup and current == self._source
-
-    def publish(self) -> None:
-        if self.staged is not None:
-            try:
-                self.staged.replace(self.target)
-            except OSError as exc:
-                raise _StagedReplaceError(str(exc)) from exc
-            return
-        try:
-            self.target.replace(self.backup)
-        except OSError as exc:
-            # 挂载可能仅支持原路径删除, 也可能报告备份路径无法解析.
-            logger.debug("resource backup rename unavailable", path=str(self.target), error=str(exc))
-            self.target.unlink(missing_ok=True)
-        else:
-            self._has_backup = True
-
-    def restore(self) -> None:
-        if self._has_backup:
-            self.backup.replace(self.target)
-        elif self.staged is not None and not self._had_target:
-            self.target.unlink(missing_ok=True)
-        # 无法备份旧文件时保留已发布的文件操作结果.
-
-    def cleanup(self) -> None:
-        if not self.keep_backup:
-            _discard_temporary(self.backup)
-
-
-async def _finish_before_cancel[T](operation: Coroutine[object, object, T]) -> T:
-    """等操作收尾后再传播取消, 以免调用方提前清理临时文件或释放写锁.
-
-    shield 只保护子任务, 外层每次取消仍会抛出异常. 保留首次取消并继续等待,
-    等待期间的操作异常作为取消的原因保留.
-    """
-    task = asyncio.create_task(operation)
-    cancelled: asyncio.CancelledError | None = None
-    while True:
-        try:
-            result = await asyncio.shield(task)
-            break
-        except asyncio.CancelledError as exc:
-            if task.cancelled():
-                if cancelled is not None:
-                    raise cancelled from exc
-                raise
-            if cancelled is None:
-                cancelled = exc
-        except Exception as exc:
-            if cancelled is not None:
-                raise cancelled from exc
-            raise
-    if cancelled is not None:
-        raise cancelled
-    return result
-
-
-def _record_snapshot(record: Resource | None) -> str | None:
-    # SQLite 读回的时间戳不带时区; 资源变更只比较路径与内容相关字段.
-    return record.model_dump_json(exclude={"downloaded_at"}) if record is not None else None
-
-
 class ResourceStore:
     def __init__(self, engine: AsyncEngine, base_dir: Path, *, write_lock: asyncio.Lock | None = None):
         self._engine = engine
@@ -267,6 +146,8 @@ class ResourceStore:
     @asynccontextmanager
     async def _write_session(self) -> AsyncGenerator[AsyncSession]:
         async with self._write_lock, self._session() as session:
+            # 排队等待期间必须保留正式路径, 包括其他连接占有 SQLite 写锁的情况.
+            await acquire_write_lock(session)
             yield session
 
     @asynccontextmanager
@@ -312,7 +193,6 @@ class ResourceStore:
         full_path = self.full_path(record)
         if full_path.exists():
             return full_path
-        # 此时同一 URL 可能正被其他任务补齐, 取得定位符锁后再判定是否删除旧记录.
         async with self._serialized(url):
             return await self._resolve_locked(url)
 
@@ -331,75 +211,6 @@ class ResourceStore:
         async with self._write_session() as session:
             await session.delete(record)
             await session.commit()
-
-    async def _publish_resource(
-        self, file: _ResourcePublication, *, url: str, previous: Resource | None, updated: Resource | None
-    ) -> Resource | None:
-        """调用方持有定位符锁. 文件备份在主库写入锁外准备."""
-        before = _record_snapshot(previous)
-        try:
-            if file.staged is not None:
-                await _finish_before_cancel(asyncio.to_thread(file.prepare_backup))
-            async with self._write_session() as session:
-                # 其他进程仍可能持有 SQLite 写锁, 取得该锁后才允许变更正式路径.
-                await acquire_write_lock(session)
-                current = (await session.exec(select(Resource).where(Resource.url == url))).first()
-                # 准备临时文件期间, 另一进程可能已提交同一资源. 不覆盖其记录或正式文件.
-                if _record_snapshot(current) != before:
-                    raise RuntimeError(f"资源发布前记录已变更: {url}")
-                if file.staged is not None:
-                    file.verify_backup()
-                if updated is None:
-                    assert current is not None
-                    await session.delete(current)
-                    current = None
-                elif current is None:
-                    current = updated
-                    session.add(current)
-                else:
-                    current.file_path = updated.file_path
-                    current.size = updated.size
-                    current.content_hash = updated.content_hash
-                    current.mime_type = updated.mime_type
-                    current.meta = updated.meta
-                    session.add(current)
-                # 在发布文件前执行 SQL 写入, 使约束错误发生在正式路径变更之前.
-                await session.flush()
-                after = _record_snapshot(current)
-                file.publish()
-                await _finish_before_cancel(self._commit_publication(session, file, url, before, after))
-                return current
-        finally:
-            file.cleanup()
-
-    async def _commit_publication(
-        self, session: AsyncSession, file: _ResourcePublication, url: str, before: str | None, after: str | None
-    ) -> None:
-        try:
-            await session.commit()
-        except Exception, asyncio.CancelledError:
-            # 提交已经生效时, 提交回调仍可能抛错. 归还当前连接后重新查询已提交状态,
-            # 只在旧记录仍有效时恢复文件. 复查与恢复期间继续持有主库锁及定位符锁.
-            file.keep_backup = True
-            try:
-                await session.close()
-                # 重新取得 SQLite 写锁并在同一事务内恢复, 防止其他进程在状态查询与重命名之间发布.
-                async with self._session() as recovery:
-                    await acquire_write_lock(recovery)
-                    observed = _record_snapshot(
-                        (await recovery.exec(select(Resource).where(Resource.url == url))).first()
-                    )
-                    if observed != after:
-                        if observed != before:
-                            raise RuntimeError(f"资源发布后记录与提交前后均不一致: {url}")
-                        file.restore()
-            except Exception:
-                logger.exception("resource publication recovery failed", url=url, backup=str(file.backup))
-                raise
-            file.keep_backup = False
-            raise
-        finally:
-            await session.close()
 
     async def acquire(
         self,
@@ -446,7 +257,11 @@ class ResourceStore:
         dest = self._compute_path(url)
         dest.parent.mkdir(parents=True, exist_ok=True)
 
-        # 临时路径保留原扩展名, 供下载器识别输出格式.
+        # 下载. 失败可能是站点拦下指纹 (403/406, 见 net/http.py 的轮换), 也可能是上游本来就没有图;
+        # 两种失败都不写资源记录, 这里给出资源层的告警, 与上游的请求级日志区分开.
+        #
+        # 下载只写临时文件, 取得写入资格后才替换正式路径.
+        # 临时文件保留原扩展名: download 的实现可能按扩展名决定写出的格式.
         tmp = dest.with_name(f"{dest.stem}.{uuid4().hex}.part{dest.suffix}")
         try:
             if not await client.download(url, tmp, egress=egress, max_bytes=max_bytes):
@@ -463,7 +278,11 @@ class ResourceStore:
                 size=tmp.stat().st_size,
                 mime_type=mime,
             )
-            await self._publish_resource(_ResourcePublication(dest, tmp), url=url, previous=None, updated=record)
+            async with self._write_session() as session:
+                session.add(record)
+                await session.flush()
+                tmp.replace(dest)
+                await session.commit()
             return dest
         finally:
             tmp.unlink(missing_ok=True)
@@ -538,76 +357,26 @@ class ResourceStore:
 
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_name(f"{dest.stem}.{uuid4().hex}.part{dest.suffix}")
-            meta = {"op": op, "src": src_url, "args": args}
             try:
-                try:
-                    if not await producer(tmp) or not tmp.exists():
-                        logger.warning("derived producer failed", url=locator)
-                        return None
-                    record = self._derived_record(locator, dest, tmp, meta)
-                except OSError as exc:
-                    if not isinstance(exc.filename, str) or Path(exc.filename) != tmp:
-                        raise
-                    logger.debug("derived staging unavailable", path=str(tmp), error=str(exc))
-                else:
-                    try:
-                        return await self._publish_resource(
-                            _ResourcePublication(dest, tmp), url=locator, previous=existing, updated=record
-                        )
-                    except _StagedReplaceError as exc:
-                        logger.debug("derived staging replace unavailable", path=str(dest), error=str(exc))
+                if not await producer(tmp) or not tmp.exists():
+                    logger.warning("derived producer failed", src=src_url, op=op, args=args)
+                    return None
+
+                file_path = self._relative_path(dest)
+                record = existing if existing is not None else Resource(url=locator, file_path=file_path)
+                record.file_path = file_path
+                record.size = tmp.stat().st_size
+                record.mime_type = detect_media_type(tmp)
+                record.content_hash = self._hash_file(tmp)
+                record.meta = {"op": op, "src": src_url, "args": args}
+                async with self._write_session() as session:
+                    session.add(record)
+                    await session.flush()
+                    tmp.replace(dest)
+                    await session.commit()
+                return record
             finally:
-                _discard_temporary(tmp)
-
-            return await self._publish_derived_in_place(locator, dest, meta, producer, existing)
-
-    def _derived_record(self, locator: str, dest: Path, produced: Path, meta: dict[str, str]) -> Resource:
-        return Resource(
-            url=locator,
-            file_path=self._relative_path(dest),
-            content_hash=self._hash_file(produced),
-            size=produced.stat().st_size,
-            mime_type=detect_media_type(produced),
-            meta=meta,
-        )
-
-    async def _publish_derived_in_place(
-        self,
-        locator: str,
-        dest: Path,
-        meta: dict[str, str],
-        producer: Callable[[Path], Awaitable[bool]],
-        previous: Resource | None,
-    ) -> Resource | None:
-        """暂存不可用时, 保留直接写入正式路径的能力."""
-        async with self._write_session() as session:
-            await acquire_write_lock(session)
-            current = (await session.exec(select(Resource).where(Resource.url == locator))).first()
-            if _record_snapshot(current) != _record_snapshot(previous):
-                raise RuntimeError(f"资源发布前记录已变更: {locator}")
-
-            async def write_and_commit() -> Resource | None:
-                try:
-                    ok = await producer(dest)
-                except CropOutputError as exc:
-                    logger.warning("derived output write failed", url=locator, error=str(exc))
-                    return None
-                if not ok or not dest.exists():
-                    logger.warning("derived producer failed", url=locator)
-                    return None
-                updated = self._derived_record(locator, dest, dest, meta)
-                if current is not None:
-                    current.file_path = updated.file_path
-                    current.content_hash = updated.content_hash
-                    current.size = updated.size
-                    current.mime_type = updated.mime_type
-                    current.meta = updated.meta
-                    updated = current
-                session.add(updated)
-                await session.commit()
-                return updated
-
-            return await _finish_before_cancel(write_and_commit())
+                tmp.unlink(missing_ok=True)
 
     async def upscale_in_place(
         self,
@@ -619,11 +388,13 @@ class ResourceStore:
         记录 — 标记与内容因此不会永久不一致.
         """
         async with self._serialized(resource.url):
-            # 调用方的 Resource 可能已过期, 标记与哈希按定位符锁内重读的记录判定.
-            record = await self.get_by_url(resource.url)
+            # 调用方的 Resource 可能已过期 (并发调用刚改过), 标记与哈希一律按锁内重读的行判定.
+            async with self._session() as session:
+                result = await session.exec(select(Resource).where(Resource.url == resource.url))
+                record = result.first()
             if record is None:
                 return UpscaleOutcome.SKIPPED
-            src = self.full_path(record)
+            src = self._base_dir / record.file_path
             if not src.exists():
                 logger.warning("upscale source missing", url=record.url, path=str(src))
                 return UpscaleOutcome.SKIPPED
@@ -636,28 +407,37 @@ class ResourceStore:
                         return UpscaleOutcome.SKIPPED
                     ok = await producer(src, tmp)
                 except Exception as exc:
-                    logger.warning("upscale producer error", url=record.url, error=str(exc))
+                    logger.warning("upscale in place error", url=record.url, error=str(exc))
                     return UpscaleOutcome.FAILED
                 if not ok or not tmp.exists():
                     logger.warning("upscale producer failed", url=record.url)
                     return UpscaleOutcome.FAILED
-                updated = Resource(
-                    url=record.url,
-                    file_path=record.file_path,
-                    content_hash=self._hash_file(tmp),
-                    size=tmp.stat().st_size,
-                    mime_type=detect_media_type(tmp),
-                    meta={**(record.meta or {}), "sr": sr_args},
-                )
-                await self._publish_resource(
-                    _ResourcePublication(src, tmp), url=record.url, previous=record, updated=updated
-                )
+
+                # 输出格式由超分配置决定, 在写入排队前量取暂存产物.
+                size = tmp.stat().st_size
+                content_hash = self._hash_file(tmp)
+                mime = detect_media_type(tmp)
+                new_meta = {**(record.meta or {}), "sr": sr_args}
+                async with self._write_session() as session:
+                    result = await session.exec(select(Resource).where(Resource.url == record.url))
+                    row = result.first()
+                    if row is None:
+                        return UpscaleOutcome.SKIPPED
+                    row.size = size
+                    row.content_hash = content_hash
+                    row.mime_type = mime
+                    row.meta = new_meta
+                    session.add(row)
+                    await session.flush()
+                    try:
+                        tmp.replace(src)
+                    except OSError as exc:
+                        logger.warning("upscale in place error", url=record.url, error=str(exc))
+                        return UpscaleOutcome.FAILED
+                    await session.commit()
                 return UpscaleOutcome.UPSCALED
-            except OSError as exc:
-                logger.warning("upscale in place error", url=record.url, error=str(exc))
-                return UpscaleOutcome.FAILED
             finally:
-                _discard_temporary(tmp)
+                tmp.unlink(missing_ok=True)
 
     async def acquire_first(self, urls: list[str], client: WebClient) -> AcquireResult:
         if not urls:
@@ -696,13 +476,14 @@ class ResourceStore:
             return await self.acquire(url, client)
 
     async def invalidate(self, url: str) -> None:
-        async with self._serialized(url):
-            record = await self.get_by_url(url)
+        async with self._serialized(url), self._write_session() as session:
+            record = (await session.exec(select(Resource).where(Resource.url == url))).first()
             if record is None:
                 return
-            await self._publish_resource(
-                _ResourcePublication(self.full_path(record)), url=url, previous=record, updated=None
-            )
+            await session.delete(record)
+            await session.flush()
+            self.full_path(record).unlink(missing_ok=True)
+            await session.commit()
 
     async def purge_unreferenced(self, live_urls: set[str], live_hashes: set[str]) -> int:
         # 存活: url 在 live_urls, 或 url_hash 在 live_hashes (内部相对 URL /api/resources/{hash}).

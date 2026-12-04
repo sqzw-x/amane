@@ -36,19 +36,13 @@ _TRANSPOSE_BY_ROTATION: dict[int, Image.Transpose] = {
 CropRotation = Literal[0, 90, 180, 270]
 
 
-class CropOutputError(OSError):
-    """裁切结果无法写入指定路径."""
+def _save_jpeg(img: Image.Image, path: Path, quality: int) -> None:
+    """落盘为 JPEG, 格式由本函数决定而非路径后缀.
 
-
-def _save_jpeg(img: Image.Image, path: Path, quality: int, *, report_output_error: bool = False) -> None:
-    """转为 RGB 后按 JPEG 编码, 避免 alpha 通道和路径后缀影响输出."""
-    rgb = img.convert("RGB")
-    try:
-        rgb.save(path, format="JPEG", quality=quality)
-    except OSError as exc:
-        if report_output_error and exc.errno is not None:
-            raise CropOutputError(exc.errno, exc.strerror, str(path)) from exc
-        raise
+    带 alpha 的源图不能直接存 JPEG: Pillow 按 ``.jpg`` 后缀选中 JPEG 编码器后拒绝
+    RGBA. 源图是下载来的, 调用方无法预判它是否为 RGBA, 故转码不交给调用方.
+    """
+    img.convert("RGB").save(path, format="JPEG", quality=quality)
 
 
 def format_crop_box_args(left: int, top: int, right: int, bottom: int, *, rotation: CropRotation = 0) -> str:
@@ -155,7 +149,6 @@ def crop_poster(
     *,
     poster_ratio: float,
     jpeg_quality: int,
-    report_output_error: bool = False,
 ) -> bool:
     """海报取封面右侧, 宽度 = height × poster_ratio."""
     try:
@@ -165,17 +158,15 @@ def crop_poster(
         target_w = int(h * poster_ratio)
         if target_w >= w:
             # 已足够窄, 整图作为海报.
-            _save_jpeg(img, poster_path, jpeg_quality, report_output_error=report_output_error)
+            _save_jpeg(img, poster_path, jpeg_quality)
             return True
 
         # 从右侧裁剪.
         left = w - target_w
         cropped = img.crop((left, 0, w, h))
         poster_path.parent.mkdir(parents=True, exist_ok=True)
-        _save_jpeg(cropped, poster_path, jpeg_quality, report_output_error=report_output_error)
+        _save_jpeg(cropped, poster_path, jpeg_quality)
         return True
-    except CropOutputError:
-        raise
     except Exception as e:
         logger.warning("poster crop failed", path=str(thumb_path), error=str(e))
         return False
@@ -188,7 +179,6 @@ def crop_box(
     *,
     rotation: CropRotation = 0,
     jpeg_quality: int,
-    report_output_error: bool = False,
 ) -> bool:
     """先按 EXIF 转正、再顺时针旋转, 最后裁切; 框相对旋转后的图像 (见 ``validate_crop_box``)."""
     try:
@@ -207,10 +197,8 @@ def crop_box(
                 return False
             cropped = img.crop(box)
             dest_path.parent.mkdir(parents=True, exist_ok=True)
-            _save_jpeg(cropped, dest_path, jpeg_quality, report_output_error=report_output_error)
+            _save_jpeg(cropped, dest_path, jpeg_quality)
         return True
-    except CropOutputError:
-        raise
     except Exception as e:
         logger.warning("box crop failed", path=str(src_path), error=str(e))
         return False

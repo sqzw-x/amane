@@ -206,13 +206,7 @@ async def materialize_images(
             local_thumb = thumb_local
 
             async def crop_producer(dest: Path) -> bool:
-                return crop_poster(
-                    local_thumb,
-                    dest,
-                    poster_ratio=ratio,
-                    jpeg_quality=config.scraping.jpeg_quality,
-                    report_output_error=True,
-                )
+                return crop_poster(local_thumb, dest, poster_ratio=ratio, jpeg_quality=config.scraping.jpeg_quality)
 
             crop_res = await store.acquire_derived(thumb_src or "", "crop", args, crop_producer)
             if crop_res:
@@ -282,7 +276,7 @@ async def manual_crop_image(
     jpeg_quality = config.scraping.jpeg_quality
 
     async def producer(dest: Path) -> bool:
-        return crop_box(source.path, dest, box, rotation=rotation, jpeg_quality=jpeg_quality, report_output_error=True)
+        return crop_box(source.path, dest, box, rotation=rotation, jpeg_quality=jpeg_quality)
 
     crop_res = await store.acquire_derived(source.locator, "crop", args, producer)
     if crop_res is None:

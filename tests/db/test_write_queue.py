@@ -5,20 +5,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import event
-from sqlalchemy.pool import QueuePool
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from amane.db.models import TaskStatus, TaskType
 from amane.db.repository import Repository
 from amane.handlers.file import commit_organized_media_file
-from amane.media import ResourceStore, UpscaleOutcome
-from amane.media import resource_store as resource_store_module
+from amane.media import ResourceStore
 from tests.helpers import LOAD_TOLERANT_TIMEOUT
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncEngine
+    from sqlalchemy.pool import ConnectionPoolEntry, PoolProxiedConnection
 
     from amane.db.models import Resource
 
@@ -92,23 +91,72 @@ async def test_resource_registration_and_organize_queue_before_checkout(
     target = tmp_path / "organized" / source.name
     media = await repo.create_media_file(library.id, path=str(source))
     assert media.id is not None
-    cached = await _seed_publication_resource(store)
-    pool = resource_engine.pool
-    assert isinstance(pool, QueuePool)
 
-    async with asyncio.timeout(LOAD_TOLERANT_TIMEOUT), asyncio.TaskGroup() as tasks, lock:
-        acquiring = tasks.create_task(store.acquire(_URL, _download_client()))
-        organizing = tasks.create_task(commit_organized_media_file(repo, media, target, tmp_path))
-        await lock.expect_waiter(acquiring, organizing)
-        await lock.expect_waiter(acquiring, organizing)
-        assert await repo.get_library(library.id) is not None
-        assert await store.resolve(cached.url) == store.full_path(cached)
-        assert pool.checkedout() == 0
+    url = "https://images.example.invalid/poster.jpg"
+    client = AsyncMock()
+    client.resolve_final_url.side_effect = lambda candidate, **_kwargs: candidate
+    downloading = asyncio.Event()
 
-    assert acquiring.result() is not None and await store.get_by_url(_URL) is not None
-    stored = await repo.get_media_file(media.id)
-    assert stored is not None and stored.path == str(target)
-    assert pool.checkedout() == 0
+    async def download(_url: str, path: Path, **_kwargs: object) -> bool:
+        path.write_bytes(b"jpeg-bytes")
+        downloading.set()
+        return True
+
+    client.download.side_effect = download
+    cached_url = "https://images.example.invalid/cached.jpg"
+    cached = await store.acquire(cached_url, client)
+    assert cached is not None
+    downloading.clear()
+    unexpected = asyncio.Event()
+    checked_out = 0
+
+    def checkout(_dbapi_connection: object, _entry: ConnectionPoolEntry, _proxy: PoolProxiedConnection) -> None:
+        nonlocal checked_out
+        checked_out += 1
+        task = asyncio.current_task()
+        if lock.locked() and task is not None and task.get_name() == "resource" and downloading.is_set():
+            unexpected.set()
+
+    def checkin(_dbapi_connection: object, _entry: ConnectionPoolEntry) -> None:
+        nonlocal checked_out
+        checked_out -= 1
+
+    event.listen(resource_engine.sync_engine, "checkout", checkout)
+    event.listen(resource_engine.sync_engine, "checkin", checkin)
+    try:
+        async with (
+            asyncio.timeout(LOAD_TOLERANT_TIMEOUT),
+            asyncio.TaskGroup() as tasks,
+            lock,
+            resource_engine.begin() as holder,
+        ):
+            await holder.exec_driver_sql("BEGIN IMMEDIATE")
+            acquire = tasks.create_task(store.acquire(url, client), name="resource")
+            organize = tasks.create_task(commit_organized_media_file(repo, media, target, tmp_path))
+            for _ in range(2):
+                queued = tasks.create_task(lock.queued.get())
+                checked_out_early = tasks.create_task(unexpected.wait())
+                try:
+                    await asyncio.wait(
+                        (queued, checked_out_early, acquire, organize), return_when=asyncio.FIRST_COMPLETED
+                    )
+                    assert not unexpected.is_set(), "资源登记在取得写入锁之前借出了连接"
+                    assert queued.done(), "写入完成前未进入共享队列"
+                    assert queued.result() in (acquire, organize)
+                finally:
+                    queued.cancel()
+                    checked_out_early.cancel()
+            assert await repo.get_library(library.id) is not None
+            assert await store.resolve(cached_url) == cached
+            assert checked_out == 1
+        assert acquire.result() is not None
+        assert await store.get_by_url(url) is not None
+        stored = await repo.get_media_file(media.id)
+        assert stored is not None and stored.path == str(target)
+        assert checked_out == 0
+    finally:
+        event.remove(resource_engine.sync_engine, "checkout", checkout)
+        event.remove(resource_engine.sync_engine, "checkin", checkin)
 
 
 @pytest.mark.asyncio
@@ -229,142 +277,3 @@ async def test_resource_publication_waiting_for_sqlite_keeps_old_file(
     assert set(target.parent.iterdir()) == {target}
     await store.upscale_in_place(record, {"scale": 2}, _replace_resource)
     assert target.read_bytes() == b"replacement"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("commit_error", "cancel"),
-    [
-        pytest.param("after_commit", False, id="已提交后抛错"),
-        pytest.param(None, True, id="提交成功并取消"),
-        pytest.param("before_commit", True, id="提交失败并取消"),
-    ],
-)
-async def test_resource_publication_finishes_before_returning(
-    resource_engine: AsyncEngine,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    commit_error: str | None,
-    cancel: bool,
-) -> None:
-    lock = ObservedWriteLock()
-    store = ResourceStore(resource_engine, tmp_path / "resources", write_lock=lock)
-    repo = Repository(resource_engine, write_lock=lock)
-    record = await _seed_publication_resource(store)
-    target = store.full_path(record)
-    commit = AsyncSession.commit
-    ready, release = asyncio.Event(), asyncio.Event()
-    failure = RuntimeError("injected commit failure")
-
-    def fail(_session: object) -> None:
-        raise failure
-
-    async def pause_commit(session: AsyncSession) -> None:
-        if not ready.is_set():
-            assert target.read_bytes() == _NEW
-            ready.set()
-            await release.wait()
-            if commit_error is not None:
-                event.listen(session.sync_session, commit_error, fail, once=True)
-        await commit(session)
-
-    async def publish() -> RuntimeError | None:
-        try:
-            await store.upscale_in_place(record, {"scale": 2}, _replace_resource)
-        except RuntimeError as exc:
-            return exc
-        return None
-
-    with monkeypatch.context() as patch:
-        patch.setattr(AsyncSession, "commit", pause_commit)
-        async with asyncio.timeout(LOAD_TOLERANT_TIMEOUT), asyncio.TaskGroup() as tasks:
-            try:
-                publishing = tasks.create_task(publish())
-                await ready.wait()
-                if cancel:
-                    publishing.cancel()
-                    next_write = tasks.create_task(repo.create_library(name="test", path=str(tmp_path)))
-                    await lock.expect_waiter(next_write)
-                    assert not publishing.done()
-                    publishing.cancel()
-            finally:
-                release.set()
-            if cancel:
-                with pytest.raises(asyncio.CancelledError) as cancelled:
-                    await publishing
-                assert cancelled.value.__cause__ is (failure if commit_error else None)
-            else:
-                assert await publishing is failure
-
-    expected = _OLD if commit_error == "before_commit" else _NEW
-    assert target.read_bytes() == expected
-    found = await store.get_by_url(record.url)
-    assert found is not None and found.content_hash == sha256(expected).hexdigest()
-    assert set(target.parent.iterdir()) == {target}
-
-
-@pytest.mark.asyncio
-async def test_rollback_holds_sqlite_lock_against_other_store_publication(
-    resource_engine: AsyncEngine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    first = ResourceStore(resource_engine, tmp_path / "resources", write_lock=asyncio.Lock())
-    second = ResourceStore(resource_engine, tmp_path / "resources", write_lock=asyncio.Lock())
-    record = await _seed_publication_resource(first)
-    target = first.full_path(record)
-    commit = AsyncSession.commit
-    lock_sqlite = resource_store_module.acquire_write_lock
-    recovery_locked, competing_waiting, release_recovery = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    lock_calls = 0
-
-    async def commit_fails_once(session: AsyncSession) -> None:
-        nonlocal commit_fails_once_called
-        if not commit_fails_once_called:
-            commit_fails_once_called = True
-            raise RuntimeError("rollback first publication")
-        await commit(session)
-
-    commit_fails_once_called = False
-
-    async def observe_sqlite_lock(session: AsyncSession) -> None:
-        nonlocal lock_calls
-        lock_calls += 1
-        call = lock_calls
-        if call == 3:
-            competing_waiting.set()
-        await lock_sqlite(session)
-        if call == 2:
-            recovery_locked.set()
-            await release_recovery.wait()
-
-    async def publish_first() -> RuntimeError | None:
-        try:
-            await first.upscale_in_place(record, {"scale": 2}, _replace_resource)
-        except RuntimeError as exc:
-            return exc
-        return None
-
-    async def replace_second(_src: Path, dst: Path) -> bool:
-        dst.write_bytes(b"second publication")
-        return True
-
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(AsyncSession, "commit", commit_fails_once)
-            patch.setattr("amane.media.resource_store.acquire_write_lock", observe_sqlite_lock)
-            async with asyncio.timeout(LOAD_TOLERANT_TIMEOUT), asyncio.TaskGroup() as tasks:
-                failed = tasks.create_task(publish_first())
-                await recovery_locked.wait()
-                competing = tasks.create_task(second.upscale_in_place(record, {"scale": 3}, replace_second))
-                await competing_waiting.wait()
-                assert not competing.done()
-                release_recovery.set()
-                assert await failed is not None
-                assert await competing is UpscaleOutcome.UPSCALED
-    finally:
-        release_recovery.set()
-
-    updated = await second.get_by_url(record.url)
-    assert updated is not None
-    assert target.read_bytes() == b"second publication"
-    assert updated.content_hash == sha256(target.read_bytes()).hexdigest()
-    assert set(target.parent.iterdir()) == {target}
