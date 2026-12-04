@@ -122,6 +122,10 @@ def is_video_media(path: Path, media_extensions: frozenset[str] | None = None) -
 
 @in_thread
 def media_file_size(path: Path, *, entry_stat: os.stat_result | None = None) -> int | None:
+    """读取媒体文件的字节数; 路径指针、非普通文件或读取失败均返回 None, 与零字节区分.
+
+    可复用遍历取得的 lstat; 符号链接必须读取目标的大小.
+    """
     if path.suffix.lower() in POINTER_EXTENSIONS:
         return None
     if entry_stat is not None and not stat.S_ISLNK(entry_stat.st_mode):
