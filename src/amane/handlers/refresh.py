@@ -168,6 +168,10 @@ def _scan_update(media: MediaFile, hit: LibraryHit) -> MediaFileScanUpdate | Non
         changes["has_external_subtitle"] = hit.has_companion_subtitle
     if media.size != hit.size and (hit.size is not None or hit.path.suffix.lower() in POINTER_EXTENSIONS):
         changes["size"] = hit.size
+    if media.definition is not None:
+        definition = parse_file_info(hit.path).definition
+        if definition != media.definition:
+            changes["definition"] = definition
     if not changes:
         return None
     assert media.id is not None

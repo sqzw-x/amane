@@ -271,6 +271,25 @@ class TestRefreshHandler:
         ]
 
     @pytest.mark.asyncio(loop_scope="function")
+    async def test_add_scan_repairs_stored_definition(self, repo: Repository, tmp_path: Path) -> None:
+        expected = {"4k688.com@MIDV-001.mp4": None, "4k688.com@MIDV-002.1080p60.mp4": "1080p"}
+        for name in expected:
+            path = tmp_path / name
+            path.touch()
+            media = await repo.create_media_file(library_id=1, path=str(path))
+            async with repo._session() as session:
+                media.definition = "4K"
+                session.add(media)
+                await session.commit()
+
+        payload = RefreshPayload(library_id=1, path=str(tmp_path), scan={ScanMode.add}, scrape=set())
+        assert (await RefreshHandler(repo).handle(payload)).success
+        rows = await repo.list_media_files(library_id=1)
+        assert {row.path: row.definition for row in rows} == {
+            str(tmp_path / name): value for name, value in expected.items()
+        }
+
+    @pytest.mark.asyncio(loop_scope="function")
     async def test_add_scan_does_not_write_to_repointed_record(
         self, repo: Repository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

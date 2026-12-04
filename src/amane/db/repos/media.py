@@ -50,6 +50,7 @@ class MediaFilePathWrite(NamedTuple):
 
 class MediaFileScanChanges(TypedDict, total=False):
     size: int | None
+    definition: str | None
     has_external_subtitle: bool
 
 
@@ -213,8 +214,8 @@ class MediaRepoMixin(RepositoryMixinBase):
                     if "has_external_subtitle" in item.changes:
                         result = await session.exec(stmt.values(**item.changes, updated_at=_utcnow()))
                         subtitles += int(bool(result.rowcount))
-                    elif "size" in item.changes:
-                        await session.exec(stmt.values(size=item.changes["size"]))
+                    elif item.changes:
+                        await session.exec(stmt.values(**item.changes))
                 await session.commit()
         return subtitles
 
