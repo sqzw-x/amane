@@ -134,6 +134,12 @@ class UpscaleOutcome(StrEnum):
 
 @dataclass
 class _ResourcePublication:
+    """正式路径的单次变更及恢复材料.
+
+    替换先备份旧文件, 以便保留一次原子重命名. 失效则把旧文件移至备份路径, 无须复制.
+    恢复失败时保留备份, 供人工恢复.
+    """
+
     target: Path
     staged: Path | None = None
     backup: Path = field(init=False)
@@ -176,6 +182,11 @@ class _ResourcePublication:
 
 
 async def _finish_before_cancel(operation: Coroutine[object, object, None]) -> None:
+    """等操作收尾后再传播取消, 以免调用方提前清理临时文件或释放写锁.
+
+    shield 只保护子任务, 外层每次取消仍会抛出异常. 保留首次取消并继续等待,
+    等待期间的操作异常作为取消的原因保留.
+    """
     task = asyncio.create_task(operation)
     cancelled: asyncio.CancelledError | None = None
     while True:
@@ -262,6 +273,7 @@ class ResourceStore:
         full_path = self.full_path(record)
         if full_path.exists():
             return full_path
+        # 此时同一 URL 可能正被其他任务补齐, 取得定位符锁后再判定是否删除旧记录.
         async with self._serialized(url):
             return await self._resolve_locked(url)
 
@@ -284,13 +296,16 @@ class ResourceStore:
     async def _publish_resource(
         self, file: _ResourcePublication, *, url: str, previous: Resource | None, updated: Resource | None
     ) -> Resource | None:
+        """调用方持有定位符锁. 排队期间保留正式路径, 备份复制也在主库锁外完成."""
         before = _record_snapshot(previous)
         try:
             if file.staged is not None:
                 await _finish_before_cancel(asyncio.to_thread(file.prepare_backup))
             async with self._write_session() as session:
+                # 其他进程仍可能持有 SQLite 写锁, 取得该锁后才允许变更正式路径.
                 await acquire_write_lock(session)
                 current = (await session.exec(select(Resource).where(Resource.url == url))).first()
+                # 准备临时文件期间, 另一进程可能已提交同一资源. 不覆盖其记录或正式文件.
                 if _record_snapshot(current) != before:
                     raise RuntimeError(f"资源发布前记录已变更: {url}")
                 if updated is None:
@@ -307,6 +322,7 @@ class ResourceStore:
                     current.mime_type = updated.mime_type
                     current.meta = updated.meta
                     session.add(current)
+                # 在发布文件前执行 SQL 写入, 使约束错误发生在正式路径变更之前.
                 await session.flush()
                 after = _record_snapshot(current)
                 file.publish()
@@ -321,6 +337,8 @@ class ResourceStore:
         try:
             await session.commit()
         except Exception, asyncio.CancelledError:
+            # 提交已经生效时, 提交回调仍可能抛错. 归还当前连接后重新查询已提交状态,
+            # 只在旧记录仍有效时恢复文件. 复查与恢复期间继续持有主库锁及定位符锁.
             file.keep_backup = True
             try:
                 await session.close()

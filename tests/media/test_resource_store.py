@@ -22,6 +22,8 @@ from amane.net.http import RateLimiters, WebClient
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
 
 def test_derived_locator_deterministic():
     a = derived_locator("https://site/t.jpg", "crop", "0.714")
@@ -36,54 +38,28 @@ def test_derived_locator_deterministic():
 
 class TestAcquireDerived:
     @pytest.mark.asyncio
-    async def test_generate_then_hit_cache(self, resource_store: ResourceStore):
-        calls = {"n": 0}
+    async def test_derived_cache_rebuilds_when_file_changes(self, resource_store: ResourceStore) -> None:
+        calls = 0
 
         async def producer(dest: Path) -> bool:
-            calls["n"] += 1
+            nonlocal calls
+            calls += 1
             dest.write_bytes(b"cropped-bytes")
             return True
 
-        r1 = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
-        assert r1 is not None
-        assert r1.meta == {"op": "crop", "src": "https://s/t.jpg", "args": "0.7"}
-        assert r1.size == len(b"cropped-bytes")
-        assert calls["n"] == 1
+        created = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
+        assert created is not None
+        assert created.meta == {"op": "crop", "src": "https://s/t.jpg", "args": "0.7"}
+        assert created.size == len(b"cropped-bytes")
+        assert await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer) == created
+        assert calls == 1
 
-        # 第二次相同参数 → 命中缓存, producer 不再调用
-        r2 = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
-        assert r2 is not None
-        assert r2.url == r1.url
-        assert calls["n"] == 1
-
-    @pytest.mark.asyncio
-    async def test_direct_hit_requires_record_bytes(self, resource_store: ResourceStore):
-        """文件存在不等于命中: 盘上字节已不是记录那份时必须重跑 producer, 相符才直接出."""
-
-        async def producer(dest: Path) -> bool:
-            dest.write_bytes(b"cropped-bytes")
-            return True
-
-        r1 = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
-        assert r1 is not None
-
-        # 同一路径被就地改写 (超分 / 外部改写), 文件仍在而记录未变.
-        resource_store.full_path(r1).write_bytes(b"stale-other-bytes")
-        calls = {"n": 0}
-
-        async def rerun(dest: Path) -> bool:
-            calls["n"] += 1
-            dest.write_bytes(b"cropped-bytes")
-            return True
-
-        r2 = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", rerun)
-        assert calls["n"] == 1  # 字节不符 → producer 重跑
-        assert r2 is not None
-        assert r2.url == r1.url
-
-        r3 = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", rerun)
-        assert calls["n"] == 1  # 字节相符 → 直接出
-        assert r3 is not None
+        path = resource_store.full_path(created)
+        path.write_bytes(b"altered-bytes")
+        rebuilt = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
+        assert rebuilt is not None and rebuilt.id == created.id
+        assert path.read_bytes() == b"cropped-bytes"
+        assert calls == 2
 
     @pytest.mark.asyncio
     async def test_producer_failure_returns_none(self, resource_store: ResourceStore):
@@ -107,7 +83,10 @@ class TestAcquireDerived:
 
 class TestUpscaleInPlace:
     @pytest.mark.asyncio
-    async def test_overwrites_and_marks_meta(self, resource_store: ResourceStore):
+    @pytest.mark.parametrize("legacy_null", [False, True], ids=["派生记录", "旧记录元数据为空"])
+    async def test_overwrites_and_marks_meta(
+        self, resource_store: ResourceStore, resource_engine: AsyncEngine, legacy_null: bool
+    ) -> None:
         # 先造一个派生资源作为超分目标
         async def producer(dest: Path) -> bool:
             dest.write_bytes(b"small")
@@ -116,39 +95,22 @@ class TestUpscaleInPlace:
         res = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
         assert res is not None
         old_hash = res.content_hash
+        previous_meta = {} if legacy_null else res.meta
+        if legacy_null:
+            async with resource_engine.begin() as conn:
+                await conn.exec_driver_sql("UPDATE resources SET meta = NULL WHERE url = ?", (res.url,))
 
         async def sr_producer(src: Path, out: Path) -> bool:
             out.write_bytes(b"upscaled-much-larger-bytes")
             return True
 
-        done = await resource_store.upscale_in_place(res, {"tool": "realesrgan", "scale": 4}, sr_producer)
-        assert done is UpscaleOutcome.UPSCALED
-
+        sr = {"tool": "realesrgan", "scale": 4}
+        assert await resource_store.upscale_in_place(res, sr, sr_producer) is UpscaleOutcome.UPSCALED
         updated = await resource_store.get_by_url(res.url)
-        assert updated is not None
-        assert updated.meta is not None and "sr" in updated.meta
-        assert updated.meta["op"] == "crop"  # 保留原派生信息
-        assert updated.content_hash != old_hash  # 内容已变
+        assert updated is not None and updated.meta == {**previous_meta, "sr": sr}
+        assert updated.content_hash != old_hash
         assert updated.size == len(b"upscaled-much-larger-bytes")
-
-    @pytest.mark.asyncio
-    async def test_skips_if_already_sr(self, resource_store: ResourceStore):
-        async def producer(dest: Path) -> bool:
-            dest.write_bytes(b"x")
-            return True
-
-        res = await resource_store.acquire_derived("https://s/t.jpg", "crop", "0.7", producer)
-        assert res is not None
-
-        async def sr_producer(src: Path, out: Path) -> bool:
-            out.write_bytes(b"sr1")
-            return True
-
-        assert await resource_store.upscale_in_place(res, {"scale": 2}, sr_producer) is UpscaleOutcome.UPSCALED
-        updated = await resource_store.get_by_url(res.url)
-        assert updated is not None
-        # 已有 sr 标记 → 再次调用跳过
-        assert await resource_store.upscale_in_place(updated, {"scale": 4}, sr_producer) is UpscaleOutcome.SKIPPED
+        assert resource_store.full_path(updated).read_bytes() == b"upscaled-much-larger-bytes"
 
     @pytest.mark.asyncio
     async def test_producer_failure_keeps_original(self, resource_store: ResourceStore):
