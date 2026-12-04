@@ -8,10 +8,11 @@
 import asyncio
 import hashlib
 import re
-from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from shutil import copy2
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -21,11 +22,12 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..db.models import Resource
+from ..db.repos.base import acquire_write_lock
 from .file_type import detect_media_type, is_image_mime
 from .images import probe_size
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 
     from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -130,6 +132,76 @@ class UpscaleOutcome(StrEnum):
     FAILED = "failed"
 
 
+@dataclass
+class _ResourcePublication:
+    target: Path
+    staged: Path | None = None
+    backup: Path = field(init=False)
+    keep_backup: bool = False
+    _has_backup: bool = field(default=False, init=False)
+
+    def __post_init__(self) -> None:
+        self.backup = self.target.with_name(f"{self.target.name}.{uuid4().hex}.backup")
+
+    def prepare_backup(self) -> None:
+        if self.staged is None:
+            return
+        try:
+            self.backup.hardlink_to(self.target)
+        except FileNotFoundError:
+            return
+        except OSError:
+            copy2(self.target, self.backup)
+        self._has_backup = True
+
+    def publish(self) -> None:
+        if self.staged is not None:
+            self.staged.replace(self.target)
+        else:
+            with suppress(FileNotFoundError):
+                self.target.replace(self.backup)
+                self._has_backup = True
+
+    def restore(self) -> None:
+        if self._has_backup:
+            self.backup.replace(self.target)
+        elif self.staged is not None:
+            self.target.unlink(missing_ok=True)
+
+    def cleanup(self) -> None:
+        if not self.keep_backup:
+            self.backup.unlink(missing_ok=True)
+        if self.staged is not None:
+            self.staged.unlink(missing_ok=True)
+
+
+async def _finish_before_cancel(operation: Coroutine[object, object, None]) -> None:
+    task = asyncio.create_task(operation)
+    cancelled: asyncio.CancelledError | None = None
+    while True:
+        try:
+            await asyncio.shield(task)
+            break
+        except asyncio.CancelledError as exc:
+            if task.cancelled():
+                if cancelled is not None:
+                    raise cancelled from exc
+                raise
+            if cancelled is None:
+                cancelled = exc
+        except Exception as exc:
+            if cancelled is not None:
+                raise cancelled from exc
+            raise
+    if cancelled is not None:
+        raise cancelled
+
+
+def _record_snapshot(record: Resource | None) -> str | None:
+    # SQLite 读回的时间戳不带时区; 资源变更只比较路径与内容相关字段.
+    return record.model_dump_json(exclude={"downloaded_at"}) if record is not None else None
+
+
 class ResourceStore:
     def __init__(self, engine: AsyncEngine, base_dir: Path, *, write_lock: asyncio.Lock | None = None):
         self._engine = engine
@@ -209,6 +281,62 @@ class ResourceStore:
             await session.delete(record)
             await session.commit()
 
+    async def _publish_resource(
+        self, file: _ResourcePublication, *, url: str, previous: Resource | None, updated: Resource | None
+    ) -> Resource | None:
+        before = _record_snapshot(previous)
+        try:
+            if file.staged is not None:
+                await _finish_before_cancel(asyncio.to_thread(file.prepare_backup))
+            async with self._write_session() as session:
+                await acquire_write_lock(session)
+                current = (await session.exec(select(Resource).where(Resource.url == url))).first()
+                if _record_snapshot(current) != before:
+                    raise RuntimeError(f"资源发布前记录已变更: {url}")
+                if updated is None:
+                    assert current is not None
+                    await session.delete(current)
+                    current = None
+                elif current is None:
+                    current = updated
+                    session.add(current)
+                else:
+                    current.file_path = updated.file_path
+                    current.size = updated.size
+                    current.content_hash = updated.content_hash
+                    current.mime_type = updated.mime_type
+                    current.meta = updated.meta
+                    session.add(current)
+                await session.flush()
+                after = _record_snapshot(current)
+                file.publish()
+                await _finish_before_cancel(self._commit_publication(session, file, url, before, after))
+                return current
+        finally:
+            file.cleanup()
+
+    async def _commit_publication(
+        self, session: AsyncSession, file: _ResourcePublication, url: str, before: str | None, after: str | None
+    ) -> None:
+        try:
+            await session.commit()
+        except Exception, asyncio.CancelledError:
+            file.keep_backup = True
+            try:
+                await session.close()
+                observed = _record_snapshot(await self.get_by_url(url))
+                if observed != after:
+                    if observed != before:
+                        raise RuntimeError(f"资源发布后记录与提交前后均不一致: {url}")
+                    file.restore()
+            except Exception:
+                logger.exception("resource publication recovery failed", url=url, backup=str(file.backup))
+                raise
+            file.keep_backup = False
+            raise
+        finally:
+            await session.close()
+
     async def acquire(
         self,
         url: str,
@@ -254,12 +382,7 @@ class ResourceStore:
         dest = self._compute_path(url)
         dest.parent.mkdir(parents=True, exist_ok=True)
 
-        # 下载. 失败可能是站点拦下指纹 (403/406, 见 net/http.py 的轮换), 也可能是上游本来就没有图;
-        # 两种失败都不写资源记录, 这里给出资源层的告警, 与上游的请求级日志区分开.
-        #
-        # 临时文件按调用命名, 分块下载失败留下的残片只落在其中; 成功后原子改名到 dest, 失败只清理
-        # 临时文件, 不触碰 dest (dest 只由 URL 决定, 而这里已按 URL 串行, 改名不会被并发写覆盖).
-        # 临时文件保留原扩展名: download 的实现可能按扩展名决定写出的格式.
+        # 临时路径保留原扩展名, 供下载器识别输出格式.
         tmp = dest.with_name(f"{dest.stem}.{uuid4().hex}.part{dest.suffix}")
         try:
             if not await client.download(url, tmp, egress=egress, max_bytes=max_bytes):
@@ -269,26 +392,17 @@ class ResourceStore:
             if image_only and not is_image_mime(mime):
                 logger.warning("resource is not an image", url=url, mime=mime)
                 return None
-            tmp.replace(dest)
-        finally:
-            tmp.unlink(missing_ok=True)
-
-        size = dest.stat().st_size
-        content_hash = self._hash_file(dest)
-
-        # 写入记录.
-        async with self._write_session() as session:
             record = Resource(
                 url=url,
                 file_path=self._relative_path(dest),
-                content_hash=content_hash,
-                size=size,
+                content_hash=self._hash_file(tmp),
+                size=tmp.stat().st_size,
                 mime_type=mime,
             )
-            session.add(record)
-            await session.commit()
-
-        return dest
+            await self._publish_resource(_ResourcePublication(dest, tmp), url=url, previous=None, updated=record)
+            return dest
+        finally:
+            tmp.unlink(missing_ok=True)
 
     async def resolve_source(self, url: str, client: WebClient) -> ResolvedSource | None:
         """处理入口的源解析: 内部 URL 定位既有 Resource, 外部仅接受 http(s), 其余返回 None."""
@@ -359,37 +473,25 @@ class ResourceStore:
                 return existing
 
             dest.parent.mkdir(parents=True, exist_ok=True)
-            ok = await producer(dest)
-            if not ok or not dest.exists():
-                logger.warning("derived producer failed", src=src_url, op=op, args=args)
-                return None
-
-            size = dest.stat().st_size
-            mime = detect_media_type(dest)
-            content_hash = self._hash_file(dest)
-            meta = {"op": op, "src": src_url, "args": args}
-
-            async with self._write_session() as session:
-                if existing is not None:
-                    existing.file_path = self._relative_path(dest)
-                    existing.content_hash = content_hash
-                    existing.size = size
-                    existing.mime_type = mime
-                    existing.meta = meta
-                    session.add(existing)
-                    await session.commit()
-                    return existing
+            tmp = dest.with_name(f"{dest.stem}.{uuid4().hex}.part{dest.suffix}")
+            try:
+                ok = await producer(tmp)
+                if not ok or not tmp.exists():
+                    logger.warning("derived producer failed", src=src_url, op=op, args=args)
+                    return None
                 record = Resource(
                     url=locator,
                     file_path=self._relative_path(dest),
-                    content_hash=content_hash,
-                    size=size,
-                    mime_type=mime,
-                    meta=meta,
+                    content_hash=self._hash_file(tmp),
+                    size=tmp.stat().st_size,
+                    mime_type=detect_media_type(tmp),
+                    meta={"op": op, "src": src_url, "args": args},
                 )
-                session.add(record)
-                await session.commit()
-                return record
+                return await self._publish_resource(
+                    _ResourcePublication(dest, tmp), url=locator, previous=existing, updated=record
+                )
+            finally:
+                tmp.unlink(missing_ok=True)
 
     async def upscale_in_place(
         self,
@@ -401,13 +503,11 @@ class ResourceStore:
         记录 — 标记与内容因此不会永久不一致.
         """
         async with self._serialized(resource.url):
-            # 调用方的 Resource 可能已过期 (并发调用刚改过), 标记与哈希一律按锁内重读的行判定.
-            async with self._session() as session:
-                result = await session.exec(select(Resource).where(Resource.url == resource.url))
-                record = result.first()
+            # 调用方的 Resource 可能已过期, 标记与哈希按定位符锁内重读的记录判定.
+            record = await self.get_by_url(resource.url)
             if record is None:
                 return UpscaleOutcome.SKIPPED
-            src = self._base_dir / record.file_path
+            src = self.full_path(record)
             if not src.exists():
                 logger.warning("upscale source missing", url=record.url, path=str(src))
                 return UpscaleOutcome.SKIPPED
@@ -415,38 +515,33 @@ class ResourceStore:
             # 临时文件按调用命名: 同一路径的并发超分不共用半截文件.
             tmp = src.with_name(f"{src.stem}.{uuid4().hex}.sr_tmp{src.suffix}")
             try:
-                if record.meta and "sr" in record.meta and self._matches_record(src, record):
-                    return UpscaleOutcome.SKIPPED
-                ok = await producer(src, tmp)
+                try:
+                    if record.meta and "sr" in record.meta and self._matches_record(src, record):
+                        return UpscaleOutcome.SKIPPED
+                    ok = await producer(src, tmp)
+                except Exception as exc:
+                    logger.warning("upscale producer error", url=record.url, error=str(exc))
+                    return UpscaleOutcome.FAILED
                 if not ok or not tmp.exists():
                     logger.warning("upscale producer failed", url=record.url)
                     return UpscaleOutcome.FAILED
-                tmp.replace(src)
-            except Exception as exc:
+                updated = Resource(
+                    url=record.url,
+                    file_path=record.file_path,
+                    content_hash=self._hash_file(tmp),
+                    size=tmp.stat().st_size,
+                    mime_type=detect_media_type(tmp),
+                    meta={**(record.meta or {}), "sr": sr_args},
+                )
+                await self._publish_resource(
+                    _ResourcePublication(src, tmp), url=record.url, previous=record, updated=updated
+                )
+                return UpscaleOutcome.UPSCALED
+            except OSError as exc:
                 logger.warning("upscale in place error", url=record.url, error=str(exc))
                 return UpscaleOutcome.FAILED
             finally:
                 tmp.unlink(missing_ok=True)
-
-            # 原地替换后重新量取, 记入的就是盘上那份. 输出格式由超分配置决定, 媒体类型须一并重算.
-            size = src.stat().st_size
-            content_hash = self._hash_file(src)
-            mime = detect_media_type(src)
-            new_meta = dict(record.meta) if record.meta else {}
-            new_meta["sr"] = sr_args
-
-            async with self._write_session() as session:
-                result = await session.exec(select(Resource).where(Resource.url == record.url))
-                row = result.first()
-                if row is None:
-                    return UpscaleOutcome.SKIPPED
-                row.size = size
-                row.content_hash = content_hash
-                row.mime_type = mime
-                row.meta = new_meta
-                session.add(row)
-                await session.commit()
-            return UpscaleOutcome.UPSCALED
 
     async def acquire_first(self, urls: list[str], client: WebClient) -> AcquireResult:
         if not urls:
@@ -489,8 +584,9 @@ class ResourceStore:
             record = await self.get_by_url(url)
             if record is None:
                 return
-            self.full_path(record).unlink(missing_ok=True)
-            await self._delete_record(record)
+            await self._publish_resource(
+                _ResourcePublication(self.full_path(record)), url=url, previous=record, updated=None
+            )
 
     async def purge_unreferenced(self, live_urls: set[str], live_hashes: set[str]) -> int:
         # 存活: url 在 live_urls, 或 url_hash 在 live_hashes (内部相对 URL /api/resources/{hash}).
