@@ -137,6 +137,7 @@ def test_is_video_media_uses_scan_extensions(tmp_path: Path):
 
 
 SIZE_CASES = [
+    ("a.mp4", 0, 50, True, "empty regular file has a known size"),
     ("a.mp4", 10, 50, True, "below threshold"),
     ("a.mp4", 50, 50, False, "equal to threshold stays"),
     ("a.mp4", 51, 50, False, "above threshold"),
@@ -178,8 +179,12 @@ def test_is_undersized_video_broken_symlink_is_not_undersized(tmp_path: Path):
     assert is_undersized_video(link, 50) is False
 
 
-def test_is_undersized_video_stat_failure_is_not_undersized(tmp_path: Path):
-    assert is_undersized_video(tmp_path / "missing.mp4", 10) is False
+@pytest.mark.parametrize("exists", [False, True])
+def test_is_undersized_video_requires_a_regular_file(tmp_path: Path, exists: bool) -> None:
+    path = tmp_path / "directory.mp4"
+    if exists:
+        path.mkdir()
+    assert not is_undersized_video(path, 1_000_000)
 
 
 COMPANION_SUBTITLE_CASES = [

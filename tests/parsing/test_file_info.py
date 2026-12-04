@@ -130,7 +130,11 @@ CASES: list[object] = [
     _Case("ABC-123 4K.mp4", definition="4K", number="ABC-123"),
     _Case("ABC-123 1080p uncensored.mp4", mosaic="uncensored", definition="1080p", number="ABC-123"),
     # 帧率后缀仍识别分辨率
+    _Case("ABC-123.8K120.mp4", definition="8K", number="ABC-123"),
+    _Case("ABC-123.4k60.hevc.mp4", definition="4K", number="ABC-123"),
     _Case("ABC-123.1080p60.mp4", definition="1080p", number="ABC-123"),
+    _Case("ABC-123.1080p50.mp4", definition="1080p", number="ABC-123"),
+    _Case("ABC-123.1080p240.mp4", definition="1080p", number="ABC-123"),
     _Case("ABC-123.2160p30.mp4", definition="4K", number="ABC-123"),
     # 帧率 / 位深标记整段剥除: 尾段不得被无短横线素人规则吸成番号
     _Case("/media/ABC-123-60FPS-98T.mp4", number="ABC-123", content_type=ContentType.CENSORED),
@@ -157,6 +161,10 @@ CASES: list[object] = [
     _Case("SKYHD-172.mp4", number="SKYHD-172"),
     _Case("ABC-123.HDTV.mp4", number="ABC-123"),
     _Case("ABC-123.4KS.mp4", number="ABC-123"),
+    _Case("4k688.com@ABC-123.mp4", number="ABC-123"),
+    _Case("4k688.com@ABC-123.1080p.mp4", definition="1080p", number="ABC-123"),
+    _Case("ABC-123.8k688.mp4", number="ABC-123"),
+    _Case("ABC-123.1080p600.mp4", number="ABC-123"),
     _Case("ABC-2160.mp4"),
     _Case("ABC-123.1080.mp4", number="ABC-123"),
     # 带 p 的分辨率片段整段剥除, 数字不并入番号

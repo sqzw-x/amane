@@ -364,6 +364,7 @@ class MediaFileUpdates(TypedDict, total=False):
     codec: str | None
     status: MediaFileStatus
     metadata_id: int | None
+    definition: str | None
     has_external_subtitle: bool
 
 

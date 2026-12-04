@@ -15,12 +15,14 @@ from ..events import EventBus, EventType
 from ..handlers._common import refresh_external_subtitle, register_media_file, scan_library
 from ..handlers.models import ScrapePayload
 from ..library import LibraryFileKind, LibraryScan
+from ..library.rules import POINTER_EXTENSIONS
 from ..parsing import parse_file_info
 from ..utils.path import is_descendant, path_is_under
 from .clouddrive import CloudDriveChange, CloudDriveRoute, local_for, match_route
 from .watcher import FileWatcher
 
 if TYPE_CHECKING:
+    from ..db.repo_types import MediaFileUpdates
     from ..db.repository import Repository
 
 logger = structlog.get_logger()
@@ -515,7 +517,10 @@ class WatcherService:
 
         assert media.id is not None
         library = await self._repo.get_library(library_id)
-        updated = await self._repo.update_media_file(media.id, path=dest_str)
+        updates: MediaFileUpdates = {"path": dest_str}
+        if dest.suffix.lower() in POINTER_EXTENSIONS:
+            updates["size"] = None
+        updated = await self._repo.update_media_file(media.id, **updates)
         if updated is not None and library is not None:
             await refresh_external_subtitle(self._repo, updated, library)
         logger.info("file path updated", src=src_str, dest=dest_str, media_file_id=media.id)

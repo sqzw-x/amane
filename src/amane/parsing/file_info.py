@@ -252,19 +252,20 @@ CONTENT_TYPE_VALUES: tuple[ContentType, ...] = tuple(ContentType)
 # 分辨率: 元组顺序即优先级, 同一档可有多条写法 (SD / 576P / 480P 同为 480, HD 与 720P 同为 720;
 # 576P 是 PAL 标清, 与 480P 同档). 档位名沿用已有词汇, 数字写法与 K 写法共存.
 # 匹配作用于 _normalize_markers 之后的 basename:
-# - 数字标记允许紧跟帧率 (1080p60); K/p 后不得再接字母 (4KS / HDTV 不命中)
+# - K/p 标记仅接受常见整数帧率后缀, 避免把域名中的数字段识别为帧率
 # - HD/SD 不得是番号前缀: HD-123 / HD_123 (下划线归一成点后同形) 不命中
+_DEFINITION_FPS_SUFFIX = r"(?:23|24|25|29|30|48|50|59|60|100|120|144|240)?"
 _DEFINITION_MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("8K", re.compile(r"\b8K(?:\d+)?\b")),
-    ("8K", re.compile(r"\b4320P(?:\d+)?\b")),
-    ("4K", re.compile(r"\b4K(?:\d+)?\b")),
-    ("4K", re.compile(r"\b2160P(?:\d+)?\b")),
-    ("1440p", re.compile(r"\b1440P(?:\d+)?\b")),
-    ("1080p", re.compile(r"\b1080P(?:\d+)?\b")),
-    ("720p", re.compile(r"\b720P(?:\d+)?\b")),
+    ("8K", re.compile(rf"\b8K{_DEFINITION_FPS_SUFFIX}\b")),
+    ("8K", re.compile(rf"\b4320P{_DEFINITION_FPS_SUFFIX}\b")),
+    ("4K", re.compile(rf"\b4K{_DEFINITION_FPS_SUFFIX}\b")),
+    ("4K", re.compile(rf"\b2160P{_DEFINITION_FPS_SUFFIX}\b")),
+    ("1440p", re.compile(rf"\b1440P{_DEFINITION_FPS_SUFFIX}\b")),
+    ("1080p", re.compile(rf"\b1080P{_DEFINITION_FPS_SUFFIX}\b")),
+    ("720p", re.compile(rf"\b720P{_DEFINITION_FPS_SUFFIX}\b")),
     ("720p", re.compile(r"\bHD\b(?![.-]\d)")),
-    ("480p", re.compile(r"\b480P(?:\d+)?\b")),
-    ("480p", re.compile(r"\b576P(?:\d+)?\b")),
+    ("480p", re.compile(rf"\b480P{_DEFINITION_FPS_SUFFIX}\b")),
+    ("480p", re.compile(rf"\b576P{_DEFINITION_FPS_SUFFIX}\b")),
     ("480p", re.compile(r"\bSD\b(?![.-]\d)")),
 )
 DEFINITION_VALUES: tuple[str, ...] = tuple(dict.fromkeys(value for value, _ in _DEFINITION_MARKERS))
