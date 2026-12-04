@@ -131,7 +131,8 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
     engine = await create_async_engine_from_path(cold.db_path, policy=db_log_policy)
     # 向量 sidecar, 不纳入 Alembic; 删除该文件即清空索引. 惰性建立连接, 未使用语义检索时不创建文件.
     embeddings = EmbeddingStore(cold.data_dir / "embeddings.db")
-    repo = Repository(engine, embeddings=embeddings)
+    write_lock = asyncio.Lock()
+    repo = Repository(engine, embeddings=embeddings, write_lock=write_lock)
 
     # 会话级只读引擎, 不纳入 Alembic; dsn 变更经 _rebuild() 重建
     r18_db = build_r18_db(hot.r18)
@@ -149,7 +150,7 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
     http_client = stack.http_client
     factory = stack.factory
 
-    resource_store = ResourceStore(engine=engine, base_dir=cold.data_dir / "resources")
+    resource_store = ResourceStore(engine=engine, base_dir=cold.data_dir / "resources", write_lock=write_lock)
 
     # 独立 SQLite, 不纳入 Alembic; 删除文件即清空. 惰性建连.
     translation_cache = TranslationCache(cold.data_dir / "translations.db")

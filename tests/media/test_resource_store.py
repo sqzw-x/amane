@@ -625,13 +625,10 @@ class TestUnscaledSize:
 
 
 class TestExtrafanartConcurrency:
-    """剧照按站点整批下载, 每张写完都要借连接落记录; 不设上限时一个站点就能占满连接池."""
-
     @pytest.mark.asyncio
     async def test_bounds_inflight_downloads(
         self, resource_store: ResourceStore, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """在途下载数不超过上限: 并发度即连接占用的上界, 同进程的整理不必排队等连接."""
         client = AsyncMock()
         client.resolve_final_url = AsyncMock(side_effect=lambda url, **_: url)
         inflight = 0

@@ -28,7 +28,7 @@ class SchedulesRepoMixin(RepositoryMixinBase):
         enabled: bool = True,
         next_run: datetime | None = None,
     ) -> Schedule:
-        async with self._session() as session:
+        async with self._write_session() as session:
             schedule = Schedule(
                 name=name,
                 cron=cron,
@@ -43,7 +43,7 @@ class SchedulesRepoMixin(RepositoryMixinBase):
             return schedule
 
     async def update_schedule(self, schedule_id: int, **updates: Unpack[ScheduleUpdates]) -> Schedule | None:
-        async with self._session() as session:
+        async with self._write_session() as session:
             schedule = await session.get(Schedule, schedule_id)
             if schedule is None:
                 return None
@@ -68,7 +68,7 @@ class SchedulesRepoMixin(RepositoryMixinBase):
             return schedule
 
     async def delete_schedule(self, schedule_id: int) -> bool:
-        async with self._session() as session:
+        async with self._write_session() as session:
             schedule = await session.get(Schedule, schedule_id)
             if schedule is None:
                 return False

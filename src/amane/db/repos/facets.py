@@ -250,7 +250,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         self, kind: FacetKind, facet_ids: Sequence[int], is_favorite: bool
     ) -> FacetBatchResult:
         """整体赋值一批分类的收藏位, 单个事务; 分类不支持收藏抛 ``ValueError``."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             result = await set_facets_favorite(session, kind, facet_ids, is_favorite)
             await session.commit()
@@ -360,7 +360,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         """
         if actor.id is None:
             return None
-        async with self._session() as session:
+        async with self._write_session() as session:
             db = await session.get(Actor, actor.id)
             if db is None:
                 return None
@@ -389,7 +389,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
 
     async def add_actor_alias(self, actor_id: int, name: str) -> bool:
         """幂等追加单个别名行; 演员不存在 / 空名 / 与展示名相同 / 已存在 → False."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             actor = await session.get(Actor, actor_id)
             if actor is None:
                 return False
@@ -400,7 +400,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
 
     async def remove_actor_alias(self, actor_id: int, name: str) -> bool:
         """删除单个别名行; 演员不存在 / 行不存在 → False."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             if await session.get(Actor, actor_id) is None:
                 return False
             ok = await remove_one_actor_alias(session, actor_id, name)
@@ -415,7 +415,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
 
         写入策略见 ``WriteMode``; 手动调用点须显式传 ``MANUAL``.
         """
-        async with self._session() as session:
+        async with self._write_session() as session:
             actor = await session.get(Actor, actor_id)
             if actor is None:
                 return None
@@ -441,7 +441,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
 
     async def set_actor_locks(self, actor_id: int, fields: Collection[ActorField]) -> Actor | None:
         """整体替换锁定字段集合, 不修改 ``updated_at``. 不存在返回 None."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             actor = await session.get(Actor, actor_id)
             if actor is None:
                 return None
@@ -454,7 +454,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
 
     async def clear_actor_person(self, actor_id: int) -> Actor | None:
         """清空人物档案并解除全部锁 (保留 ``name`` / ``gender``). 不存在返回 None."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             actor = await session.get(Actor, actor_id)
             if actor is None:
                 return None
@@ -468,7 +468,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         ids = unique_ids(actor_ids)
         if not ids:
             return 0, 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             actors = (await session.exec(select(Actor).where(col(Actor.id).in_(ids)))).all()
             for actor in actors:
                 await _apply_actor_updates(session, actor, {"gender": gender}, mode=WriteMode.MANUAL)
@@ -480,7 +480,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         ids = unique_ids(actor_ids)
         if not ids:
             return 0, 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             actors = (await session.exec(select(Actor).where(col(Actor.id).in_(ids)))).all()
             for actor in actors:
                 await _clear_person_fields(session, actor)
@@ -493,7 +493,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
 
         冲突判定与写入同处一个写事务: 并发同名改名不会双双通过判定后撞唯一索引.
         """
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             if kind in LINK_FACETS:
                 item = await rename_link_facet(session, LINK_FACETS[kind], facet_id, new_name)
@@ -512,7 +512,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         if target_id in source_id_set:
             raise ValueError("合并目标不能是来源之一")
 
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             if kind in LINK_FACETS:
                 item = await merge_link_facets(session, LINK_FACETS[kind], target_id, source_id_set)
@@ -537,7 +537,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         ids = unique_ids(facet_ids)
         if not ids:
             return 0, 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             if kind == FacetKind.USER_TAG:
                 tags = list((await session.exec(select(UserTag).where(col(UserTag.id).in_(ids)))).all())
@@ -574,7 +574,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         if not ids:
             return 0, 0
         deleted = 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             for chunk in chunks(ids):
                 rows = (
                     await session.exec(
@@ -601,7 +601,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         unique = list(dict.fromkeys(names))
         if not unique:
             return [], 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             try:
                 tags, created = await _ensure_user_tags_once(session, unique)
@@ -614,7 +614,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
             return tags, created
 
     async def update_user_tag(self, user_tag_id: int, **updates: Unpack[UserTagUpdates]) -> UserTag | None:
-        async with self._session() as session:
+        async with self._write_session() as session:
             tag = await session.get(UserTag, user_tag_id)
             if tag is None:
                 return None
@@ -656,7 +656,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         action: UserTagLinkAction,
     ) -> UserTagLinkResult:
         """把一组用户标签应用到一组影片; 标签与条目的判定和写入同处一个写事务."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             result = await apply_user_tags_to_metadata(session, ids, user_tag_ids, action)
             await session.commit()
@@ -693,7 +693,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         卸载只按名查找; 挂载在没有命中任何实体时同样不建标签 — 请求既然什么都没匹配到, 就不该
         在标签表里留下需要人工清理的零计数行.
         """
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             entity_ids = unique_ids(ids)
             apply = apply_user_tags_to_metadata if scope == "metadata" else apply_user_tags_to_actors
@@ -717,7 +717,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
         action: UserTagLinkAction,
     ) -> UserTagLinkResult:
         """把一组用户标签应用到一组演员; 标签与条目的判定和写入同处一个写事务."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             result = await apply_user_tags_to_actors(session, ids, user_tag_ids, action)
             await session.commit()
@@ -734,7 +734,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
             return list(result.all())
 
     async def create_comment(self, metadata_id: int, body: str) -> Comment | None:
-        async with self._session() as session:
+        async with self._write_session() as session:
             if await session.get(Metadata, metadata_id) is None:
                 return None
             # 两个时间列取同一个值: ``updated_at`` 晚于 ``created_at`` 是正文被编辑过的唯一依据.
@@ -747,7 +747,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
 
     async def update_comment(self, comment_id: int, **updates: Unpack[CommentUpdates]) -> Comment | None:
         """正文与库中一致时不写库, ``updated_at`` 保持原值."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             comment = await session.get(Comment, comment_id)
             if comment is None:
                 return None
@@ -760,7 +760,7 @@ class FacetsRepoMixin(RepositoryMixinBase):
             return comment
 
     async def delete_comment(self, comment_id: int) -> bool:
-        async with self._session() as session:
+        async with self._write_session() as session:
             comment = await session.get(Comment, comment_id)
             if comment is None:
                 return False

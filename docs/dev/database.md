@@ -24,9 +24,9 @@ r18 库由项目导入 / 管理但 schema 不受我们控制, **不能纳入 Ale
 
 这类写入读取前统一经 `src/amane/db/repos/base.py::acquire_write_lock` 取得写锁 (条目的 upsert / update / merge、分类治理、用户标签挂载、整理侧 `MediaFile.path` 的改路径); 事务由 Repo 公开方法提交, `src/amane/db/repos/facet_helpers.py` 内的 helper 不提交. 也可写成带源状态谓词的单条 UPDATE 并检查命中行数 (任务状态迁移, 见 `src/amane/db/repos/tasks.py`).
 
-- 写锁是库级的, 从取得写锁到提交之间其它写入被阻塞. 临界区内不允许出现联网或磁盘等待, 否则全库写入一并被拖住.
+- Repository 与 ResourceStore 共用主库写入锁. 纯读使用 `_session()`, 写入及同一事务内的读取使用 `_write_session()`. 写会话先排队再借连接, 关闭后释放锁. 联网、资源生成和内容校验在锁外, 正式路径只在取得 SQLite 写锁后变更.
 - 临界区内的查询也须收敛: 条目写入所需的分类规则按本行候选名一次读出 (候选名含别名表解析出的展示名, 见 [data-model.md](data-model.md)「分类索引」), 不读整张规则表 — 规则表规模由用户决定, 全表读会线性拉长千次写入的持锁时间.
-- 写事务内不得再借连接: 会话已从池里取走一条, 事务内另开会话 (`set_media_hook` 之类会回查库的钩子) 让单次写入同时占两条, 并发写入互相等对方的第二条, 池耗尽后按 pool_timeout 超时. 这类钩子一律放在会话退出之后调用. 成批的并发写入同样受此约束: 池只有 5+10 条, 一个任务的并发度须自设上限 (`media/resource_store.py::ResourceStore.acquire_extrafanart`), 否则写锁等待期间连接全被该任务占住, 同进程的其它写入排队超时.
+- 写事务内不得再借连接或嵌套写会话. 需要查询或写入的通知须在会话退出后调用.
 - 会话在进入该调用之前不得已有未结束的数据库事务, 否则 `BEGIN IMMEDIATE` 失败.
 - 该写法依赖驱动不自行发出 `BEGIN`; 驱动或方言改为显式发出时失效.
 - 番号比较一律经 `src/amane/db/models.py::metadata_number_predicate`, 才能命中 `ix_metadata_number`.
@@ -34,7 +34,7 @@ r18 库由项目导入 / 管理但 schema 不受我们控制, **不能纳入 Ale
 
 连接级 PRAGMA (WAL / `synchronous=NORMAL` / `busy_timeout` / 外键) 只能在 `db/engine.py` 的连接钩子里逐连接下发, 别处另开业务引擎会退回驱动默认. 写锁被占用时连接等待至多 `busy_timeout` 才报 `database is locked`, 临界区短于该值即不失败. `synchronous=NORMAL` 的取舍限于 WAL 已开启: 掉电丢最近若干已提交事务而不损坏库, 换掉逐笔 fsync 拉长的持锁时间.
 
-任务入队在 SQLite 写锁内判定互斥并分配 id; 创建与重试先执行 `BEGIN IMMEDIATE`, 后继复用父完成 UPDATE 的事务. 进程内仍按 Repository 串行化, 见 [task-system.md](task-system.md).
+任务入队在 SQLite 写锁内判定互斥并分配 id. 创建与重试先执行 `BEGIN IMMEDIATE`, 后继复用父完成 UPDATE 的事务.
 
 ## 启动期自动迁移与安全网
 

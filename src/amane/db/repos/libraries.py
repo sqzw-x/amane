@@ -104,12 +104,13 @@ class LibrariesRepoMixin(RepositoryMixinBase):
         nfo_template = _path_template_or_none(nfo_template)
         trailer_template = _path_template_or_none(trailer_template)
         subtitle_template = _path_template_or_none(subtitle_template)
-        async with self._session() as session:
+        path = str(resolved_path(path))
+        async with self._write_session() as session:
             if cloud_path is not None:
                 await _reject_overlapping_cloud_path(session, cloud_path)
             lib = Library(
                 name=name,
-                path=str(resolved_path(path)),
+                path=path,
                 automation=automation,
                 auto_organize=auto_organize,
                 ingest=ingest,
@@ -176,7 +177,7 @@ class LibrariesRepoMixin(RepositoryMixinBase):
 
     async def delete_library(self, library_id: int) -> int:
         """须同时删除归属 MediaFile, 否则留下悬空非空 FK. 返回被级联删除的文件数."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             lib = await session.get(Library, library_id)
             if lib is None:
                 return 0
@@ -192,7 +193,9 @@ class LibrariesRepoMixin(RepositoryMixinBase):
             return len(media_files)
 
     async def update_library(self, library_id: int, **updates: Unpack[LibraryUpdates]) -> Library | None:
-        async with self._session() as session:
+        path = updates.get("path")
+        canonical_path = str(resolved_path(path)) if path is not None else None
+        async with self._write_session() as session:
             lib = await session.get(Library, library_id)
             if lib is None:
                 return None
@@ -201,8 +204,8 @@ class LibrariesRepoMixin(RepositoryMixinBase):
                 lib.name = updates["name"]
             # 值未变时不改写形式: 老库的库路径可能还没解析为真实路径, 而索引行都是与它同一形式的写法,
             # 仅仅重新保存一次就把库根换成另一种写法, 会把同一个文件算成两条索引.
-            if "path" in updates and updates["path"] != lib.path:
-                lib.path = str(resolved_path(updates["path"]))
+            if canonical_path is not None and path != lib.path:
+                lib.path = canonical_path
             if "automation" in updates:
                 lib.automation = updates["automation"]
             if "auto_organize" in updates:

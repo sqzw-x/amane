@@ -457,7 +457,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         """
         fields = _normalize_text_fields(kwargs)
         changed = False
-        async with self._session() as session:
+        async with self._write_session() as session:
             # pysqlite 只在 DML 之前发出 BEGIN, 查号落在事务之外时并发同号写入会双双判定为「无行」,
             # 后者在插入时违反 ix_metadata_number. 手工取得写锁后判定与写入同处一个事务.
             await acquire_write_lock(session)
@@ -512,7 +512,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
     ) -> Metadata | None:
         """不存在返回 None; 写入策略见 WriteMode."""
         updates = _normalize_text_fields(updates)
-        async with self._session() as session:
+        async with self._write_session() as session:
             # 读改写须同事务: 锁定集合合并、投影重建都依据本次读到的值, 见 docs/dev/database.md.
             await acquire_write_lock(session)
             metadata = await session.get(Metadata, metadata_id)
@@ -592,7 +592,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         if not source_id_list:
             raise ValueError("未提供要合并的影片")
 
-        async with self._session() as session:
+        async with self._write_session() as session:
             # 来源判定、raw 合并与关联迁移同处一个写事务: 否则会按旧快照整体写回 raw.
             await acquire_write_lock(session)
             target = await session.get(Metadata, target_id)
@@ -648,7 +648,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
 
     async def set_metadata_locks(self, metadata_id: int, fields: Collection[MetadataField]) -> Metadata | None:
         """整体替换锁定字段集合, 不修改 ``updated_at``. 不存在返回 None."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             metadata = await session.get(Metadata, metadata_id)
             if metadata is None:
                 return None
@@ -661,7 +661,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
 
     async def delete_metadata(self, metadata_id: int) -> bool:
         """级联见 ``cascade_delete_metadata``. 不存在返回 False."""
-        async with self._session() as session:
+        async with self._write_session() as session:
             metadata = await session.get(Metadata, metadata_id)
             if metadata is None:
                 return False
@@ -673,7 +673,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
     async def batch_delete_metadata(self, ids: list[int]) -> tuple[int, int]:
         """级联与 :meth:`delete_metadata` 一致, 单个事务. 不存在的 id 计入 missing."""
         removed: list[int] = []
-        async with self._session() as session:
+        async with self._write_session() as session:
             missing = 0
             for metadata_id in unique_ids(ids):
                 metadata = await session.get(Metadata, metadata_id)

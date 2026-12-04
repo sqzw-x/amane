@@ -21,6 +21,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..db.models import Resource
+from ..db.repos.base import acquire_write_lock
 from .file_type import detect_media_type, is_image_mime
 from .images import probe_size
 
@@ -36,8 +37,6 @@ logger = structlog.get_logger()
 
 RESOURCE_URL_PREFIX = "/api/resources"
 
-# 剧照按站点整批下载, 每张写回记录都要借一条连接. 不设上限时一个几十张的站点会占满连接池
-# (默认 5 + 10), 同进程的整理 / 刮削随后在取连接这一步排队超时. 见 docs/dev/database.md.
 EXTRAFANART_CONCURRENCY = 4
 
 # 上游把已下架资源重定向到 200 的占位图 (DMM 的 now_printing, up-timely 的 noimage) 时不能算获取成功:
@@ -133,8 +132,9 @@ class UpscaleOutcome(StrEnum):
 
 
 class ResourceStore:
-    def __init__(self, engine: AsyncEngine, base_dir: Path):
+    def __init__(self, engine: AsyncEngine, base_dir: Path, *, write_lock: asyncio.Lock | None = None):
         self._engine = engine
+        self._write_lock = write_lock if write_lock is not None else asyncio.Lock()
         self._base_dir = base_dir
         self._guards: dict[str, _LockEntry] = {}
         self._guards_lock = asyncio.Lock()
@@ -142,6 +142,13 @@ class ResourceStore:
 
     def _session(self) -> AsyncSession:
         return AsyncSession(self._engine, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def _write_session(self) -> AsyncGenerator[AsyncSession]:
+        async with self._write_lock, self._session() as session:
+            # 排队等待期间必须保留正式路径, 包括其他连接占有 SQLite 写锁的情况.
+            await acquire_write_lock(session)
+            yield session
 
     @asynccontextmanager
     async def _serialized(self, locator: str) -> AsyncGenerator[None]:
@@ -180,22 +187,30 @@ class ResourceStore:
         return self._base_dir.parent
 
     async def resolve(self, url: str) -> Path | None:
-        async with self._session() as session:
-            stmt = select(Resource).where(Resource.url == url)
-            result = await session.exec(stmt)
-            record = result.first()
-            if record is None:
-                return None
-
-            full_path = self._base_dir / record.file_path
-            if not full_path.exists():
-                # 文件丢失则删除记录.
-                logger.warning("resource file missing, invalidating record", url=url, path=str(full_path))
-                await session.delete(record)
-                await session.commit()
-                return None
-
+        record = await self.get_by_url(url)
+        if record is None:
+            return None
+        full_path = self.full_path(record)
+        if full_path.exists():
             return full_path
+        async with self._serialized(url):
+            return await self._resolve_locked(url)
+
+    async def _resolve_locked(self, url: str) -> Path | None:
+        record = await self.get_by_url(url)
+        if record is None:
+            return None
+        full_path = self.full_path(record)
+        if full_path.exists():
+            return full_path
+        logger.warning("resource file missing, invalidating record", url=url, path=str(full_path))
+        await self._delete_record(record)
+        return None
+
+    async def _delete_record(self, record: Resource) -> None:
+        async with self._write_session() as session:
+            await session.delete(record)
+            await session.commit()
 
     async def acquire(
         self,
@@ -229,7 +244,7 @@ class ResourceStore:
         image_only: bool,
     ) -> Path | None:
         # 缓存命中且文件存在则直出. 判据是记录 + 文件存在, 不看哈希: 超分是就地覆盖, 哈希每次都会变.
-        cached = await self.resolve(url)
+        cached = await self._resolve_locked(url)
         if cached:
             return cached
 
@@ -245,8 +260,7 @@ class ResourceStore:
         # 下载. 失败可能是站点拦下指纹 (403/406, 见 net/http.py 的轮换), 也可能是上游本来就没有图;
         # 两种失败都不写资源记录, 这里给出资源层的告警, 与上游的请求级日志区分开.
         #
-        # 临时文件按调用命名, 分块下载失败留下的残片只落在其中; 成功后原子改名到 dest, 失败只清理
-        # 临时文件, 不触碰 dest (dest 只由 URL 决定, 而这里已按 URL 串行, 改名不会被并发写覆盖).
+        # 下载只写临时文件, 取得写入资格后才替换正式路径.
         # 临时文件保留原扩展名: download 的实现可能按扩展名决定写出的格式.
         tmp = dest.with_name(f"{dest.stem}.{uuid4().hex}.part{dest.suffix}")
         try:
@@ -257,26 +271,21 @@ class ResourceStore:
             if image_only and not is_image_mime(mime):
                 logger.warning("resource is not an image", url=url, mime=mime)
                 return None
-            tmp.replace(dest)
-        finally:
-            tmp.unlink(missing_ok=True)
-
-        size = dest.stat().st_size
-        content_hash = self._hash_file(dest)
-
-        # 写入记录.
-        async with self._session() as session:
             record = Resource(
                 url=url,
                 file_path=self._relative_path(dest),
-                content_hash=content_hash,
-                size=size,
+                content_hash=self._hash_file(tmp),
+                size=tmp.stat().st_size,
                 mime_type=mime,
             )
-            session.add(record)
-            await session.commit()
-
-        return dest
+            async with self._write_session() as session:
+                session.add(record)
+                await session.flush()
+                tmp.replace(dest)
+                await session.commit()
+            return dest
+        finally:
+            tmp.unlink(missing_ok=True)
 
     async def resolve_source(self, url: str, client: WebClient) -> ResolvedSource | None:
         """处理入口的源解析: 内部 URL 定位既有 Resource, 外部仅接受 http(s), 其余返回 None."""
@@ -347,37 +356,27 @@ class ResourceStore:
                 return existing
 
             dest.parent.mkdir(parents=True, exist_ok=True)
-            ok = await producer(dest)
-            if not ok or not dest.exists():
-                logger.warning("derived producer failed", src=src_url, op=op, args=args)
-                return None
+            tmp = dest.with_name(f"{dest.stem}.{uuid4().hex}.part{dest.suffix}")
+            try:
+                if not await producer(tmp) or not tmp.exists():
+                    logger.warning("derived producer failed", src=src_url, op=op, args=args)
+                    return None
 
-            size = dest.stat().st_size
-            mime = detect_media_type(dest)
-            content_hash = self._hash_file(dest)
-            meta = {"op": op, "src": src_url, "args": args}
-
-            async with self._session() as session:
-                if existing is not None:
-                    existing.file_path = self._relative_path(dest)
-                    existing.content_hash = content_hash
-                    existing.size = size
-                    existing.mime_type = mime
-                    existing.meta = meta
-                    session.add(existing)
+                file_path = self._relative_path(dest)
+                record = existing if existing is not None else Resource(url=locator, file_path=file_path)
+                record.file_path = file_path
+                record.size = tmp.stat().st_size
+                record.mime_type = detect_media_type(tmp)
+                record.content_hash = self._hash_file(tmp)
+                record.meta = {"op": op, "src": src_url, "args": args}
+                async with self._write_session() as session:
+                    session.add(record)
+                    await session.flush()
+                    tmp.replace(dest)
                     await session.commit()
-                    return existing
-                record = Resource(
-                    url=locator,
-                    file_path=self._relative_path(dest),
-                    content_hash=content_hash,
-                    size=size,
-                    mime_type=mime,
-                    meta=meta,
-                )
-                session.add(record)
-                await session.commit()
                 return record
+            finally:
+                tmp.unlink(missing_ok=True)
 
     async def upscale_in_place(
         self,
@@ -403,38 +402,42 @@ class ResourceStore:
             # 临时文件按调用命名: 同一路径的并发超分不共用半截文件.
             tmp = src.with_name(f"{src.stem}.{uuid4().hex}.sr_tmp{src.suffix}")
             try:
-                if record.meta and "sr" in record.meta and self._matches_record(src, record):
-                    return UpscaleOutcome.SKIPPED
-                ok = await producer(src, tmp)
+                try:
+                    if record.meta and "sr" in record.meta and self._matches_record(src, record):
+                        return UpscaleOutcome.SKIPPED
+                    ok = await producer(src, tmp)
+                except Exception as exc:
+                    logger.warning("upscale in place error", url=record.url, error=str(exc))
+                    return UpscaleOutcome.FAILED
                 if not ok or not tmp.exists():
                     logger.warning("upscale producer failed", url=record.url)
                     return UpscaleOutcome.FAILED
-                tmp.replace(src)
-            except Exception as exc:
-                logger.warning("upscale in place error", url=record.url, error=str(exc))
-                return UpscaleOutcome.FAILED
+
+                # 输出格式由超分配置决定, 在写入排队前量取暂存产物.
+                size = tmp.stat().st_size
+                content_hash = self._hash_file(tmp)
+                mime = detect_media_type(tmp)
+                new_meta = {**(record.meta or {}), "sr": sr_args}
+                async with self._write_session() as session:
+                    result = await session.exec(select(Resource).where(Resource.url == record.url))
+                    row = result.first()
+                    if row is None:
+                        return UpscaleOutcome.SKIPPED
+                    row.size = size
+                    row.content_hash = content_hash
+                    row.mime_type = mime
+                    row.meta = new_meta
+                    session.add(row)
+                    await session.flush()
+                    try:
+                        tmp.replace(src)
+                    except OSError as exc:
+                        logger.warning("upscale in place error", url=record.url, error=str(exc))
+                        return UpscaleOutcome.FAILED
+                    await session.commit()
+                return UpscaleOutcome.UPSCALED
             finally:
                 tmp.unlink(missing_ok=True)
-
-            # 原地替换后重新量取, 记入的就是盘上那份. 输出格式由超分配置决定, 媒体类型须一并重算.
-            size = src.stat().st_size
-            content_hash = self._hash_file(src)
-            mime = detect_media_type(src)
-            new_meta = dict(record.meta) if record.meta else {}
-            new_meta["sr"] = sr_args
-
-            async with self._session() as session:
-                result = await session.exec(select(Resource).where(Resource.url == record.url))
-                row = result.first()
-                if row is None:
-                    return UpscaleOutcome.SKIPPED
-                row.size = size
-                row.content_hash = content_hash
-                row.mime_type = mime
-                row.meta = new_meta
-                session.add(row)
-                await session.commit()
-            return UpscaleOutcome.UPSCALED
 
     async def acquire_first(self, urls: list[str], client: WebClient) -> AcquireResult:
         if not urls:
@@ -473,18 +476,13 @@ class ResourceStore:
             return await self.acquire(url, client)
 
     async def invalidate(self, url: str) -> None:
-        async with self._session() as session:
-            stmt = select(Resource).where(Resource.url == url)
-            result = await session.exec(stmt)
-            record = result.first()
+        async with self._serialized(url), self._write_session() as session:
+            record = (await session.exec(select(Resource).where(Resource.url == url))).first()
             if record is None:
                 return
-
-            full_path = self._base_dir / record.file_path
-            if full_path.exists():
-                full_path.unlink()
-
             await session.delete(record)
+            await session.flush()
+            self.full_path(record).unlink(missing_ok=True)
             await session.commit()
 
     async def purge_unreferenced(self, live_urls: set[str], live_hashes: set[str]) -> int:

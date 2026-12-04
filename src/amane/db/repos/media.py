@@ -53,7 +53,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         path = updates.get("path")
         if path is not None:
             updates["path"] = nfc_path(path)
-        async with self._session() as session:
+        async with self._write_session() as session:
             media = MediaFile(library_id=library_id, **updates)
             _apply_path_phase(media)
             session.add(media)
@@ -193,7 +193,7 @@ class MediaRepoMixin(RepositoryMixinBase):
             return result.one() or 0
 
     async def update_media_file(self, media_id: int, **updates: Unpack[MediaFileUpdates]) -> MediaFile | None:
-        async with self._session() as session:
+        async with self._write_session() as session:
             media = await session.get(MediaFile, media_id)
             if media is None:
                 return None
@@ -232,7 +232,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         整个整理因此失败. 见 docs/dev/database.md.
         """
         target = nfc_path(path)
-        async with self._session() as session:
+        async with self._write_session() as session:
             await acquire_write_lock(session)
             result = await session.exec(select(MediaFile).where(col(MediaFile.path) == target))
             existing = result.first()
@@ -250,7 +250,7 @@ class MediaRepoMixin(RepositoryMixinBase):
             return MediaFilePathWrite(updated=media, occupant=None)
 
     async def delete_media_file(self, media_id: int) -> bool:
-        async with self._session() as session:
+        async with self._write_session() as session:
             media = await session.get(MediaFile, media_id)
             if media is None:
                 return False
@@ -264,7 +264,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         if not ids:
             return 0, 0
         deleted = 0
-        async with self._session() as session:
+        async with self._write_session() as session:
             for chunk in chunks(ids):
                 result = await session.exec(sqla_delete(MediaFile).where(col(MediaFile.id).in_(chunk)))
                 deleted += result.rowcount or 0
