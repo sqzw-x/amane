@@ -1302,6 +1302,7 @@ export const Body_install_pluginSchema = {
             anyOf: [
                 {
                     type: 'string',
+                    format: 'binary',
                     contentMediaType: 'application/octet-stream'
                 },
                 {
