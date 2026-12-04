@@ -1,0 +1,241 @@
+.summary {
+  --indicator-height: 2.125rem;
+  display: flex;
+  flex-shrink: 0;
+  height: 2.75rem;
+  align-items: flex-start;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.items {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  min-width: 0;
+  height: 100%;
+  padding: 0.125rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.toolbarAction {
+  flex: none;
+  height: var(--indicator-height, 2.125rem);
+  margin-top: 0.125rem;
+}
+
+@media (min-width: $mantine-breakpoint-md) {
+  .summary {
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    height: auto;
+  }
+
+  .items {
+    display: contents;
+  }
+
+  .summary > .toolbarAction {
+    margin-top: 0;
+  }
+
+  .items > .filter {
+    max-width: min(100%, 24rem);
+  }
+}
+
+.filter,
+.match {
+  --indicator-ink: light-dark(
+    color-mix(in srgb, var(--indicator-light-ink) 75%, var(--mantine-color-black)),
+    var(--indicator-dark-ink)
+  );
+  background: var(--indicator-background);
+  color: var(--indicator-ink);
+}
+
+.filter {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 24rem;
+  height: var(--indicator-height);
+  padding-inline-end: 0.125rem;
+  border: 1px solid var(--mantine-color-default-border);
+  border-color: color-mix(in srgb, var(--indicator-hue) 35%, var(--mantine-color-default-border));
+  border-radius: var(--mantine-radius-xl);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.filter[data-opened] {
+  border-color: var(--indicator-hue);
+  background: var(--indicator-hover);
+}
+
+.trigger {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  height: 100%;
+  padding-inline: 0.625rem 0.375rem;
+  border-radius: inherit;
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+@media (hover: hover) {
+  .trigger:hover,
+  .filter .action:hover {
+    background: var(--indicator-hover);
+  }
+}
+
+.chevron,
+.count,
+.match,
+.filter .action {
+  flex: none;
+}
+
+.filter[data-opened] .chevron {
+  transform: rotate(180deg);
+}
+
+.filter .action {
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: var(--mantine-radius-xl);
+  color: inherit;
+}
+
+.trigger:focus-visible,
+.filter .action:focus-visible,
+.badge > a:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.label,
+.groupLabel,
+.preview,
+.badge :global(.mantine-Badge-label) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupLabel {
+  flex: 0 1 auto;
+  max-width: 50%;
+  font-weight: 600;
+}
+
+.preview {
+  flex: 0 6 auto;
+  color: var(--mantine-color-text);
+}
+
+.match,
+.count {
+  display: inline-block;
+  padding-inline: 0.3125rem;
+  border-radius: var(--mantine-radius-xl);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.match {
+  background: color-mix(in srgb, var(--indicator-hue) 18%, var(--mantine-color-body));
+}
+
+.count {
+  background: var(--indicator-hover);
+  font-variant-numeric: tabular-nums;
+}
+
+.label,
+.badge {
+  padding: 0.25rem 0.625rem;
+}
+
+.badge,
+.badge > a {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.badge > a:hover :global(.mantine-Badge-label) {
+  text-decoration: underline;
+}
+
+.badge :global(.mantine-Badge-root) {
+  display: inline-flex;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.4;
+  text-transform: none;
+}
+
+.badge :global(.mantine-Badge-root[data-variant="filled"]) {
+  color: var(--mantine-color-text);
+}
+
+.dropdown {
+  min-width: min(12rem, calc(100vw - 1.25rem));
+  max-width: min(20rem, calc(100vw - 1.25rem));
+  max-height: min(20rem, var(--filter-dropdown-room, 45vh));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 0.375rem;
+}
+
+.dropdownLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 0.25rem;
+  padding: 0.25rem 0.5rem 0.375rem;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dropdown .filter {
+  justify-content: space-between;
+  max-width: none;
+  height: auto;
+  min-height: 2rem;
+  border: 0;
+  background: transparent;
+}
+
+.dropdown .label,
+.dropdown .badge {
+  flex: 1;
+  padding-inline: 0.5rem;
+}
+
+.dropdown .label,
+.dropdown .badge :global(.mantine-Badge-label) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

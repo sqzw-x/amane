@@ -12,7 +12,7 @@ from PIL import Image
 from amane.api.routes import API_PREFIX
 from amane.config import HotSettings
 from amane.db import Resource
-from amane.db.models import SavedQueryEntity
+from amane.db.models import FacetKind, SavedQueryEntity
 from amane.semantic import ImageEncoder, SemanticService, SemanticUnavailable, TextEncoder
 from amane.semantic.models import (
     DEFAULT_SPEC,
@@ -242,11 +242,17 @@ async def test_search_intersects_filters_and_saved_query(
     """筛选先收窄候选集, 语义只在该集合内排名; 预设 SQL 走同一路径."""
     service = _install_service(semantic_app)
     runtime = semantic_app.state.runtime
-    low = await runtime.repo.upsert_metadata(number="SEM-101", poster_urls=["http://example.com/low.jpg"])
+    low = await runtime.repo.upsert_metadata(
+        number="SEM-101", actors=["Alice"], poster_urls=["http://example.com/low.jpg"]
+    )
     high = await runtime.repo.upsert_metadata(number="SEM-102", poster_urls=["http://example.com/high.jpg"])
+    middle = await runtime.repo.upsert_metadata(
+        number="SEM-103", actors=["Bob"], poster_urls=["http://example.com/middle.jpg"]
+    )
     await _seed_image(semantic_app, low, "http://example.com/low.jpg", 20)
     await _seed_image(semantic_app, high, "http://example.com/high.jpg", 10)
-    assert (await service.build_index()).indexed == 2
+    await _seed_image(semantic_app, middle, "http://example.com/middle.jpg", 30)
+    assert (await service.build_index()).indexed == 3
 
     (tmp_path / "lib").mkdir()
     library = await runtime.repo.create_library(name="lib", path=str(tmp_path / "lib"))
@@ -261,7 +267,7 @@ async def test_search_intersects_filters_and_saved_query(
     without_files = (
         await semantic_client.get("metadata", params={"semantic_query": "红色", "has_files": "false"})
     ).json()
-    assert [item["number"] for item in without_files["items"]] == ["SEM-102"]
+    assert [item["number"] for item in without_files["items"]] == ["SEM-102", "SEM-103"]
 
     saved = await runtime.repo.create_saved_query(
         name="only high",
@@ -279,6 +285,20 @@ async def test_search_intersects_filters_and_saved_query(
         )
     ).json()
     assert empty["items"] == []
+    assert empty["total"] == 0
+
+    actors, _ = await runtime.repo.list_facets(FacetKind.ACTOR)
+    query = {"semantic_query": "红色", "actor_id": [actor.id for actor in actors]}
+    for options, numbers, total in (
+        ({}, [], 0),
+        ({"match_any": "actor"}, ["SEM-103", "SEM-101"], 2),
+        ({"match_any": "actor", "limit": 1, "offset": 1}, ["SEM-101"], 2),
+        ({"match_any": "actor", "has_files": True}, ["SEM-101"], 1),
+    ):
+        response = await semantic_client.get("metadata", params={**query, **options})
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["total"], [item["number"] for item in body["items"]]) == (total, numbers), options
 
 
 @pytest.mark.asyncio

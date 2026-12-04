@@ -1,23 +1,9 @@
-/**
- * 演员浏览高级筛选 - 草稿编辑, "应用"后才写入 URL (见 ``lib/actors/browse``).
- */
-
-import {
-  Button,
-  Chip,
-  Collapse,
-  Group,
-  Input,
-  NumberInput,
-  Select,
-  Stack,
-  Text,
-  TextInput,
-} from "@mantine/core";
-import { useQuery } from "@tanstack/react-query";
+import { Checkbox, Group, Input, Text, TextInput } from "@mantine/core";
+import { IconId, IconUser } from "@tabler/icons-react";
+import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { listFacetsOptions } from "@/client/@tanstack/react-query.gen";
 import type { ActorGender } from "@/client/types.gen";
+import { BrowseFilterPanel, BrowseFilterSection } from "@/components/common/browse-filter-panel";
 import { TriStateSegment } from "@/components/common/tri-state-segment";
 import { useResettingState } from "@/hooks/use-resetting-state";
 import {
@@ -26,110 +12,152 @@ import {
   type ActorFilterPatch,
   type ActorFilterValues,
   type ActorRangeFilter,
-  actorFiltersEqual,
-  actorFilterFingerprint,
-  cloneActorFilterValues,
-  normalizeActorFilterValues,
-  rangeValue,
+  birthdayBoundsFromAge,
+  parseActorRangeInput,
 } from "@/lib/actors/browse";
-import { USER_TAG_FACET_LIST } from "@/lib/facets";
+import { BrowseFacetPicker } from "./browse-facet-picker";
+import classes from "./actor-filter-controls.module.css";
 
-export type { ActorFilterPatch, ActorFilterValues };
-
-export interface ActorFilterControlsProps {
+type ActorFilterControlsProps = {
   opened: boolean;
-  /** 已生效的 URL 筛选 (芯片清除等会更新). */
-  committed: ActorFilterValues;
-  onApply: (filters: ActorFilterValues) => void;
-}
+  filters: ActorFilterValues;
+  onChange: (patch: ActorFilterPatch) => void;
+};
 
-/** 筛选项按内容定宽, 外层 wrap 排布, 一行尽量多塞. */
-function RangeNumberInputs({
+const rangeEnds: readonly ("min" | "max")[] = ["min", "max"];
+type RangeInput = { min?: string; max?: string };
+
+function RangeInputs({
   label,
-  min,
-  max,
-  onMinChange,
-  onMaxChange,
+  kind,
+  values,
+  resetKey,
+  onCommit,
 }: {
   label: string;
-  min: number | undefined;
-  max: number | undefined;
-  onMinChange: (v: number | undefined) => void;
-  onMaxChange: (v: number | undefined) => void;
+  kind: ActorRangeFilter["kind"] | "age";
+  values: RangeInput;
+  resetKey?: string;
+  onCommit: (values: RangeInput) => void;
 }) {
   const { t } = useTranslation("metadata");
+  const initial = { min: values.min ?? "", max: values.max ?? "" };
+  const [fields, setFields] = useResettingState(() => initial, resetKey ?? JSON.stringify(initial));
+  const result =
+    fields.min === initial.min && fields.max === initial.max
+      ? undefined
+      : parseActorRangeInput(kind, fields.min, fields.max);
+  const issue = result && "error" in result ? result.error : undefined;
+  const numeric = kind === "int" || kind === "age";
+  const width = kind === "date" ? 118 : kind === "cup" ? 56 : 72;
+  const minLabel = t(
+    kind === "date"
+      ? "actors.dateMinPlaceholder"
+      : kind === "cup"
+        ? "actors.cupMinPlaceholder"
+        : "actors.rangeMin",
+  );
+  const maxLabel = t(
+    kind === "date"
+      ? "actors.dateMaxPlaceholder"
+      : kind === "cup"
+        ? "actors.cupMaxPlaceholder"
+        : "actors.rangeMax",
+  );
+  const error =
+    issue === "date"
+      ? t("actors.rangeInvalidDate")
+      : issue === "int"
+        ? t(kind === "age" ? "actors.rangeInvalidAge" : "actors.rangeInvalidInteger")
+        : issue === "order"
+          ? t("actors.rangeInverted")
+          : undefined;
+
+  function commit() {
+    if (result == null || "error" in result) return;
+    setFields({ min: result.min ?? "", max: result.max ?? "" });
+    if (result.min !== values.min || result.max !== values.max) onCommit(result);
+  }
+
   return (
-    <Input.Wrapper label={label} size="sm" styles={{ root: { width: "fit-content" } }}>
+    <Input.Wrapper
+      label={label}
+      size="sm"
+      error={error}
+      style={{ width: width * 2 + 15 }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) commit();
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Enter" ||
+          event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229
+        )
+          return;
+        event.preventDefault();
+        commit();
+      }}
+    >
       <Group gap={4} wrap="nowrap">
-        <NumberInput
-          size="sm"
-          placeholder={t("actors.rangeMin")}
-          value={min ?? ""}
-          min={0}
-          allowDecimal={false}
-          hideControls
-          w={72}
-          onChange={(v) => onMinChange(typeof v === "number" ? v : undefined)}
-        />
-        <Text size="sm" c="dimmed">
-          –
-        </Text>
-        <NumberInput
-          size="sm"
-          placeholder={t("actors.rangeMax")}
-          value={max ?? ""}
-          min={0}
-          allowDecimal={false}
-          hideControls
-          w={72}
-          onChange={(v) => onMaxChange(typeof v === "number" ? v : undefined)}
-        />
+        {rangeEnds.map((key) => (
+          <Fragment key={key}>
+            {key === "max" && (
+              <Text size="sm" c="dimmed" aria-hidden>
+                –
+              </Text>
+            )}
+            <TextInput
+              size="sm"
+              w={width}
+              aria-label={label + ": " + (key === "min" ? minLabel : maxLabel)}
+              placeholder={key === "min" ? minLabel : maxLabel}
+              inputMode={numeric ? "numeric" : undefined}
+              error={error != null}
+              value={fields[key]}
+              onChange={(event) => setFields({ ...fields, [key]: event.currentTarget.value })}
+            />
+          </Fragment>
+        ))}
       </Group>
     </Input.Wrapper>
   );
 }
 
-function RangeTextInputs({
-  label,
-  min,
-  max,
-  minPlaceholder,
-  maxPlaceholder,
-  fieldWidth,
-  onMinChange,
-  onMaxChange,
+function BirthplaceInput({
+  value,
+  onCommit,
 }: {
-  label: string;
-  min: string | undefined;
-  max: string | undefined;
-  minPlaceholder: string;
-  maxPlaceholder: string;
-  fieldWidth: number;
-  onMinChange: (v: string | undefined) => void;
-  onMaxChange: (v: string | undefined) => void;
+  value: string | undefined;
+  onCommit: (value: string | undefined) => void;
 }) {
+  const { t } = useTranslation("metadata");
+  const [text, setText] = useResettingState(() => value ?? "", value);
+  function commit() {
+    const next = text.trim() || undefined;
+    setText(next ?? "");
+    if (next !== value) onCommit(next);
+  }
   return (
-    <Input.Wrapper label={label} size="sm" styles={{ root: { width: "fit-content" } }}>
-      <Group gap={4} wrap="nowrap">
-        <TextInput
-          size="sm"
-          placeholder={minPlaceholder}
-          value={min ?? ""}
-          w={fieldWidth}
-          onChange={(e) => onMinChange(e.currentTarget.value || undefined)}
-        />
-        <Text size="sm" c="dimmed">
-          –
-        </Text>
-        <TextInput
-          size="sm"
-          placeholder={maxPlaceholder}
-          value={max ?? ""}
-          w={fieldWidth}
-          onChange={(e) => onMaxChange(e.currentTarget.value || undefined)}
-        />
-      </Group>
-    </Input.Wrapper>
+    <TextInput
+      label={t("browse.person.birthplace")}
+      size="sm"
+      value={text}
+      placeholder={t("actors.birthplacePlaceholder")}
+      onChange={(event) => setText(event.currentTarget.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Enter" ||
+          event.nativeEvent.isComposing ||
+          event.nativeEvent.keyCode === 229
+        )
+          return;
+        event.preventDefault();
+        commit();
+      }}
+      w={160}
+    />
   );
 }
 
@@ -139,202 +167,101 @@ const GENDER_I18N = {
   unknown: "browse.person.genderUnknown",
 } as const;
 
-function RangeFilterControl({
-  range,
-  filters,
-  onChange,
-}: {
-  range: ActorRangeFilter;
-  filters: ActorFilterValues;
-  onChange: (patch: ActorFilterPatch) => void;
-}) {
+export function ActorFilterControls({ opened, filters, onChange }: ActorFilterControlsProps) {
   const { t } = useTranslation("metadata");
-  const label = t(range.labelKey);
-  const minRaw = rangeValue(filters, range.min);
-  const maxRaw = rangeValue(filters, range.max);
-
-  if (range.kind === "int") {
-    return (
-      <RangeNumberInputs
-        label={label}
-        min={typeof minRaw === "number" ? minRaw : undefined}
-        max={typeof maxRaw === "number" ? maxRaw : undefined}
-        onMinChange={(v) => onChange({ [range.min]: v })}
-        onMaxChange={(v) => onChange({ [range.max]: v })}
-      />
-    );
-  }
-
-  if (range.kind === "cup") {
-    return (
-      <RangeTextInputs
-        label={label}
-        min={typeof minRaw === "string" ? minRaw : undefined}
-        max={typeof maxRaw === "string" ? maxRaw : undefined}
-        minPlaceholder={t("actors.cupMinPlaceholder")}
-        maxPlaceholder={t("actors.cupMaxPlaceholder")}
-        fieldWidth={56}
-        onMinChange={(v) => onChange({ [range.min]: v })}
-        onMaxChange={(v) => onChange({ [range.max]: v })}
-      />
-    );
-  }
+  const [ageInput, setAgeInput] = useState<RangeInput & { birthdays: string }>();
+  const birthdays = JSON.stringify([filters.birthday_min, filters.birthday_max]);
 
   return (
-    <RangeTextInputs
-      label={label}
-      min={typeof minRaw === "string" ? minRaw : undefined}
-      max={typeof maxRaw === "string" ? maxRaw : undefined}
-      minPlaceholder={t("actors.dateMinPlaceholder")}
-      maxPlaceholder={t("actors.dateMaxPlaceholder")}
-      fieldWidth={118}
-      onMinChange={(v) => onChange({ [range.min]: v })}
-      onMaxChange={(v) => onChange({ [range.max]: v })}
-    />
-  );
-}
-
-function applyPatch(prev: ActorFilterValues, patch: ActorFilterPatch): ActorFilterValues {
-  const next: ActorFilterValues = {
-    ...prev,
-    ...patch,
-    gender: patch.gender !== undefined ? patch.gender : prev.gender,
-  };
-  // 年龄与生日互斥: 改一侧清空另一侧, 避免应用时语义打架.
-  if ("age_min" in patch || "age_max" in patch) {
-    next.birthday_min = undefined;
-    next.birthday_max = undefined;
-  }
-  if ("birthday_min" in patch || "birthday_max" in patch) {
-    next.age_min = undefined;
-    next.age_max = undefined;
-  }
-  return next;
-}
-
-export function ActorFilterControls({ opened, committed, onApply }: ActorFilterControlsProps) {
-  const { t } = useTranslation(["metadata", "common"]);
-  const { data: userTags } = useQuery(listFacetsOptions(USER_TAG_FACET_LIST));
-  const committedKey = actorFilterFingerprint(committed);
-  const [draft, setDraft] = useResettingState(
-    () => cloneActorFilterValues(committed),
-    committedKey,
-  );
-
-  const dirty = !actorFiltersEqual(
-    normalizeActorFilterValues(draft),
-    normalizeActorFilterValues(committed),
-  );
-
-  function patchDraft(patch: ActorFilterPatch) {
-    setDraft((prev) => applyPatch(prev, patch));
-  }
-
-  return (
-    <Collapse expanded={opened}>
-      <Stack gap="sm">
-        <Group gap="lg" align="flex-end" wrap="wrap">
-          <Input.Wrapper label={t("browse.person.gender")} size="sm">
-            <Chip.Group
-              multiple
-              value={draft.gender}
-              onChange={(values) =>
-                patchDraft({
-                  gender: values.filter((v): v is ActorGender =>
-                    (ACTOR_GENDERS as readonly string[]).includes(v),
-                  ),
-                })
-              }
-            >
-              <Group gap={6} mt={4}>
-                {ACTOR_GENDERS.map((g) => (
-                  <Chip key={g} value={g} size="sm" variant="outline">
-                    {t(GENDER_I18N[g])}
-                  </Chip>
-                ))}
-              </Group>
-            </Chip.Group>
-          </Input.Wrapper>
-
+    <BrowseFilterPanel opened={opened}>
+      <BrowseFilterSection label={t("actors.filterBasics")} icon={<IconUser size={16} />}>
+        <div className={classes.basics}>
+          <Checkbox.Group
+            label={t("browse.person.gender")}
+            size="sm"
+            value={filters.gender}
+            onChange={(values) =>
+              onChange({
+                gender: values.filter((value): value is ActorGender =>
+                  ACTOR_GENDERS.some((gender) => gender === value),
+                ),
+              })
+            }
+          >
+            <Group gap="sm" className={classes.genderOptions}>
+              {ACTOR_GENDERS.map((gender) => (
+                <Checkbox key={gender} value={gender} label={t(GENDER_I18N[gender])} />
+              ))}
+            </Group>
+          </Checkbox.Group>
           <TriStateSegment
             label={t("actors.filterPerson")}
-            value={draft.has_person}
+            value={filters.has_person}
             anyLabel={t("search.hasFilesAny")}
             yesLabel={t("actors.filterHasPerson")}
             noLabel={t("actors.filterNoPerson")}
-            onChange={(has_person) => patchDraft({ has_person })}
+            onChange={(has_person) => onChange({ has_person })}
           />
           <TriStateSegment
             label={t("actors.filterImage")}
-            value={draft.has_image}
+            value={filters.has_image}
             anyLabel={t("search.hasFilesAny")}
             yesLabel={t("actors.filterHasImage")}
             noLabel={t("actors.filterNoImage")}
-            onChange={(has_image) => patchDraft({ has_image })}
+            onChange={(has_image) => onChange({ has_image })}
           />
-          <Input.Wrapper label={t("detail.userTags")} size="sm">
-            <Select
-              size="sm"
-              w={160}
-              clearable
-              searchable
-              placeholder={t("search.hasFilesAny")}
-              data={(userTags?.items ?? []).map((tag) => ({
-                value: String(tag.id),
-                label: tag.name,
-              }))}
-              value={draft.user_tag_id != null ? String(draft.user_tag_id) : null}
-              onChange={(value) =>
-                patchDraft({ user_tag_id: value != null ? Number(value) : undefined })
-              }
+          <div className={classes.userTags}>
+            <BrowseFacetPicker
+              kind="user_tag"
+              label={t("detail.userTags")}
+              ids={filters.user_tag_id ?? []}
+              enabled={opened}
+              match={{
+                any: filters.user_tag_match === "any",
+                onChange: (any) => onChange({ user_tag_match: any ? "any" : undefined }),
+              }}
+              onChange={(user_tag_id) => onChange({ user_tag_id })}
             />
-          </Input.Wrapper>
-        </Group>
-
-        <Group gap="md" align="flex-end" wrap="wrap">
-          <RangeNumberInputs
+          </div>
+        </div>
+      </BrowseFilterSection>
+      <BrowseFilterSection label={t("actors.filterProfile")} icon={<IconId size={16} />}>
+        <Group gap="md" align="flex-start" wrap="wrap">
+          <RangeInputs
             label={t("actors.age")}
-            min={draft.age_min}
-            max={draft.age_max}
-            onMinChange={(v) => patchDraft({ age_min: v })}
-            onMaxChange={(v) => patchDraft({ age_max: v })}
+            kind="age"
+            resetKey={birthdays}
+            values={ageInput?.birthdays === birthdays ? ageInput : {}}
+            onCommit={(values) => {
+              const patch = birthdayBoundsFromAge(values.min, values.max);
+              setAgeInput({
+                ...values,
+                birthdays: JSON.stringify([patch.birthday_min, patch.birthday_max]),
+              });
+              onChange(patch);
+            }}
           />
           {ACTOR_RANGE_FILTERS.map((range) => (
-            <RangeFilterControl
+            <RangeInputs
               key={range.min}
-              range={range}
-              filters={draft}
-              onChange={patchDraft}
+              label={t(range.labelKey)}
+              kind={range.kind}
+              values={{ min: filters[range.min]?.toString(), max: filters[range.max]?.toString() }}
+              onCommit={({ min, max }) => {
+                if (range.kind === "date") setAgeInput(undefined);
+                onChange({
+                  [range.min]: range.kind === "int" && min != null ? Number(min) : min,
+                  [range.max]: range.kind === "int" && max != null ? Number(max) : max,
+                });
+              }}
             />
           ))}
-          <TextInput
-            label={t("browse.person.birthplace")}
-            size="sm"
-            value={draft.birthplace ?? ""}
-            placeholder={t("actors.birthplacePlaceholder")}
-            onChange={(e) => patchDraft({ birthplace: e.currentTarget.value || undefined })}
-            w={160}
+          <BirthplaceInput
+            value={filters.birthplace}
+            onCommit={(birthplace) => onChange({ birthplace })}
           />
         </Group>
-
-        <Group gap="xs">
-          <Button
-            size="sm"
-            disabled={!dirty}
-            onClick={() => onApply(normalizeActorFilterValues(draft))}
-          >
-            {t("actors.filterApply")}
-          </Button>
-          <Button
-            size="sm"
-            variant="default"
-            disabled={!dirty}
-            onClick={() => setDraft(cloneActorFilterValues(committed))}
-          >
-            {t("common:actions.reset")}
-          </Button>
-        </Group>
-      </Stack>
-    </Collapse>
+      </BrowseFilterSection>
+    </BrowseFilterPanel>
   );
 }

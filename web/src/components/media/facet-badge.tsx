@@ -1,18 +1,8 @@
-import { Badge, type MantineColor } from "@mantine/core";
+import { Badge } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 import type { ActorGender, FacetKind } from "@/client/types.gen";
 import { GenderMark } from "@/components/media/gender-mark";
-import { metaSearchForFacet } from "@/lib/facets";
-
-const KIND_COLOR: Record<FacetKind, MantineColor> = {
-  actor: "grape",
-  director: "indigo",
-  tag: "teal",
-  studio: "blue",
-  publisher: "cyan",
-  series: "orange",
-  user_tag: "pink",
-};
+import { FACET_KIND_COLOR, metaSearchForFacet } from "@/lib/facets";
 
 /** 去掉锚点行高, 让徽章高度就是 flex 项高度. */
 const BADGE_LINK_STYLE = { textDecoration: "none", display: "inline-flex", lineHeight: 1 } as const;
@@ -40,7 +30,7 @@ export function FacetBadge({
   variant = "light",
   size = "sm",
 }: FacetBadgeProps) {
-  const color = KIND_COLOR[kind];
+  const color = FACET_KIND_COLOR[kind];
   const leftSection =
     kind === "actor" && (gender === "female" || gender === "male") ? (
       <GenderMark gender={gender} size={12} />

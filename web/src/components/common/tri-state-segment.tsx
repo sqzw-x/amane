@@ -5,7 +5,8 @@
  * 表示不限, 与两个显式取值区分, 因此控件不能只靠二态开关表达.
  */
 
-import { Input, SegmentedControl } from "@mantine/core";
+import { Input } from "@mantine/core";
+import { EnumToggle } from "./enum-toggle";
 
 /** URL 上的三态取值; 缺省为不限. */
 export type TriState = "true" | "false";
@@ -29,19 +30,13 @@ export function TriStateSegment({
   onChange,
 }: TriStateSegmentProps) {
   return (
-    <Input.Wrapper label={label} size="sm">
-      <SegmentedControl
-        size="sm"
+    <Input.Wrapper label={label} size="sm" maw="100%">
+      <EnumToggle<"any" | TriState>
+        ariaLabel={label}
+        options={["any", "true", "false"]}
         value={value ?? "any"}
-        onChange={(v) => {
-          if (v === "true" || v === "false") onChange(v);
-          else onChange(undefined);
-        }}
-        data={[
-          { value: "any", label: anyLabel },
-          { value: "true", label: yesLabel },
-          { value: "false", label: noLabel },
-        ]}
+        onChange={(v) => onChange(v === "any" ? undefined : v)}
+        getLabel={(v) => (v === "any" ? anyLabel : v === "true" ? yesLabel : noLabel)}
       />
     </Input.Wrapper>
   );

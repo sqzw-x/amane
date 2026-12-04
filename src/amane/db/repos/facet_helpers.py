@@ -5,12 +5,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import and_, bindparam, literal, or_, tuple_, update
+from sqlalchemy import and_, bindparam, distinct, literal, or_, tuple_, update
 from sqlalchemy import delete as sqla_delete
 from sqlalchemy.orm import Mapped, aliased
 from sqlalchemy.sql.functions import count
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+from sqlmodel.sql.expression import SelectOfScalar
 
 from ...enums import ActorField, ActorGender
 from ...parsing import split_actor_aliases
@@ -64,10 +65,22 @@ from ..repo_types import (
 )
 from .base import chunks
 
+
+def select_facet_link_ids(
+    entity_column: Mapped[int], facet_column: Mapped[int], facet_ids: Sequence[int] | None, *, match_all: bool
+) -> SelectOfScalar[int] | None:
+    """每组至多生成一条子查询, 避免表达式深度随 id 数增长."""
+    ids = unique_ids(facet_ids)
+    if not ids:
+        return None
+    matched = select(entity_column).where(facet_column.in_(ids))
+    if match_all and len(ids) > 1:
+        matched = matched.group_by(entity_column).having(count(distinct(facet_column)) == len(ids))
+    return matched
+
+
 # 关联表投影: Metadata list JSON 为真值 (actor/director/tag), 或纯挂载 (user_tag).
 # 标量投影: Metadata.studio/publisher/series 字符串为真值, 实体表按 name 对齐.
-
-
 type _NamedEntity = Actor | Director | Tag | UserTag | Studio | Publisher | Series
 
 # 关联表投影对应的三个分类; 批量治理按 kind 分组重建.

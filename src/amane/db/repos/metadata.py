@@ -3,9 +3,8 @@ from datetime import datetime
 from typing import Unpack, cast
 
 import structlog
-from sqlalchemy import ColumnElement, distinct, or_, text, update
+from sqlalchemy import ColumnElement, or_, text, update
 from sqlalchemy import delete as sqla_delete
-from sqlalchemy.orm import Mapped
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.sql.functions import count
 from sqlmodel import col, select
@@ -36,6 +35,7 @@ from ..models import (
 )
 from ..repo_types import (
     MetadataFields,
+    MetadataMatchGroup,
     WriteMode,
     _metadata_has_files_clause,
     _metadata_linked_file_exists,
@@ -51,6 +51,7 @@ from .facet_helpers import (
     load_all_rules,
     load_rules_for_names,
     resolve_scalar_facet_names,
+    select_facet_link_ids,
     sync_metadata_facets,
 )
 
@@ -107,28 +108,6 @@ def _merge_raw_snapshots(
         for site, snapshot in source.items():
             merged.setdefault(site, dict(snapshot))
     return merged
-
-
-def _facet_link_condition(
-    link_metadata_id: Mapped[int],
-    facet_column: Mapped[int],
-    facet_ids: Sequence[int] | None,
-) -> ColumnElement[bool] | None:
-    """同一 kind 的多个 id 聚合成一条子查询: 条目必须挂满全部去重后的 id (AND).
-
-    逐 id 各生成一条子查询会线性增加表达式深度, 约 1000 个 id 时 SQLite 报表达式过大;
-    聚合写法的语义不变: 未知 id 使计数不足, 结果为空; 空入参不生成条件.
-    """
-    id_list = list(unique_ids(facet_ids))
-    if not id_list:
-        return None
-    matched = (
-        select(link_metadata_id)
-        .where(facet_column.in_(id_list))
-        .group_by(link_metadata_id)
-        .having(count(distinct(facet_column)) == len(id_list))
-    )
-    return col(Metadata.id).in_(matched)
 
 
 # 锁字段 (MetadataField) ↔ Metadata 列名; 仅 extrafanart / score 两名不同.
@@ -212,6 +191,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         ids: Sequence[int] | None = None,
         id_subquery_sql: str | None = None,
         updated_before: datetime | None = None,
+        match_any: Collection[MetadataMatchGroup] = (),
     ) -> list[ColumnElement[bool]] | None:
         """列表与候选集共用的 WHERE 条件; ``None`` 表示条件互斥, 结果必为空."""
         conditions: list[ColumnElement[bool]] = []
@@ -227,15 +207,25 @@ class MetadataRepoMixin(RepositoryMixinBase):
             conditions.append(
                 or_(col(Metadata.number).ilike(search_pattern), col(Metadata.title).ilike(search_pattern))
             )
-        for link_metadata_id, facet_column, facet_ids in (
-            (col(MetadataActor.metadata_id), col(MetadataActor.actor_id), actor_ids),
-            (col(MetadataDirector.metadata_id), col(MetadataDirector.director_id), director_ids),
-            (col(MetadataTag.metadata_id), col(MetadataTag.tag_id), tag_ids),
-            (col(MetadataUserTag.metadata_id), col(MetadataUserTag.user_tag_id), user_tag_ids),
+        for group, link_metadata_id, facet_column, facet_ids in (
+            (MetadataMatchGroup.ACTOR, col(MetadataActor.metadata_id), col(MetadataActor.actor_id), actor_ids),
+            (
+                MetadataMatchGroup.DIRECTOR,
+                col(MetadataDirector.metadata_id),
+                col(MetadataDirector.director_id),
+                director_ids,
+            ),
+            (MetadataMatchGroup.TAG, col(MetadataTag.metadata_id), col(MetadataTag.tag_id), tag_ids),
+            (
+                MetadataMatchGroup.USER_TAG,
+                col(MetadataUserTag.metadata_id),
+                col(MetadataUserTag.user_tag_id),
+                user_tag_ids,
+            ),
         ):
-            condition = _facet_link_condition(link_metadata_id, facet_column, facet_ids)
-            if condition is not None:
-                conditions.append(condition)
+            matches = select_facet_link_ids(link_metadata_id, facet_column, facet_ids, match_all=group not in match_any)
+            if matches is not None:
+                conditions.append(col(Metadata.id).in_(matches))
         studio_names = await resolve_scalar_facet_names(session, Studio, studio_ids)
         if studio_ids and not studio_names:
             return None
@@ -304,8 +294,9 @@ class MetadataRepoMixin(RepositoryMixinBase):
         id_subquery_sql: str | None = None,
         updated_before: datetime | None = None,
         random_seed: int | None = None,
+        match_any: Collection[MetadataMatchGroup] = (),
     ) -> tuple[list[Metadata], int]:
-        """关联类 facet 同 kind 多 id 为 AND; 标量类同 kind 多 id 为 OR (未知 id 忽略, 全部未知则空).
+        """关联类 facet 同 kind 默认 AND, match_any 指定 OR; 标量类同 kind 始终为 OR.
         跨 kind 始终 AND. 相位筛选项: 布尔 True=至少一份具备, False=没有任何一份具备.
         """
         async with self._session() as session:
@@ -330,6 +321,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
                 ids=ids,
                 id_subquery_sql=id_subquery_sql,
                 updated_before=updated_before,
+                match_any=match_any,
             )
             if conditions is None:
                 return [], 0
@@ -372,6 +364,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
         ids: Sequence[int] | None = None,
         id_subquery_sql: str | None = None,
         updated_before: datetime | None = None,
+        match_any: Collection[MetadataMatchGroup] = (),
     ) -> list[int]:
         """与 :meth:`list_metadata` 同一套筛选, 只取 id; 供语义检索先收窄候选集."""
         async with self._session() as session:
@@ -396,6 +389,7 @@ class MetadataRepoMixin(RepositoryMixinBase):
                 ids=ids,
                 id_subquery_sql=id_subquery_sql,
                 updated_before=updated_before,
+                match_any=match_any,
             )
             if conditions is None:
                 return []

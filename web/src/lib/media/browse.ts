@@ -9,19 +9,39 @@
 
 import type { ParseKeys } from "i18next";
 import { z } from "zod";
-import type { MetadataSortField } from "@/client/types.gen";
+import type { FacetKind, MetadataMatchGroup, MetadataSortField } from "@/client/types.gen";
 import {
   CONTENT_TYPES,
   EMBEDDING_KINDS,
   FILE_DEFINITIONS,
   LEGACY_FILE_DEFINITIONS,
+  METADATA_MATCH_KINDS,
   METADATA_SORT_FIELDS,
   MOSAICS,
   SORT_ORDERS,
 } from "@/lib/exhaustive-maps";
-import { coerceIdList } from "@/lib/facets";
+import { facetIdListSchema, facetIdsOf, type FacetFilters } from "@/lib/facets";
 
-const idListSchema = z.preprocess(coerceIdList, z.array(z.number().int().positive()).optional());
+export function isMetadataMatchKind(kind: FacetKind): kind is MetadataMatchGroup {
+  return METADATA_MATCH_KINDS.some((item) => item === kind);
+}
+
+const matchAnySchema = z.preprocess(
+  (value) => {
+    const raw = Array.isArray(value) ? value : [value];
+    return METADATA_MATCH_KINDS.filter((kind) => raw.includes(kind));
+  },
+  z.array(z.enum(METADATA_MATCH_KINDS)),
+);
+
+export function normalizeMetadataMatchAny<
+  T extends FacetFilters & { match_any?: MetadataMatchGroup[] },
+>(search: T): T {
+  const matchAny = METADATA_MATCH_KINDS.filter(
+    (kind) => search.match_any?.includes(kind) && facetIdsOf(search, kind).length > 1,
+  );
+  return { ...search, match_any: matchAny.length > 0 ? matchAny : undefined };
+}
 
 /** 片库与演员详情出演作品共用的排序项; 数组顺序即菜单显示顺序. */
 export const METADATA_SORT_OPTIONS = [
@@ -98,14 +118,15 @@ export const metaSearchSchema = z.object({
   /** 随机排序的种子; 与 sort_by=random 一起出现, 决定这一批的顺序. */
   seed: z.coerce.number().int().min(0).max(0xffffffff).optional(),
   page: z.coerce.number().int().min(1).catch(1).default(1),
-  actor_id: idListSchema,
-  director_id: idListSchema,
-  tag_id: idListSchema,
-  studio_id: idListSchema,
-  publisher_id: idListSchema,
-  series_id: idListSchema,
-  user_tag_id: idListSchema,
-  library_id: idListSchema,
+  actor_id: facetIdListSchema,
+  director_id: facetIdListSchema,
+  tag_id: facetIdListSchema,
+  studio_id: facetIdListSchema,
+  publisher_id: facetIdListSchema,
+  series_id: facetIdListSchema,
+  user_tag_id: facetIdListSchema,
+  library_id: facetIdListSchema,
+  match_any: matchAnySchema.optional(),
   has_files: z.enum(["true", "false"]).optional(),
   has_subtitle: z.enum(["true", "false"]).optional(),
   vr: z.enum(["true", "false"]).optional(),
@@ -120,3 +141,13 @@ export const metaSearchSchema = z.object({
 });
 
 export type MetaSearch = z.infer<typeof metaSearchSchema>;
+
+export function clearMetadataBrowseFilters({
+  view,
+  sort_by,
+  order,
+  seed,
+  semantic,
+}: MetaSearch): MetaSearch {
+  return { view, sort_by, order, seed, semantic, page: 1 };
+}

@@ -13,25 +13,33 @@
 
 import type { MouseEvent } from "react";
 import { z } from "zod";
-import { actorsBrowseSearchSchema, type ActorsBrowseSearch } from "@/lib/actors/browse";
+import {
+  actorsBrowseSearchSchema,
+  type ActorsBrowseSearch,
+  normalizeActorUserTagFilter,
+} from "@/lib/actors/browse";
 import { feedsSearchSchema, type FeedsSearch } from "@/lib/feeds/browse";
-import { metaSearchSchema, type MetaSearch } from "@/lib/media/browse";
+import { metaSearchSchema, type MetaSearch, normalizeMetadataMatchAny } from "@/lib/media/browse";
 
 /** 带列表参数的侧栏条目; 分类入口是种类索引页, 没有可承载的参数. */
 export type NavListKey = "meta" | "actors" | "feeds";
 
-export const metaListDefaultsSchema = metaSearchSchema.omit({
-  q: true,
-  page: true,
-  saved_query_id: true,
-  // 随机排序的种子是当次浏览的临时态: 作为默认保存会让每次进片库都换顺序.
-  seed: true,
-});
-export const actorListDefaultsSchema = actorsBrowseSearchSchema.omit({
-  q: true,
-  page: true,
-  saved_query_id: true,
-});
+export const metaListDefaultsSchema = metaSearchSchema
+  .omit({
+    q: true,
+    page: true,
+    saved_query_id: true,
+    // 随机排序的种子是当次浏览的临时态: 作为默认保存会让每次进片库都换顺序.
+    seed: true,
+  })
+  .transform(normalizeMetadataMatchAny);
+export const actorListDefaultsSchema = actorsBrowseSearchSchema
+  .omit({
+    q: true,
+    page: true,
+    saved_query_id: true,
+  })
+  .transform(normalizeActorUserTagFilter);
 export const feedsListDefaultsSchema = feedsSearchSchema.omit({
   feed: true,
   group: true,

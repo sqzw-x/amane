@@ -1,0 +1,27 @@
+.panel {
+  display: grid;
+  gap: var(--mantine-spacing-md);
+  padding-block: 0.25rem var(--mantine-spacing-sm);
+  min-width: 0;
+}
+
+.section {
+  display: grid;
+  min-width: 0;
+  gap: var(--mantine-spacing-sm);
+}
+
+.section + .section {
+  border-top: 1px solid var(--mantine-color-default-border);
+  padding-block-start: var(--mantine-spacing-md);
+}
+
+.heading > span {
+  display: flex;
+  color: var(--mantine-color-dimmed);
+}
+
+.panel :global(.mantine-InputWrapper-label) {
+  display: block;
+  margin-block-end: 0.25rem;
+}

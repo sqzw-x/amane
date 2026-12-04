@@ -12,6 +12,7 @@ from ...enums import ActorGender
 from ...utils.collections import unique_ids
 from ..models import Actor, ActorAlias, ActorSortField, ActorUserTag, MetadataActor, SortOrder
 from ..repo_types import ActorBrowseItem, ActorBrowseParams
+from .facet_helpers import select_facet_link_ids
 
 
 def _has_image_expr():
@@ -112,10 +113,14 @@ def _build_browse_filters(
         filters.append(_has_person_expr())
     elif params.has_person is False:
         filters.append(~_has_person_expr())
-    filters.extend(
-        col(Actor.id).in_(select(ActorUserTag.actor_id).where(col(ActorUserTag.user_tag_id) == user_tag_id))
-        for user_tag_id in unique_ids(params.user_tag_ids)
+    user_tag_matches = select_facet_link_ids(
+        col(ActorUserTag.actor_id),
+        col(ActorUserTag.user_tag_id),
+        params.user_tag_ids,
+        match_all=params.user_tag_match == "all",
     )
+    if user_tag_matches is not None:
+        filters.append(col(Actor.id).in_(user_tag_matches))
     if params.has_image is True:
         filters.append(_has_image_expr())
     elif params.has_image is False:

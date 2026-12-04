@@ -1,0 +1,19 @@
+.facetGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 10rem));
+  gap: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+}
+
+.compactFields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+}
+
+@media (max-width: 50em) {
+  .facetGrid {
+    grid-template-columns: repeat(2, minmax(0, 10rem));
+    column-gap: var(--mantine-spacing-sm);
+  }
+}

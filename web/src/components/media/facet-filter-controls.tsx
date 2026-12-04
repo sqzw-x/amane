@@ -1,18 +1,21 @@
-/**
- * 片库列表的高级 facet 筛选: 展开后每个 kind 独立短搜索框, 选中即追加到 URL search.
- * 另含条目类型与关联文件相位筛选.
- */
-
-import { Collapse, MultiSelect, Select, SimpleGrid, Stack, Text } from "@mantine/core";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Input } from "@mantine/core";
+import { IconMovie, IconTags } from "@tabler/icons-react";
 import { useTranslation } from "react-i18next";
-import { listFacetsOptions } from "@/client/@tanstack/react-query.gen";
-import type { ContentType, FacetKind, LibraryResponse, Mosaic } from "@/client/types.gen";
+import type {
+  ContentType,
+  FacetKind,
+  LibraryResponse,
+  MetadataMatchGroup,
+  Mosaic,
+} from "@/client/types.gen";
+import { BrowseFilterPanel, BrowseFilterSection } from "@/components/common/browse-filter-panel";
+import { EnumToggle } from "@/components/common/enum-toggle";
+import { TriStateSegment } from "@/components/common/tri-state-segment";
 import { CONTENT_TYPES, FACET_KINDS, FILE_DEFINITIONS, MOSAICS } from "@/lib/exhaustive-maps";
 import { facetIdsOf, type FacetFilters } from "@/lib/facets";
-
-const PICKER_LIMIT = 40;
+import { isMetadataMatchKind } from "@/lib/media/browse";
+import { BrowseFacetPicker } from "./browse-facet-picker";
+import classes from "./facet-filter-controls.module.css";
 
 /** URL / 控件用的三态; null = 不限. */
 export type HasFilesFilter = boolean | null;
@@ -30,7 +33,9 @@ interface FacetFilterControlsProps {
   opened: boolean;
   /** 当前已激活的过滤参数; 已选同一实体时禁用对应选项. */
   filters: FacetFilters;
-  onSelect: (kind: FacetKind, id: number) => void;
+  matchAny: MetadataMatchGroup[] | undefined;
+  onMatchChange: (kind: MetadataMatchGroup, matchAny: boolean) => void;
+  onFacetChange: (kind: FacetKind, ids: number[]) => void;
   /** 当前媒体库筛选; 空数组 = 全部. */
   libraryIds: number[];
   libraries: LibraryResponse[];
@@ -45,97 +50,61 @@ interface FacetFilterControlsProps {
   onFilePhaseChange: (value: FilePhaseFilters) => void;
 }
 
-function KindFacetPicker({
-  kind,
-  filters,
-  onSelect,
-  enabled,
+function BooleanFilter({
+  label,
+  value,
+  onChange,
 }: {
-  kind: FacetKind;
-  filters: FacetFilters;
-  onSelect: (kind: FacetKind, id: number) => void;
-  enabled: boolean;
+  label: string;
+  value: HasFilesFilter;
+  onChange: (value: HasFilesFilter) => void;
 }) {
   const { t } = useTranslation("metadata");
-  const [search, setSearch] = useState("");
-  // 浮层保持默认 portal, 不因"面板在抽屉里"而改成 `withinPortal: false`:
-  // 实测浮层挂到 body 上不会关掉抽屉 (依据见 docs/dev/frontend.md).
-
-  const { data, isFetching } = useQuery({
-    ...listFacetsOptions({
-      path: { kind },
-      query: { search: search || undefined, limit: PICKER_LIMIT, offset: 0 },
-    }),
-    enabled,
-  });
-
-  const selected = new Set(facetIdsOf(filters, kind));
-  const options = (data?.items ?? []).map((facet) => ({
-    value: String(facet.id),
-    label: `${facet.name} (${facet.count})`,
-    disabled: selected.has(facet.id),
-  }));
-
   return (
-    <Select
-      label={t(`browse.kinds.${kind}`)}
-      placeholder={t("search.facetPlaceholder")}
-      data={options}
-      value={null}
-      searchable
-      searchValue={search}
-      onSearchChange={setSearch}
-      nothingFoundMessage={isFetching ? "…" : t("search.facetEmpty")}
-      onChange={(v) => {
-        if (v == null) return;
-        const id = Number(v);
-        if (!Number.isInteger(id) || id <= 0) return;
-        onSelect(kind, id);
-        setSearch("");
-      }}
-      clearable
-      size="sm"
+    <TriStateSegment
+      label={label}
+      value={value === null ? undefined : value ? "true" : "false"}
+      anyLabel={t("search.any")}
+      yesLabel={t("search.yes")}
+      noLabel={t("search.no")}
+      onChange={(next) => onChange(next === undefined ? null : next === "true")}
     />
   );
 }
 
-function triSelectValue(value: HasFilesFilter): string | null {
-  if (value === true) return "true";
-  if (value === false) return "false";
-  return null;
-}
-
-function parseTriSelect(value: string | null): HasFilesFilter {
-  if (value === "true") return true;
-  if (value === "false") return false;
-  return null;
-}
-
-function parseMosaic(value: string | null): Mosaic | null {
-  for (const mosaic of MOSAICS) {
-    if (mosaic === value) return mosaic;
-  }
-  return null;
-}
-
-function parseContentType(value: string | null): ContentType | null {
-  for (const contentType of CONTENT_TYPES) {
-    if (contentType === value) return contentType;
-  }
-  return null;
-}
-
-function parseDefinition(value: string | null): (typeof FILE_DEFINITIONS)[number] | null {
-  for (const definition of FILE_DEFINITIONS) {
-    if (definition === value) return definition;
-  }
-  return null;
+function EnumFilter<T extends string>({
+  label,
+  options,
+  getLabel,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly T[];
+  getLabel: (option: T) => string;
+  value: T | null;
+  onChange: (value: T | null) => void;
+}) {
+  const { t } = useTranslation("metadata");
+  return (
+    <Input.Wrapper label={label} size="sm" maw="100%">
+      <EnumToggle<T | "any">
+        ariaLabel={label}
+        options={["any", ...options]}
+        value={value ?? "any"}
+        getLabel={(option) => (option === "any" ? t("search.any") : getLabel(option))}
+        onChange={(option) => onChange(option === "any" ? null : option)}
+      />
+    </Input.Wrapper>
+  );
 }
 
 export function FacetFilterControls({
   opened,
   filters,
-  onSelect,
+  matchAny,
+  onMatchChange,
+  onFacetChange,
   libraryIds,
   libraries,
   onLibrariesChange,
@@ -147,128 +116,81 @@ export function FacetFilterControls({
   onFilePhaseChange,
 }: FacetFilterControlsProps) {
   const { t } = useTranslation("metadata");
-  const triData = [
-    { value: "true", label: t("search.yes") },
-    { value: "false", label: t("search.no") },
-  ];
 
   return (
-    <Collapse expanded={opened}>
-      <Stack gap="xs">
-        <Text size="sm" c="dimmed">
-          {t("search.advancedHint")}
-        </Text>
-        <SimpleGrid cols={{ base: 1, xs: 2, sm: 3, md: 4 }} spacing="sm">
+    <BrowseFilterPanel opened={opened}>
+      <BrowseFilterSection label={t("search.facetSection")} icon={<IconTags size={16} />}>
+        <div className={classes.facetGrid}>
           {FACET_KINDS.map((kind) => (
-            <KindFacetPicker
+            <BrowseFacetPicker
               key={kind}
               kind={kind}
-              filters={filters}
-              onSelect={onSelect}
+              label={t(`browse.kinds.${kind}`)}
+              ids={facetIdsOf(filters, kind)}
               enabled={opened}
+              onChange={(ids) => onFacetChange(kind, ids)}
+              match={
+                isMetadataMatchKind(kind)
+                  ? {
+                      any: matchAny?.includes(kind) ?? false,
+                      onChange: (any) => onMatchChange(kind, any),
+                    }
+                  : undefined
+              }
             />
           ))}
-          <Select
-            label={t("search.hasFiles")}
-            placeholder={t("search.hasFilesAny")}
-            data={[
-              { value: "true", label: t("search.hasFilesYes") },
-              { value: "false", label: t("search.hasFilesNo") },
-            ]}
-            value={triSelectValue(hasFiles)}
-            onChange={(v) => onHasFilesChange(parseTriSelect(v))}
-            clearable
-            size="sm"
-          />
-          <MultiSelect
+          <BrowseFacetPicker
+            options={libraries}
             label={t("search.library")}
-            placeholder={libraryIds.length > 0 ? undefined : t("search.libraryAll")}
-            data={libraries.map((library) => ({
-              value: String(library.id),
-              label: library.name,
-            }))}
-            value={libraryIds.map(String)}
-            onChange={(values) =>
-              onLibrariesChange(values.map(Number).filter((id) => Number.isInteger(id) && id > 0))
-            }
-            clearable
-            size="sm"
+            ids={libraryIds}
+            enabled={opened}
+            onChange={onLibrariesChange}
           />
-          <Select
-            label={t("search.vr")}
-            placeholder={t("search.any")}
-            data={triData}
-            value={triSelectValue(vr)}
-            onChange={(v) => onVrChange(parseTriSelect(v))}
-            clearable
-            size="sm"
+        </div>
+      </BrowseFilterSection>
+      <BrowseFilterSection label={t("search.filmFilesSection")} icon={<IconMovie size={16} />}>
+        <div className={classes.compactFields}>
+          <BooleanFilter
+            label={t("search.hasFiles")}
+            value={hasFiles}
+            onChange={onHasFilesChange}
           />
-          <Select
+          <BooleanFilter label={t("search.vr")} value={vr} onChange={onVrChange} />
+          <BooleanFilter
             label={t("search.hasSubtitle")}
-            placeholder={t("search.any")}
-            data={triData}
-            value={triSelectValue(filePhase.has_subtitle)}
-            onChange={(v) => onFilePhaseChange({ ...filePhase, has_subtitle: parseTriSelect(v) })}
-            clearable
-            size="sm"
+            value={filePhase.has_subtitle}
+            onChange={(has_subtitle) => onFilePhaseChange({ ...filePhase, has_subtitle })}
           />
-          <Select
+          <BooleanFilter
             label={t("search.uncensored")}
-            placeholder={t("search.any")}
-            data={triData}
-            value={triSelectValue(filePhase.uncensored)}
-            onChange={(v) => onFilePhaseChange({ ...filePhase, uncensored: parseTriSelect(v) })}
-            clearable
-            size="sm"
+            value={filePhase.uncensored}
+            onChange={(uncensored) => onFilePhaseChange({ ...filePhase, uncensored })}
           />
-          <Select
-            label={t("search.mosaic")}
-            placeholder={t("search.any")}
-            data={MOSAICS.map((mosaic) => ({
-              value: mosaic,
-              label: t(`search.mosaics.${mosaic}`),
-            }))}
-            value={filePhase.mosaic}
-            onChange={(v) =>
-              onFilePhaseChange({
-                ...filePhase,
-                mosaic: parseMosaic(v),
-              })
-            }
-            clearable
-            size="sm"
-          />
-          <Select
-            label={t("search.definition")}
-            placeholder={t("search.any")}
-            data={FILE_DEFINITIONS.map((definition) => ({
-              value: definition,
-              label: definition,
-            }))}
-            value={filePhase.definition}
-            onChange={(v) => onFilePhaseChange({ ...filePhase, definition: parseDefinition(v) })}
-            clearable
-            size="sm"
-          />
-          <Select
+        </div>
+        <div className={classes.compactFields}>
+          <EnumFilter
             label={t("search.contentType")}
-            placeholder={t("search.any")}
-            data={CONTENT_TYPES.map((contentType) => ({
-              value: contentType,
-              label: t(`search.contentTypes.${contentType}`),
-            }))}
+            options={CONTENT_TYPES}
+            getLabel={(contentType) => t(`search.contentTypes.${contentType}`)}
             value={filePhase.content_type}
-            onChange={(v) =>
-              onFilePhaseChange({
-                ...filePhase,
-                content_type: parseContentType(v),
-              })
-            }
-            clearable
-            size="sm"
+            onChange={(content_type) => onFilePhaseChange({ ...filePhase, content_type })}
           />
-        </SimpleGrid>
-      </Stack>
-    </Collapse>
+          <EnumFilter
+            label={t("search.mosaic")}
+            options={MOSAICS}
+            getLabel={(mosaic) => t(`search.mosaics.${mosaic}`)}
+            value={filePhase.mosaic}
+            onChange={(mosaic) => onFilePhaseChange({ ...filePhase, mosaic })}
+          />
+          <EnumFilter
+            label={t("search.definition")}
+            options={FILE_DEFINITIONS}
+            getLabel={(definition) => definition}
+            value={filePhase.definition}
+            onChange={(definition) => onFilePhaseChange({ ...filePhase, definition })}
+          />
+        </div>
+      </BrowseFilterSection>
+    </BrowseFilterPanel>
   );
 }

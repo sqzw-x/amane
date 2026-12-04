@@ -1013,10 +1013,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by actor facet id(s); AND",
+              "description": "Filter by actor facet id(s)",
               "title": "Actor Id"
             },
-            "description": "Filter by actor facet id(s); AND"
+            "description": "Filter by actor facet id(s)"
           },
           {
             "name": "director_id",
@@ -1034,10 +1034,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by director facet id(s); AND",
+              "description": "Filter by director facet id(s)",
               "title": "Director Id"
             },
-            "description": "Filter by director facet id(s); AND"
+            "description": "Filter by director facet id(s)"
           },
           {
             "name": "tag_id",
@@ -1055,10 +1055,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by scraped tag facet id(s); AND",
+              "description": "Filter by scraped tag facet id(s)",
               "title": "Tag Id"
             },
-            "description": "Filter by scraped tag facet id(s); AND"
+            "description": "Filter by scraped tag facet id(s)"
           },
           {
             "name": "studio_id",
@@ -1139,10 +1139,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Filter by user tag id(s); AND",
+              "description": "Filter by user tag id(s)",
               "title": "User Tag Id"
             },
-            "description": "Filter by user tag id(s); AND"
+            "description": "Filter by user tag id(s)"
           },
           {
             "name": "library_id",
@@ -1164,6 +1164,27 @@
               "title": "Library Id"
             },
             "description": "Filter by linked MediaFile library id(s); OR"
+          },
+          {
+            "name": "match_any",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MetadataMatchGroup"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Facet groups matching any selected ID; default is all IDs",
+              "title": "Match Any"
+            },
+            "description": "Facet groups matching any selected ID; default is all IDs"
           },
           {
             "name": "has_files",
@@ -3017,10 +3038,26 @@
                   "type": "null"
                 }
               ],
-              "description": "按用户标签筛选; 多值为 AND",
+              "description": "按用户标签筛选",
               "title": "User Tag Ids"
             },
-            "description": "按用户标签筛选; 多值为 AND"
+            "description": "按用户标签筛选"
+          },
+          {
+            "name": "user_tag_match",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "any"
+              ],
+              "type": "string",
+              "description": "用户标签组内匹配方式",
+              "default": "all",
+              "title": "User Tag Match"
+            },
+            "description": "用户标签组内匹配方式"
           },
           {
             "name": "saved_query_id",
@@ -12822,6 +12859,16 @@
         "type": "object",
         "title": "MetadataLocksRequest",
         "description": "整体替换锁定字段集合."
+      },
+      "MetadataMatchGroup": {
+        "type": "string",
+        "enum": [
+          "actor",
+          "director",
+          "tag",
+          "user_tag"
+        ],
+        "title": "MetadataMatchGroup"
       },
       "MetadataMergeEntriesRequest": {
         "properties": {

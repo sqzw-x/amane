@@ -23,6 +23,7 @@ import type {
   MediaFileStatus,
   MediaSortField,
   MetadataField,
+  MetadataMatchGroup,
   MetadataSortField,
   Mosaic,
   RescrapeTarget,
@@ -149,6 +150,13 @@ export const FACET_KINDS = exhaustiveTuple<FacetKind>()(
   "studio",
   "publisher",
   "series",
+  "user_tag",
+);
+
+export const METADATA_MATCH_KINDS = exhaustiveTuple<MetadataMatchGroup>()(
+  "actor",
+  "director",
+  "tag",
   "user_tag",
 );
 

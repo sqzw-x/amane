@@ -1,0 +1,16 @@
+.basics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+}
+
+.genderOptions {
+  min-height: 2.25rem;
+}
+
+.userTags {
+  flex: 0 1 10rem;
+  min-width: 0;
+  max-width: 100%;
+}

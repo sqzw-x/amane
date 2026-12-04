@@ -26,6 +26,7 @@ import type { LogLevel } from "./logs";
 
 type Theme = "light" | "dark" | "auto";
 type Language = "zh-CN" | "en";
+type BrowseFilterPage = "meta" | "actors";
 
 const STORAGE_KEY = "amane-web";
 
@@ -77,6 +78,7 @@ interface UIState {
    * 只在从侧栏进入时注入 URL, 页面内不再引用; 读取经 `lib/nav-defaults.ts` 的 schema 校验, 非法项丢弃.
    */
   listDefaults: Partial<NavListDefaults>;
+  browseFilterOpen: Partial<Record<BrowseFilterPage, boolean>>;
   /**
    * 演员详情页出演作品的排序记忆.
    *
@@ -96,6 +98,7 @@ interface UIState {
   setListDefault: (update: NavListDefaultsUpdate) => void;
   clearListDefault: (key: NavListKey) => void;
   setActorWorksSort: (sort: MetadataSortPreference) => void;
+  setBrowseFilterOpen: (page: BrowseFilterPage, open: boolean) => void;
 }
 
 export const useUIStore = create<UIState>()(
@@ -111,6 +114,7 @@ export const useUIStore = create<UIState>()(
       actorColumnWidths: {},
       playbackSourceOrder: [],
       listDefaults: {},
+      browseFilterOpen: {},
       actorWorksSort: { ...DEFAULT_METADATA_SORT_PREFERENCE },
       toggleNavbar: () => set((s) => ({ navbarCollapsed: !s.navbarCollapsed })),
       setNavbarCollapsed: (collapsed) => set({ navbarCollapsed: collapsed }),
@@ -130,6 +134,8 @@ export const useUIStore = create<UIState>()(
       clearListDefault: (key) =>
         set((state) => ({ listDefaults: withoutListDefault(state.listDefaults, key) })),
       setActorWorksSort: (sort) => set({ actorWorksSort: sort }),
+      setBrowseFilterOpen: (page, open) =>
+        set((state) => ({ browseFilterOpen: { ...state.browseFilterOpen, [page]: open } })),
     }),
     {
       name: STORAGE_KEY,
@@ -155,6 +161,14 @@ export const useUIStore = create<UIState>()(
             meta: metaListDefaultsSchema.safeParse(p?.listDefaults?.meta).data,
             actors: actorListDefaultsSchema.safeParse(p?.listDefaults?.actors).data,
             feeds: feedsListDefaultsSchema.safeParse(p?.listDefaults?.feeds).data,
+          },
+          browseFilterOpen: {
+            meta:
+              typeof p?.browseFilterOpen?.meta === "boolean" ? p.browseFilterOpen.meta : undefined,
+            actors:
+              typeof p?.browseFilterOpen?.actors === "boolean"
+                ? p.browseFilterOpen.actors
+                : undefined,
           },
           actorWorksSort: metadataSortPreferenceSchema.safeParse(p?.actorWorksSort).data ?? {
             ...DEFAULT_METADATA_SORT_PREFERENCE,

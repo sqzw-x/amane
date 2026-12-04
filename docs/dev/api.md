@@ -40,7 +40,7 @@ HTTP 宿主与 DI 在 `app.py` / `deps.py` / `middleware.py` / `spa.py`; `routes
 
 OpenAPI 列出参数, 不表达组合语义:
 
-- metadata 同 kind 的筛选: 关联类 AND / 标量类 OR; 跨 kind 始终 AND. `saved_query_id` 与其它筛选项 AND; `data` 实体不可作列表筛选 (400). 关联文件相位筛选与 `has_files` 一样 AND (布尔项 True = 至少一份具备, False = 没有任何一份具备), 列表项带聚合 `file_phase`. `library_id` 属关联文件维度: 同一筛选内多库 OR, 条目在任一选中库中有文件即命中, 无文件条目不命中; 见 [data-model.md](data-model.md) / [agent.md](agent.md). 八组 id 参数每组上限 100、合计上限 200, 超限 422; 关联类每组聚合为一条子查询, 不随 id 数增加条件.
+- 片库的关联分类组默认 AND, 仅指定任一匹配的组改用 OR; 标量分类与媒体库的组内语义固定为 OR. 演员的用户标签组同样默认 AND, 可选 OR. 空组不限制结果, 各组与其它条件始终求交. `saved_query_id` 不支持 `data` 实体 (400). 关联文件布尔条件: True = 至少一份具备, False = 没有任何一份具备. 片库 id 组上限在去重后计算; 关联分类每组只生成一条子查询.
 - GET `/media` 的相位 query 作用在单行列上; `uncensored` 与 `content_type` 是例外: 两者都按所属条目判定 (`uncensored` = 条目无码或这一份带无码标记, `content_type` = 条目类型), 未绑定条目的文件只看自身标记、不命中任何类型; 布尔侧按空值安全比较. 未知 `definition` → 422; `SD` / `HD` 是 `480p` / `720p` 的别名 (大小写不敏感, web 侧同名映射在 `web/src/lib/exhaustive-maps.ts`, 改一处须同步另一处), 归一后照常筛选; 相位列不纳入 PATCH.
 - 手动裁切基准是源图**当前本地文件**像素 (含就地超分后尺寸): 海报以 `thumb_urls[0]` 为源并替换 `poster_urls`, 演员头像以 `image_urls[0]` 为源并前插保留原图; 库路径海报不受影响. locator 见 [data-model.md](data-model.md).
 - `GET /metadata` 的 `sort_by=random` 必须与 `seed` 同时出现 (缺种子 422); `seed` 是 32 位无符号整数, 越界 422. 排序键只依赖行 id 与种子, 同一 URL 翻页稳定, 换种子即换一批. 该排序忽略 `order`, 升序与降序返回相同顺序; 提供 `semantic_query` 时排序被接管, 种子不再必需. 其余排序字段忽略 `seed`. 排序键没有索引, 每页都要算出全表再排序; offset 越大跳过越多, 深页明显变慢, 档位由调用方控制.

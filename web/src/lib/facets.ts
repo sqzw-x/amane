@@ -9,9 +9,9 @@ import {
   IconUsers,
   IconVideo,
 } from "@tabler/icons-react";
+import { z } from "zod";
 import type { FacetKind, ListMetadataData } from "@/client/types.gen";
 import { exhaustiveRecord } from "@/lib/exhaustive";
-import { FACET_KINDS } from "@/lib/exhaustive-maps";
 
 export const FACET_KIND_ICON = exhaustiveRecord<FacetKind>()({
   actor: IconUsers,
@@ -21,6 +21,16 @@ export const FACET_KIND_ICON = exhaustiveRecord<FacetKind>()({
   publisher: IconBuildingStore,
   series: IconBooks,
   user_tag: IconTags,
+});
+
+export const FACET_KIND_COLOR = exhaustiveRecord<FacetKind>()({
+  actor: "grape",
+  director: "indigo",
+  tag: "teal",
+  studio: "blue",
+  publisher: "cyan",
+  series: "orange",
+  user_tag: "pink",
 });
 
 export const FACET_FILTER_PARAM = {
@@ -55,28 +65,10 @@ export function facetIdsOf(filters: FacetFilters, kind: FacetKind): number[] {
   return filters[FACET_FILTER_PARAM[kind]] ?? [];
 }
 
-export function addFacetId(filters: FacetFilters, kind: FacetKind, id: number): FacetFilters {
-  const param = FACET_FILTER_PARAM[kind];
-  const current = filters[param] ?? [];
-  if (current.includes(id)) return filters;
-  return { ...filters, [param]: [...current, id] };
-}
-
 export function removeFacetId(filters: FacetFilters, kind: FacetKind, id: number): FacetFilters {
   const param = FACET_FILTER_PARAM[kind];
   const next = (filters[param] ?? []).filter((x) => x !== id);
   return { ...filters, [param]: next.length > 0 ? next : undefined };
-}
-
-export function activeFacetFilters(filters: FacetFilters): Array<{ kind: FacetKind; id: number }> {
-  const entries: Array<{ kind: FacetKind; id: number }> = [];
-  for (const kind of FACET_KINDS) {
-    const param = FACET_FILTER_PARAM[kind];
-    for (const id of filters[param] ?? []) {
-      entries.push({ kind, id });
-    }
-  }
-  return entries;
 }
 
 /**
@@ -89,10 +81,16 @@ export function coerceIdList(value: unknown): number[] | undefined {
   const ids: number[] = [];
   const seen = new Set<number>();
   for (const item of raw) {
-    const n = typeof item === "number" ? item : Number(item);
-    if (!Number.isInteger(n) || n <= 0 || seen.has(n)) continue;
+    if (typeof item !== "number" && typeof item !== "string") continue;
+    const n = Number(item);
+    if (!Number.isSafeInteger(n) || n <= 0 || seen.has(n)) continue;
     seen.add(n);
     ids.push(n);
   }
   return ids.length > 0 ? ids : undefined;
 }
+
+export const facetIdListSchema = z.preprocess(
+  coerceIdList,
+  z.array(z.number().int().positive()).optional(),
+);
