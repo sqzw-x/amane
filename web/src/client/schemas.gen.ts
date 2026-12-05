@@ -3279,6 +3279,7 @@ export const HotSettingsSchema = {
                         'javbus'
                     ],
                     censored: [
+                        'mgstage',
                         'dmm',
                         'javdb',
                         'javbus',
@@ -3319,8 +3320,7 @@ export const HotSettingsSchema = {
                     ],
                     western: [
                         'theporndb',
-                        'javdb',
-                        'freejavbt'
+                        'data18'
                     ]
                 },
                 field_priority: {},
@@ -3343,6 +3343,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3355,6 +3356,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3367,6 +3369,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3379,6 +3382,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3391,6 +3395,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3403,6 +3408,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3415,6 +3421,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3427,9 +3434,23 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
+                        use_proxy: true
+                    },
+                    data18: {
+                        cookie: {},
+                        languages: [
+                            'zh',
+                            'ja',
+                            'en'
+                        ],
+                        merge_variant_stills: false,
+                        official_routes: {},
+                        rate_limit: 2,
+                        use_browser: 'always',
                         use_proxy: true
                     },
                     dmm: {
@@ -3439,6 +3460,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3451,6 +3473,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3463,6 +3486,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3475,6 +3499,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3487,6 +3512,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3499,6 +3525,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3511,6 +3538,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3523,6 +3551,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3535,6 +3564,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3547,6 +3577,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3559,6 +3590,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3571,6 +3603,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3583,6 +3616,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3595,6 +3629,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3607,6 +3642,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3619,6 +3655,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3631,6 +3668,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3643,6 +3681,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3655,6 +3694,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3667,6 +3707,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3679,6 +3720,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3691,6 +3733,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3703,6 +3746,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3715,6 +3759,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3727,6 +3772,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3739,6 +3785,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3751,6 +3798,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -3763,6 +3811,7 @@ export const HotSettingsSchema = {
                             'ja',
                             'en'
                         ],
+                        merge_variant_stills: false,
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
@@ -8853,6 +8902,7 @@ export const ScrapingConfigSchema = {
                         'c0930',
                         'caribbeancom',
                         'dahlia',
+                        'data18',
                         'dmm',
                         'faleno',
                         'fc2',
@@ -8903,6 +8953,7 @@ export const ScrapingConfigSchema = {
                         'c0930',
                         'caribbeancom',
                         'dahlia',
+                        'data18',
                         'dmm',
                         'faleno',
                         'fc2',
@@ -8953,6 +9004,7 @@ export const ScrapingConfigSchema = {
                         'c0930',
                         'caribbeancom',
                         'dahlia',
+                        'data18',
                         'dmm',
                         'faleno',
                         'fc2',
@@ -9569,6 +9621,14 @@ export const SiteConfigSchema = {
             title: 'Cookie',
             default: {}
         },
+        merge_variant_stills: {
+            type: 'boolean',
+            title: 'Merge Variant Stills',
+            default: false,
+            'x-visible-keys': [
+                'dmm'
+            ]
+        },
         api_token: {
             anyOf: [
                 {
@@ -9640,6 +9700,7 @@ export const SiteNameSchema = {
         'c0930',
         'caribbeancom',
         'dahlia',
+        'data18',
         'dmm',
         'faleno',
         'fc2',
