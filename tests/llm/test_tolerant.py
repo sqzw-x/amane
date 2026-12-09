@@ -96,6 +96,8 @@ async def _stream_tool_calls(chunks: list[dict[str, Any]]) -> list[ToolCallPart]
             {"a": 1},
         ),
         ("缺 id", {"type": "function", "function": {"name": "f", "arguments": '{"a":1}'}}, {"a": 1}),
+        ("缺 type", {"id": "call_1", "function": {"name": "f", "arguments": '{"a":1}'}}, {"a": 1}),
+        ("type 为空串", {"id": "call_1", "type": "", "function": {"name": "f", "arguments": '{"a":1}'}}, {"a": 1}),
         ("id 为 null", {"id": None, "type": "function", "function": {"name": "f", "arguments": '{"a":1}'}}, {"a": 1}),
         ("type 为 null", {"id": "call_1", "type": None, "function": {"name": "f", "arguments": '{"a":1}'}}, {"a": 1}),
         ("arguments 为 null", {"id": "call_1", "type": "function", "function": {"name": "f", "arguments": None}}, {}),
@@ -271,8 +273,9 @@ async def test_responses_tolerates_missing_output(label: str, body: dict[str, An
     assert response.parts == [], label
 
 
-def _responses_stream(arguments_delta: dict[str, Any]) -> bytes:
-    """拼一份 Responses 流式响应; `arguments_delta` 决定参数增量的形状."""
+def _responses_stream(initial_args: str | None, delta: dict[str, Any]) -> bytes:
+    item = {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "f", "arguments": initial_args}
+    completed_item = {**item, "status": "completed", "arguments": '{"a":1}'}
     base: dict[str, Any] = {
         "id": "resp_1",
         "object": "response",
@@ -282,36 +285,41 @@ def _responses_stream(arguments_delta: dict[str, Any]) -> bytes:
         "parallel_tool_calls": False,
         "tool_choice": "auto",
         "tools": [],
-        "output": [{"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "f", "arguments": '{"a":1}'}],
+        "output": [completed_item],
     }
     events = [
         {"type": "response.created", "response": {**base, "status": "in_progress", "output": []}},
+        {"type": "response.output_item.added", "output_index": 0, "item": item},
+        {"type": "response.function_call_arguments.delta", "item_id": "fc_1", "output_index": 0, **delta},
         {
-            "type": "response.output_item.added",
+            "type": "response.function_call_arguments.done",
+            "item_id": "fc_1",
             "output_index": 0,
-            "item": {"type": "function_call", "id": "fc_1", "call_id": "c1", "name": "f", "arguments": ""},
+            "name": "f",
+            "arguments": completed_item["arguments"],
         },
-        {"type": "response.function_call_arguments.delta", "item_id": "fc_1", "output_index": 0, **arguments_delta},
-        {"type": "response.function_call_arguments.done", "item_id": "fc_1", "output_index": 0},
+        {"type": "response.output_item.done", "output_index": 0, "item": completed_item},
         {"type": "response.completed", "response": base},
     ]
-    return b"".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode() for event in events)
+    return b"".join(
+        f"event: {event['type']}\ndata: {json.dumps({**event, 'sequence_number': sequence})}\n\n".encode()
+        for sequence, event in enumerate(events)
+    )
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("label", "arguments_delta", "expected_args"),
+    ("initial_args", "delta"),
     [
-        ("正常增量", {"delta": '{"a":1}'}, {"a": 1}),
-        ("增量为 null", {"delta": None}, {}),
-        ("缺增量键", {}, {}),
+        pytest.param("", {"delta": '{"a":1}'}, id="valid"),
+        pytest.param("", {"delta": None}, id="null-delta"),
+        pytest.param("", {}, id="missing-delta"),
+        pytest.param(None, {"delta": '{"a":1}'}, id="null-initial-arguments"),
     ],
 )
-async def test_responses_streaming_tolerates_null_arguments(
-    label: str, arguments_delta: dict[str, Any], expected_args: dict[str, Any]
-) -> None:
-    """参数增量为 null 时父类直接 `+=` 累加并抛 TypeError; 按空串处理后仍产出工具调用."""
-    body = _responses_stream(arguments_delta)
+async def test_responses_streaming_tolerates_null_arguments(initial_args: str | None, delta: dict[str, Any]) -> None:
+    """上游在结束事件中拼接参数, 空值不得导致拼接失败或丢失最终参数."""
+    body = _responses_stream(initial_args, delta)
 
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200, content=body, headers={"content-type": "text/event-stream"})
@@ -326,8 +334,8 @@ async def test_responses_streaming_tolerates_null_arguments(
             response = stream.get()
 
     tool_calls = [part for part in response.parts if isinstance(part, ToolCallPart)]
-    assert len(tool_calls) == 1, label
-    assert _args_of(tool_calls[0]) == expected_args, label
+    assert len(tool_calls) == 1
+    assert _args_of(tool_calls[0]) == {"a": 1}
 
 
 @pytest.mark.asyncio
