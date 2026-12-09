@@ -44,7 +44,18 @@ _LANG_NAME: dict[Language, str] = {
 _FIELD_HINT: dict[MetadataField, str] = {
     MetadataField.TITLE: "这是一部影片的标题, 翻译应简洁自然, 保留专有名词与番号.",
     MetadataField.PLOT: "这是一部影片的简介, 完整通顺地翻译全部内容.",
+    MetadataField.ACTORS: "这是一名演员的姓名, 输出对应语言的常见译名或音译.",
+    MetadataField.DIRECTORS: "这是一名导演的姓名, 输出对应语言的常见译名或音译.",
+    MetadataField.TAGS: "这是影片的分类标签, 输出简短准确的对应译名.",
+    MetadataField.SERIES: "这是影片的系列名称, 保留专有名词.",
+    MetadataField.STUDIO: "这是影片的制作商名称, 保留专有名词.",
+    MetadataField.PUBLISHER: "这是影片的发行商名称, 保留专有名词.",
 }
+
+
+class TranslationError(Exception):
+    """按需翻译路径在上游请求失败或返回空正文时抛出."""
+
 
 TARGET_LANG_PLACEHOLDER = "{target_lang}"
 """自定义提示词中引用目标语言名的占位符."""
@@ -104,7 +115,13 @@ class LLMTranslator:
         self._field_prompts: Mapping[MetadataField, str] = field_prompts or {}
 
     async def translate(
-        self, text: str, target: Language, field: MetadataField, *, use_cache: bool = True
+        self,
+        text: str,
+        target: Language,
+        field: MetadataField,
+        *,
+        use_cache: bool = True,
+        raise_on_error: bool = False,
     ) -> str | None:
         text = text.strip()
         if not text:
@@ -121,7 +138,9 @@ class LLMTranslator:
             # 缓存读取也放在合并范围内: 若在登记之外读取, 命中与登记之间仍可能各自请求一次.
             return await self._coalescer.run(
                 (text, target, field, system),
-                lambda: self._translate_llm(text, target, field, system, use_cache=use_cache),
+                lambda: self._translate_llm(
+                    text, target, field, system, use_cache=use_cache, raise_on_error=raise_on_error
+                ),
             )
 
         # 中文文本: 已是目标变体直接返回, 否则做字形与地区词转换; 转换后等于原文同样返回 None.
@@ -135,7 +154,14 @@ class LLMTranslator:
         return None
 
     async def _translate_llm(
-        self, text: str, target: Language, field: MetadataField, system_prompt: str, *, use_cache: bool
+        self,
+        text: str,
+        target: Language,
+        field: MetadataField,
+        system_prompt: str,
+        *,
+        use_cache: bool,
+        raise_on_error: bool = False,
     ) -> str | None:
         """合并键内的一次完整翻译: 读缓存, 请求模型, 回写缓存."""
         # 缓存命中即跳过 LLM: 全缓存重刮, 配置不变时不重复翻译, 也避免 temperature 漂移.
@@ -145,15 +171,15 @@ class LLMTranslator:
             cached = await self._cache.get(text, target, field, system_prompt)
             if cached is not None:
                 return cached
-        result = await self._ask(system_prompt=system_prompt, user_prompt=text)
+        result = await self._ask(system_prompt=system_prompt, user_prompt=text, raise_on_error=raise_on_error)
         if not result:
             return None
         if self._cache is not None:
             await self._cache.put(text, target, field, system_prompt, result)
         return result
 
-    async def _ask(self, *, system_prompt: str, user_prompt: str) -> str | None:
-        """单轮请求. 重试由 SDK 客户端承担; 无内容或抛异常时返回 ``None``, 不抛异常."""
+    async def _ask(self, *, system_prompt: str, user_prompt: str, raise_on_error: bool = False) -> str | None:
+        """单轮请求. 重试由 SDK 客户端承担; 缺省无内容或抛异常时返回 ``None``, ``raise_on_error`` 时抛出 ``TranslationError``."""
         messages: list[ModelMessage] = [
             ModelRequest(parts=[SystemPromptPart(content=system_prompt), UserPromptPart(content=user_prompt)])
         ]
@@ -162,9 +188,14 @@ class LLMTranslator:
                 response = await model_request(self._model, messages)
             except Exception as e:
                 logger.warning("LLM request failed, retries exhausted", error=str(e))
+                if raise_on_error:
+                    raise TranslationError(f"LLM 请求失败: {e}") from e
                 return None
         text = response.text
-        return _THINK.sub("", text).strip() if text else None
+        cleaned = _THINK.sub("", text).strip() if text else None
+        if not cleaned and raise_on_error:
+            raise TranslationError("LLM 返回空内容")
+        return cleaned
 
 
 def build_translator(

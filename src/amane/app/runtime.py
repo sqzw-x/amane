@@ -35,7 +35,7 @@ from ..handlers import (
     UpscaleHandler,
 )
 from ..library import InventoryStore
-from ..llm import TranslationCache, TranslationCoalescer, build_translator
+from ..llm import LLMTranslator, TranslationCache, TranslationCoalescer, Translator, build_translator
 from ..media.watermarks import user_watermark_dir
 from ..net.browser import BrowserPool
 from ..net.http import RateLimiters, WebClient, site_proxy_overrides
@@ -232,6 +232,7 @@ class AppRuntime:
     image_token: str | None = None
     translation_cache: TranslationCache | None = None
     translation_coalescer: TranslationCoalescer | None = None
+    translator: LLMTranslator | None = None
     r18_db: R18Database | None = None
     agent_service: AgentService | None = None
     plugin_manager: PluginManager | None = None
@@ -327,6 +328,8 @@ class AppRuntime:
             self.repo.set_media_hook(self.semantic)
             self._bind_semantic_bridge()
 
+        self.translator = build_runtime_translator(hot, self.translation_cache, self.translation_coalescer)
+
         # 使用新处理器与并发数重建 worker
         self.worker = AsyncWorker(
             repo=self.repo,
@@ -344,6 +347,7 @@ class AppRuntime:
                 library_locks=self.library_locks,
                 inventory_store=self.inventory_store,
                 semantic=self.semantic,
+                translator=self.translator,
             ),
             concurrency=hot.worker.concurrency,
             poll_interval=hot.worker.poll_interval,
@@ -536,6 +540,34 @@ class AppRuntime:
         return manager
 
 
+class _Unset:
+    pass
+
+
+_UNSET = _Unset()
+
+
+def build_runtime_translator(
+    hot: HotSettings,
+    translation_cache: TranslationCache | None = None,
+    translation_coalescer: TranslationCoalescer | None = None,
+) -> LLMTranslator | None:
+    """按热配置构造会话共享的翻译器; 未启用或缺少密钥时返回 ``None``."""
+    return build_translator(
+        enabled=hot.llm.enabled,
+        api_type=hot.llm.api_type,
+        api_key=hot.llm.api_key,
+        base_url=hot.llm.base_url,
+        model=hot.llm.model,
+        rate_limit=hot.llm.rate_limit,
+        proxy=hot.network.proxy,
+        system_prompt=hot.llm.system_prompt,
+        field_prompts=hot.llm.field_prompts,
+        cache=translation_cache,
+        coalescer=translation_coalescer,
+    )
+
+
 def build_handlers(
     repo: Repository,
     factory: CrawlerFactory,
@@ -551,22 +583,15 @@ def build_handlers(
     semantic: SemanticService,
     library_locks: LibraryTaskLocks | None = None,
     inventory_store: InventoryStore | None = None,
+    translator: Translator | _Unset | None = _UNSET,
 ) -> dict[TaskType, TaskHandler[Any, Any]]:
     # 未启用/缺密钥时 translator 为 None, ScrapeHandler 跳过翻译.
     # 经 _rebuild() 热重载; 代理沿用 network.proxy.
     # 译文缓存与并发合并状态是会话级, 热重载时复用同一实例.
-    translator = build_translator(
-        enabled=hot.llm.enabled,
-        api_type=hot.llm.api_type,
-        api_key=hot.llm.api_key,
-        base_url=hot.llm.base_url,
-        model=hot.llm.model,
-        rate_limit=hot.llm.rate_limit,
-        proxy=hot.network.proxy,
-        system_prompt=hot.llm.system_prompt,
-        field_prompts=hot.llm.field_prompts,
-        cache=translation_cache,
-        coalescer=translation_coalescer,
+    resolved_translator = (
+        build_runtime_translator(hot, translation_cache, translation_coalescer)
+        if isinstance(translator, _Unset)
+        else translator
     )
     if library_locks is None:
         library_locks = LibraryTaskLocks()
@@ -582,7 +607,7 @@ def build_handlers(
             resource_store,
             hot,
             web_client,
-            translator,
+            resolved_translator,
             plugin_manager.descriptors() if plugin_manager is not None else None,
         ),
         TaskType.ACTOR_SCRAPE: ActorScrapeHandler(repo, factory, resource_store, hot, web_client),
