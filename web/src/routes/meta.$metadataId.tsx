@@ -66,6 +66,7 @@ import { VrBadge } from "@/components/media/vr-badge";
 import { FanartLightbox, FanartStrip } from "@/components/media/fanart-lightbox";
 import { FilePhaseBadges, FilePhaseOverlay } from "@/components/media/file-phase-badges";
 import { PosterCropDialog } from "@/components/media/poster-crop-dialog";
+import { renderMetadataFieldRightSection } from "@/components/metadata/field-translate-button";
 import { MergeDialog } from "@/components/metadata/merge-dialog";
 import { type JSONSchemaObject, resolveSchema } from "@/components/schema-form/schema";
 import { SchemaForm } from "@/components/schema-form/schema-form";
@@ -1000,6 +1001,7 @@ function TitleDetailPage() {
             i18nPrefix="metadata"
             fieldLayout="grid"
             actionsPlacement="affix"
+            renderFieldRightSection={renderMetadataFieldRightSection}
             values={(() => {
               const bag: Record<string, unknown> = { ...item };
               const out: Record<string, unknown> = {};

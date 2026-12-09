@@ -6,7 +6,7 @@ import { UnsavedChangesBar } from "@/components/common/unsaved-changes-bar";
 import { isRecord } from "@/lib/utils";
 import { encodeFormBody } from "./encode";
 import { FieldRouter } from "./fields";
-import type { JSONSchemaObject } from "./schema";
+import type { JSONSchemaObject, RenderFieldRightSection } from "./schema";
 import {
   createSchemaValidator,
   isArray,
@@ -151,6 +151,8 @@ interface SchemaFormProps {
    * - `grid`: consecutive short scalars share a 2-col row on `sm+`.
    */
   fieldLayout?: "stack" | "grid";
+  /** 可选: 为表单字段的输入框最右侧注入动作区 (例如按字段翻译按钮). */
+  renderFieldRightSection?: RenderFieldRightSection;
 }
 
 export function SchemaForm({
@@ -165,6 +167,7 @@ export function SchemaForm({
   submitLabel,
   submitDisabled = false,
   fieldLayout = "stack",
+  renderFieldRightSection,
 }: SchemaFormProps) {
   const { t } = useTranslation("common");
   const formId = useId();
@@ -292,6 +295,7 @@ export function SchemaForm({
         schema={fieldSchema}
         form={form}
         i18nPrefix={i18nPrefix}
+        renderFieldRightSection={renderFieldRightSection}
       />
     ));
     const rowStyle =

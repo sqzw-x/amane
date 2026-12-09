@@ -249,6 +249,17 @@ export interface SchemaFormInstance {
  */
 export type FieldVariant = "default" | "bare";
 
+export interface FieldRightSectionContext {
+  /** 表单字段路径 (例如 "editor.title"). */
+  name: string;
+  /** 当前字段值. */
+  value: unknown;
+  /** 写回当前字段值并触发表单脏状态更新. */
+  onChange: (value: unknown) => void;
+}
+
+export type RenderFieldRightSection = (ctx: FieldRightSectionContext) => import("react").ReactNode;
+
 export interface FieldProps<S extends JSONSchemaObject = JSONSchemaObject> {
   name: string;
   schema: S;
@@ -261,6 +272,8 @@ export interface FieldProps<S extends JSONSchemaObject = JSONSchemaObject> {
   i18nPrefix: string;
   /** Visual mode (see FieldVariant). Defaults to "default". */
   variant?: FieldVariant;
+  /** 可选: 渲染在输入框最右侧的控件 (由文本框与简单列表字段消费). */
+  renderFieldRightSection?: RenderFieldRightSection;
 }
 
 export interface ArrayFieldProps<IS extends JSONSchemaObject> extends FieldProps<ArrayJSONSchema> {

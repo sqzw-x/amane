@@ -86,7 +86,9 @@
     "confirmBatchDeleteDesc_other": "This will permanently delete the selected films"
   },
   "edit": {
-    "title": "Edit film"
+    "title": "Edit film",
+    "translateField": "Translate field",
+    "translateUnchanged": "No translation needed (already in target language or unchanged)"
   },
   "detail": {
     "fields": {
