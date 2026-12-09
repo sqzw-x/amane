@@ -2,11 +2,12 @@ from datetime import datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
+from ...config.manager import LANG_METADATA_FIELD_SET
 from ...db import Metadata
 from ...db.embeddings import EmbeddingKind
-from ...enums import ActorGender, MetadataField
+from ...enums import ActorGender, Language, MetadataField
 from ...handlers import CacheKind
 from ...parsing import ContentType, Mosaic
 from ...utils.model import anyof_extras, create_partial_model, kv
@@ -234,3 +235,36 @@ class MetadataUserTagsRequest(BaseModel):
 
 class MetadataUserTagsResponse(UserTagLinksResponse):
     skipped: int = Field(default=0, description="请求内重复的条目 id 数量; 已去重")
+
+
+ARRAY_TRANSLATABLE_FIELDS: frozenset[MetadataField] = frozenset(
+    {MetadataField.ACTORS, MetadataField.DIRECTORS, MetadataField.TAGS}
+)
+
+
+class MetadataTranslateRequest(BaseModel):
+    """单个影片元数据字段的按需翻译请求."""
+
+    field: MetadataField = Field(description="待翻译的元数据字段")
+    text: str | None = Field(default=None, description="标量文本字段的原文")
+    items: list[str] | None = Field(default=None, description="字符串列表字段的原文列表")
+    target: Language | None = Field(default=None, description="目标语言; 省略时取 scraping.field_language 配置")
+
+    @model_validator(mode="after")
+    def _validate_field_and_payload(self) -> MetadataTranslateRequest:
+        if self.field not in LANG_METADATA_FIELD_SET:
+            raise ValueError(f"字段 {self.field} 不支持翻译")
+        if self.field in ARRAY_TRANSLATABLE_FIELDS:
+            if self.items is None or self.text is not None:
+                raise ValueError(f"列表字段 {self.field} 必须且仅提供 items")
+        elif self.text is None or self.items is not None:
+            raise ValueError(f"文本字段 {self.field} 必须且仅提供 text")
+        return self
+
+
+class MetadataTranslateResponse(BaseModel):
+    """按需翻译结果; ``changed`` 为 False 时表示无需翻译 (已是目标语言或内容未变化)."""
+
+    text: str | None = None
+    items: list[str] | None = None
+    changed: bool = False
