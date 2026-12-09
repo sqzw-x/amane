@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Annotated, Literal, cast
 
@@ -10,7 +11,9 @@ from ...db.embeddings import EmbeddingKind
 from ...db.models import Metadata, MetadataSortField, SavedQueryEntity, SortOrder, TaskType
 from ...db.repo_types import WriteMode
 from ...db.repos.media import file_phase_of
+from ...enums import Language
 from ...handlers import ScrapePayload
+from ...llm import TranslationError
 from ...media import manual_crop_image
 from ...parsing import FilePhaseSummary as ParsedFilePhase
 from ...parsing import summarize_file_phases
@@ -35,6 +38,8 @@ from ..models import (
     MetadataLocksRequest,
     MetadataMergeEntriesRequest,
     MetadataResponse,
+    MetadataTranslateRequest,
+    MetadataTranslateResponse,
     MetadataUserTagsRequest,
     MetadataUserTagsResponse,
     PartialMetadata,
@@ -90,6 +95,44 @@ def _file_phase_resp(summary: ParsedFilePhase) -> FilePhaseSummary:
 @router.get("/schema")
 async def get_metadata_schema() -> dict:
     return TypeAdapter(PartialMetadata).json_schema()
+
+
+@router.post("/translate")
+async def translate_metadata_field(
+    req: MetadataTranslateRequest,
+    runtime: RuntimeDep,
+    config: ConfigDep,
+) -> MetadataTranslateResponse:
+    """按字段当前输入与目标语言调用 LLM 翻译器; 仅返回译文, 不写库."""
+    llm_cfg = config.hot.llm
+    translator = runtime.translator
+    if translator is None:
+        detail = "LLM 翻译未启用" if not llm_cfg.enabled else "未配置 LLM API 密钥"
+        raise HTTPException(status_code=503, detail=detail)
+    if not llm_cfg.model.strip():
+        raise HTTPException(status_code=503, detail="未配置 LLM 模型")
+
+    target = req.target if req.target is not None else config.hot.scraping.field_language.get(req.field, Language.ZH_CN)
+    try:
+        if req.items is not None:
+            if not req.items:
+                return MetadataTranslateResponse(items=[], changed=False)
+            results = await asyncio.gather(
+                *(translator.translate(item, target, req.field, raise_on_error=True) for item in req.items)
+            )
+            translated_items = [
+                translated if translated is not None else orig
+                for orig, translated in zip(req.items, results, strict=True)
+            ]
+            return MetadataTranslateResponse(items=translated_items, changed=translated_items != req.items)
+
+        assert req.text is not None
+        translated = await translator.translate(req.text, target, req.field, raise_on_error=True)
+        if translated is None:
+            return MetadataTranslateResponse(text=req.text, changed=False)
+        return MetadataTranslateResponse(text=translated, changed=translated != req.text)
+    except TranslationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.get("")

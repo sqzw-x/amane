@@ -85,7 +85,9 @@
     "confirmBatchDeleteDesc": "将永久删除选中的影片, 此操作不可撤销"
   },
   "edit": {
-    "title": "编辑影片"
+    "title": "编辑影片",
+    "translateField": "翻译此字段",
+    "translateUnchanged": "无需翻译, 内容已是目标语言或未发生变化"
   },
   "detail": {
     "fields": {

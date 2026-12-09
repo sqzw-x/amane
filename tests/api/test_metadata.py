@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 import pytest
 import pytest_asyncio
 from PIL import Image
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from amane.db.models import FacetKind, MediaFileStatus, Metadata, TaskType
 from amane.enums import ActorGender
@@ -555,3 +557,111 @@ class TestMetadataPatch:
             assert resp.status_code == 422, payload
         detail = (await client.get(f"metadata/{meta.id}")).json()["metadata"]
         assert detail["title"] == "原标题"
+
+
+class TestMetadataTranslate:
+    """POST /metadata/translate 按需翻译单个编辑字段."""
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_translate_validation_gating_and_results(
+        self, app: FastAPI, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # 1. 非法字段或入参形态错误 → 422
+        bad_payloads: list[dict[str, object]] = [
+            {"field": "release", "text": "2024-01-01"},
+            {"field": "runtime", "text": "120"},
+            {"field": "score", "text": "9.0"},
+            {"field": "poster_urls", "items": ["https://example.com/a.jpg"]},
+            {"field": "title", "items": ["a"]},
+            {"field": "title"},
+            {"field": "tags", "text": "a, b"},
+            {"field": "tags"},
+        ]
+        for payload in bad_payloads:
+            resp = await client.post("metadata/translate", json=payload)
+            assert resp.status_code == 422, payload
+
+        # 2. 未启用 / 缺密钥 / 缺模型 → 503
+        disabled = await client.post("metadata/translate", json={"field": "title", "text": "Hello"})
+        assert disabled.status_code == 503
+        assert "未启用" in disabled.json()["detail"]
+
+        assert (await client.patch("config", json={"llm": {"enabled": True}})).status_code == 200
+        no_key = await client.post("metadata/translate", json={"field": "title", "text": "Hello"})
+        assert no_key.status_code == 503
+        assert "密钥" in no_key.json()["detail"]
+
+        assert (
+            await client.patch("config", json={"llm": {"enabled": True, "api_key": "test-key", "model": ""}})
+        ).status_code == 200
+        no_model = await client.post("metadata/translate", json={"field": "title", "text": "Hello"})
+        assert no_model.status_code == 503
+        assert "模型" in no_model.json()["detail"]
+
+        # 3. 完整配置后走热重载重建的 translator: 用 FunctionModel 替代出网请求
+        assert (
+            await client.patch(
+                "config",
+                json={"llm": {"enabled": True, "api_key": "test-key", "model": "test-model", "rate_limit": 100.0}},
+            )
+        ).status_code == 200
+        runtime = app.state.runtime
+        assert runtime.translator is not None
+
+        calls: list[str] = []
+        translations = {
+            "彼女が可愛すぎる": "她太可爱了",
+            "Hello studio": "你好片商",
+            "中出し": "内射",
+            "OL": "职场女性",
+        }
+        empty_mode = False
+
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            part = messages[-1].parts[-1]
+            assert isinstance(part, UserPromptPart) and isinstance(part.content, str)
+            user_text = part.content
+            calls.append(user_text)
+            if empty_mode:
+                return ModelResponse(parts=[TextPart("")])
+            return ModelResponse(parts=[TextPart(translations.get(user_text, f"译:{user_text}"))])
+
+        monkeypatch.setattr(runtime.translator, "_model", FunctionModel(respond))
+
+        # 标量字段 (LLM)
+        title_ok = await client.post("metadata/translate", json={"field": "title", "text": "彼女が可愛すぎる"})
+        assert title_ok.status_code == 200
+        assert title_ok.json() == {"text": "她太可爱了", "items": None, "changed": True}
+
+        studio_ok = await client.post("metadata/translate", json={"field": "studio", "text": "Hello studio"})
+        assert studio_ok.status_code == 200
+        assert studio_ok.json() == {"text": "你好片商", "items": None, "changed": True}
+
+        # 列表字段: 混合跨语系与纯汉字, 仅变化项替换
+        tags_ok = await client.post("metadata/translate", json={"field": "tags", "items": ["巨乳", "中出し", "OL"]})
+        assert tags_ok.status_code == 200
+        assert tags_ok.json() == {"text": None, "items": ["巨乳", "内射", "职场女性"], "changed": True}
+
+        # 中文繁→简走内置 zhconv, 不调用 LLM
+        before_calls = len(calls)
+        zhconv_ok = await client.post("metadata/translate", json={"field": "plot", "text": "後愛上你"})
+        assert zhconv_ok.status_code == 200
+        assert zhconv_ok.json() == {"text": "后爱上你", "items": None, "changed": True}
+        assert len(calls) == before_calls
+
+        # 已是目标语言 / 空值 → changed=False
+        for payload, expected in [
+            ({"field": "title", "text": "你好世界"}, {"text": "你好世界", "items": None, "changed": False}),
+            ({"field": "title", "text": ""}, {"text": "", "items": None, "changed": False}),
+            ({"field": "tags", "items": ["巨乳", "人妻"]}, {"text": None, "items": ["巨乳", "人妻"], "changed": False}),
+            ({"field": "tags", "items": []}, {"text": None, "items": [], "changed": False}),
+        ]:
+            noop = await client.post("metadata/translate", json=payload)
+            assert noop.status_code == 200
+            assert noop.json() == expected
+
+        # 上游返回空内容 / 异常 → 502
+        empty_mode = True
+        failed = await client.post("metadata/translate", json={"field": "title", "text": "New text"})
+        assert failed.status_code == 502
+        assert "空内容" in failed.json()["detail"]

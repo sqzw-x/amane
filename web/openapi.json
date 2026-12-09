@@ -871,6 +871,48 @@
         }
       }
     },
+    "/api/metadata/translate": {
+      "post": {
+        "tags": [
+          "metadata"
+        ],
+        "summary": "Translate Metadata Field",
+        "description": "按字段当前输入与目标语言调用 LLM 翻译器; 仅返回译文, 不写库.",
+        "operationId": "translate_metadata_field",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetadataTranslateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataTranslateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/metadata": {
       "get": {
         "tags": [
@@ -13441,6 +13483,95 @@
           "random"
         ],
         "title": "MetadataSortField"
+      },
+      "MetadataTranslateRequest": {
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/MetadataField",
+            "description": "待翻译的元数据字段"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "标量文本字段的原文"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items",
+            "description": "字符串列表字段的原文列表"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Language"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "目标语言; 省略时取 scraping.field_language 配置"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field"
+        ],
+        "title": "MetadataTranslateRequest",
+        "description": "单个影片元数据字段的按需翻译请求."
+      },
+      "MetadataTranslateResponse": {
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "MetadataTranslateResponse",
+        "description": "按需翻译结果; ``changed`` 为 False 时表示无需翻译 (已是目标语言或内容未变化)."
       },
       "MetadataUserTagsRequest": {
         "properties": {

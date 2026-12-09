@@ -6783,6 +6783,97 @@ export const MetadataSortFieldSchema = {
     title: 'MetadataSortField'
 } as const;
 
+export const MetadataTranslateRequestSchema = {
+    properties: {
+        field: {
+            $ref: '#/components/schemas/MetadataField',
+            description: '待翻译的元数据字段'
+        },
+        text: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Text',
+            description: '标量文本字段的原文'
+        },
+        items: {
+            anyOf: [
+                {
+                    items: {
+                        type: 'string'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Items',
+            description: '字符串列表字段的原文列表'
+        },
+        target: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Language'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: '目标语言; 省略时取 scraping.field_language 配置'
+        }
+    },
+    type: 'object',
+    required: [
+        'field'
+    ],
+    title: 'MetadataTranslateRequest',
+    description: '单个影片元数据字段的按需翻译请求.'
+} as const;
+
+export const MetadataTranslateResponseSchema = {
+    properties: {
+        text: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Text'
+        },
+        items: {
+            anyOf: [
+                {
+                    items: {
+                        type: 'string'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Items'
+        },
+        changed: {
+            type: 'boolean',
+            title: 'Changed',
+            default: false
+        }
+    },
+    type: 'object',
+    title: 'MetadataTranslateResponse',
+    description: '按需翻译结果; ``changed`` 为 False 时表示无需翻译 (已是目标语言或内容未变化).'
+} as const;
+
 export const MetadataUserTagsRequestSchema = {
     properties: {
         ids: {

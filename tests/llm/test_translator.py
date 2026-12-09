@@ -18,7 +18,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from amane.enums import ApiType, Language, MetadataField
-from amane.llm import LLMTranslator, TranslationCache, build_system_prompt, build_translator
+from amane.llm import LLMTranslator, TranslationCache, TranslationError, build_system_prompt, build_translator
 from amane.llm import translator as translator_module
 
 _SYSTEM_ZH = build_system_prompt(Language.ZH_CN, MetadataField.TITLE)
@@ -159,6 +159,15 @@ async def test_empty_model_result_returns_none():
     """模型返回空正文 → translate 返回 None, 不抛."""
     t = _translator(_recording_model("")[0])
     assert await t.translate("Hello", Language.ZH_CN, MetadataField.TITLE) is None
+
+
+@pytest.mark.asyncio
+async def test_raise_on_error_distinguishes_failure_from_noop():
+    """raise_on_error=True 时空正文抛 TranslationError, 已是目标语言仍返回 None."""
+    t = _translator(_recording_model("")[0])
+    assert await t.translate("你好世界", Language.ZH_CN, MetadataField.TITLE, raise_on_error=True) is None
+    with pytest.raises(TranslationError, match="空内容"):
+        await t.translate("Hello", Language.ZH_CN, MetadataField.TITLE, raise_on_error=True)
 
 
 @pytest.mark.asyncio

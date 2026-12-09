@@ -1,6 +1,7 @@
 import { ActionIcon, Group, ScrollArea, Textarea, TextInput } from "@mantine/core";
 import { IconPlus } from "@tabler/icons-react";
 import type { AnyFieldApi } from "@tanstack/react-form";
+import type { ReactNode } from "react";
 import { useState } from "react";
 import { useNarrowViewport } from "@/hooks/use-narrow-viewport";
 import type { ArrayFieldProps, JSONSchemaObject } from "../schema";
@@ -16,6 +17,7 @@ export function SimpleArrayField({
   schema,
   form,
   variant,
+  renderFieldRightSection,
 }: ArrayFieldProps<JSONSchemaObject>) {
   const id = useFieldDomId(name);
   const ordered = isOrdered(schema);
@@ -25,14 +27,29 @@ export function SimpleArrayField({
     <form.Field name={name}>
       {(field: AnyFieldApi) => {
         const value = Array.isArray(field.state.value) ? (field.state.value as string[]) : [];
+        const rightSection = renderFieldRightSection?.({
+          name,
+          value,
+          onChange: field.handleChange,
+        });
 
         const control = ordered ? (
           <OrderedArrayBody value={value} onChange={field.handleChange} long={long} />
         ) : long ? (
           // x-long, unordered: 多行文本域, 一行一个值
-          <MultilineArrayInput id={id} value={value} onChange={field.handleChange} />
+          <MultilineArrayInput
+            id={id}
+            value={value}
+            onChange={field.handleChange}
+            rightSection={rightSection}
+          />
         ) : (
-          <CommaArrayInput id={id} value={value} onChange={field.handleChange} />
+          <CommaArrayInput
+            id={id}
+            value={value}
+            onChange={field.handleChange}
+            rightSection={rightSection}
+          />
         );
 
         return (
@@ -69,6 +86,7 @@ interface ArrayInputProps {
   id: string;
   value: string[];
   onChange: (value: string[]) => void;
+  rightSection?: ReactNode;
 }
 
 function joinCommas(items: string[]): string {
@@ -131,7 +149,7 @@ function useArrayTextDraft(
   return { text, edit, commit };
 }
 
-function CommaArrayInput({ id, value, onChange }: ArrayInputProps) {
+function CommaArrayInput({ id, value, onChange, rightSection }: ArrayInputProps) {
   const { text, edit, commit } = useArrayTextDraft(value, onChange, parseCommas, joinCommas);
 
   return (
@@ -141,12 +159,14 @@ function CommaArrayInput({ id, value, onChange }: ArrayInputProps) {
       onChange={(e) => edit(e.target.value)}
       onBlur={commit}
       placeholder="Comma-separated values"
+      rightSection={rightSection}
+      rightSectionPointerEvents={rightSection ? "all" : undefined}
     />
   );
 }
 
 /** x-long 的多行列表输入. */
-function MultilineArrayInput({ id, value, onChange }: ArrayInputProps) {
+function MultilineArrayInput({ id, value, onChange, rightSection }: ArrayInputProps) {
   const { text, edit, commit } = useArrayTextDraft(value, onChange, parseLines, joinLines);
 
   return (
@@ -157,6 +177,9 @@ function MultilineArrayInput({ id, value, onChange }: ArrayInputProps) {
       onBlur={commit}
       placeholder="One value per line"
       rows={8}
+      rightSection={rightSection}
+      rightSectionPointerEvents={rightSection ? "all" : undefined}
+      styles={rightSection ? { section: { alignItems: "flex-start", paddingTop: 6 } } : undefined}
     />
   );
 }

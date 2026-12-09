@@ -25,6 +25,7 @@ export function TextField({
   schema,
   form,
   variant,
+  renderFieldRightSection,
 }: FieldProps<TextJSONSchema>) {
   const id = useFieldDomId(name);
   const nullable = isNullable(schema);
@@ -32,50 +33,67 @@ export function TextField({
 
   return (
     <form.Field name={name}>
-      {(field: AnyFieldApi) => (
-        <FieldChrome
-          variant={variant}
-          htmlFor={id}
-          label={label}
-          description={description}
-          error={fieldError(field)}
-        >
-          <Group gap="xs" wrap="nowrap" align={multiline ? "flex-start" : "center"}>
-            {multiline ? (
-              <Textarea
-                id={id}
-                rows={8}
-                value={(field.state.value as string) ?? ""}
-                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
-                  field.handleChange(e.target.value || (nullable ? null : ""))
-                }
-                placeholder={nullable ? "(not set)" : undefined}
-                style={{ flex: 1 }}
-              />
-            ) : (
-              <Input
-                id={id}
-                value={(field.state.value as string) ?? ""}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                  field.handleChange(e.target.value || (nullable ? null : ""))
-                }
-                placeholder={nullable ? "(not set)" : undefined}
-                style={{ flex: 1 }}
-              />
-            )}
-            {nullable && field.state.value != null && (
-              <Button
-                type="button"
-                variant="outline"
-                size="compact-sm"
-                onClick={() => field.handleChange(null)}
-              >
-                Clear
-              </Button>
-            )}
-          </Group>
-        </FieldChrome>
-      )}
+      {(field: AnyFieldApi) => {
+        const rightSection = renderFieldRightSection?.({
+          name,
+          value: field.state.value,
+          onChange: field.handleChange,
+        });
+
+        return (
+          <FieldChrome
+            variant={variant}
+            htmlFor={id}
+            label={label}
+            description={description}
+            error={fieldError(field)}
+          >
+            <Group gap="xs" wrap="nowrap" align={multiline ? "flex-start" : "center"}>
+              {multiline ? (
+                <Textarea
+                  id={id}
+                  rows={8}
+                  value={(field.state.value as string) ?? ""}
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                    field.handleChange(e.target.value || (nullable ? null : ""))
+                  }
+                  placeholder={nullable ? "(not set)" : undefined}
+                  rightSection={rightSection}
+                  rightSectionPointerEvents={rightSection ? "all" : undefined}
+                  styles={
+                    rightSection
+                      ? { section: { alignItems: "flex-start", paddingTop: 6 } }
+                      : undefined
+                  }
+                  style={{ flex: 1 }}
+                />
+              ) : (
+                <Input
+                  id={id}
+                  value={(field.state.value as string) ?? ""}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                    field.handleChange(e.target.value || (nullable ? null : ""))
+                  }
+                  placeholder={nullable ? "(not set)" : undefined}
+                  rightSection={rightSection}
+                  rightSectionPointerEvents={rightSection ? "all" : undefined}
+                  style={{ flex: 1 }}
+                />
+              )}
+              {nullable && field.state.value != null && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="compact-sm"
+                  onClick={() => field.handleChange(null)}
+                >
+                  Clear
+                </Button>
+              )}
+            </Group>
+          </FieldChrome>
+        );
+      }}
     </form.Field>
   );
 }

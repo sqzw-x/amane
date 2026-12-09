@@ -2,7 +2,12 @@ import { Alert, Box, Code, Text } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { devLog } from "@/lib/dev-logger";
 import { useSchemaI18n } from "../hooks";
-import type { FieldVariant, JSONSchemaObject, SchemaFormInstance } from "../schema";
+import type {
+  FieldVariant,
+  JSONSchemaObject,
+  RenderFieldRightSection,
+  SchemaFormInstance,
+} from "../schema";
 import {
   isArray,
   isBool,
@@ -52,6 +57,7 @@ interface FieldRouterProps {
    * be added when a use case appears.
    */
   variant?: FieldVariant;
+  renderFieldRightSection?: RenderFieldRightSection;
 }
 
 export function FieldRouter({
@@ -61,6 +67,7 @@ export function FieldRouter({
   i18nPath,
   i18nPrefix = "settings:fields",
   variant,
+  renderFieldRightSection,
 }: FieldRouterProps) {
   const effectiveI18nPath = i18nPath ?? name;
   const { label, description } = useSchemaI18n(effectiveI18nPath, schema, i18nPrefix);
@@ -72,6 +79,7 @@ export function FieldRouter({
     i18nPath: effectiveI18nPath,
     i18nPrefix,
     variant,
+    renderFieldRightSection,
   };
 
   if (isHidden(schema)) {
@@ -140,6 +148,7 @@ export function FieldRouter({
             form={form}
             i18nPath={`${effectiveI18nPath}.${key}`}
             i18nPrefix={i18nPrefix}
+            renderFieldRightSection={renderFieldRightSection}
           />
         ))}
       </Box>

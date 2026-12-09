@@ -3359,6 +3359,54 @@ export type MetadataResponse = {
 export type MetadataSortField = 'number' | 'title' | 'studio' | 'release' | 'created_at' | 'updated_at' | 'file_count' | 'score' | 'random';
 
 /**
+ * MetadataTranslateRequest
+ *
+ * 单个影片元数据字段的按需翻译请求.
+ */
+export type MetadataTranslateRequest = {
+    /**
+     * 待翻译的元数据字段
+     */
+    field: MetadataField;
+    /**
+     * Text
+     *
+     * 标量文本字段的原文
+     */
+    text?: string | null;
+    /**
+     * Items
+     *
+     * 字符串列表字段的原文列表
+     */
+    items?: Array<string> | null;
+    /**
+     * 目标语言; 省略时取 scraping.field_language 配置
+     */
+    target?: Language | null;
+};
+
+/**
+ * MetadataTranslateResponse
+ *
+ * 按需翻译结果; ``changed`` 为 False 时表示无需翻译 (已是目标语言或内容未变化).
+ */
+export type MetadataTranslateResponse = {
+    /**
+     * Text
+     */
+    text?: string | null;
+    /**
+     * Items
+     */
+    items?: Array<string> | null;
+    /**
+     * Changed
+     */
+    changed?: boolean;
+};
+
+/**
  * MetadataUserTagsRequest
  *
  * 用户标签挂载; 标签按 id 指定.
@@ -6625,6 +6673,31 @@ export type GetMetadataSchemaResponses = {
 };
 
 export type GetMetadataSchemaResponse = GetMetadataSchemaResponses[keyof GetMetadataSchemaResponses];
+
+export type TranslateMetadataFieldData = {
+    body: MetadataTranslateRequest;
+    path?: never;
+    query?: never;
+    url: '/api/metadata/translate';
+};
+
+export type TranslateMetadataFieldErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type TranslateMetadataFieldError = TranslateMetadataFieldErrors[keyof TranslateMetadataFieldErrors];
+
+export type TranslateMetadataFieldResponses = {
+    /**
+     * Successful Response
+     */
+    200: MetadataTranslateResponse;
+};
+
+export type TranslateMetadataFieldResponse = TranslateMetadataFieldResponses[keyof TranslateMetadataFieldResponses];
 
 export type ListMetadataData = {
     body?: never;
