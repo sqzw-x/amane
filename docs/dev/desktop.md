@@ -37,7 +37,7 @@ Windows 壳是 Per-Monitor V2 (`winapp/app.manifest`): 未声明时系统把 `Tr
 | 复制 API Token | 壳拿到的 token 拷入剪贴板; 未传 (关鉴权) 时置灰 |
 | 退出 | 停壳; 壳先停 Python (就绪时经同一条 `POST /api/system/restart` 优雅停机, 因 stopping 不再再次启动; 否则 Kill), 再卸托盘 |
 
-bar 的静态信息**不使用** `/api/health` — 后者是就绪契约 (Docker healthcheck); `/api/system/desktop` 是 bar 专属. 菜单字符串按系统 UI 语言 (zh / en), 不跟随前端浏览器语言. 壳等 bootstrap 写入 `data_dir/token` 后再带 `Authorization`.
+`/api/health` 用于就绪检查, 菜单状态只取 `/api/system/desktop`, 文案按系统 UI 语言. 未显式配置令牌时, Windows 轮询须等当前服务的数据目录提供 `token`, 不沿用上一进程的令牌; macOS 在启动菜单栏前等待.
 
 macOS UI argv (`AmaneUI --base-url http://127.0.0.1:PORT [--token <token>] [--watch-parent [pid]]`): `--base-url` 必传; `--token` 仅用于轮询 `Authorization`, 不进打开 Web UI 的 URL; `--watch-parent` 省略时回退 `getppid()`, pid ≤ 1 视为未监视. Windows 无独立 UI 进程与这组 argv; `AMANE_UI_ONLY=1` 只开托盘、不启动 Python, 对已有服务轮询.
 

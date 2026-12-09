@@ -3,7 +3,6 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -63,20 +62,18 @@ internal sealed class App
 
     private readonly object _gate = new();
     private readonly ConcurrentQueue<Action> _ui = new();
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private readonly HttpClient _http = new(new HttpClientHandler { UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(20),
+    };
     private readonly bool _uiOnly;
     private readonly TimeSpan _restartDelay;
 
     /// 用户真实环境变量快照. 设置文件与内置默认值都不覆盖它.
     private static readonly Dictionary<string, string> LaunchEnv = CaptureLaunchEnv();
 
-    /// 求解出的数据目录 (真实环境变量优先于设置文件).
-    private static string _resolvedDataDir = DesktopSettings.DefaultDataDir;
-
     /// 已提示过的非法键.
     private IReadOnlyList<string> _warnedKeys = Array.Empty<string>();
-
-    private bool _tokenWatcherStarted;
 
     private nint _hwnd;
     private nint _hIcon;
@@ -87,8 +84,7 @@ internal sealed class App
     private Process? _python;
     private bool _stopping;
     private bool _pollInFlight;
-    private string _baseUrl = "http://127.0.0.1:18000";
-    private string _token = "";
+    private volatile TrayConnection _connection = new("http://127.0.0.1:18000");
     private string _dataDir = "";
     private string _version = "";
     private bool _connected;
@@ -160,7 +156,7 @@ internal sealed class App
         var logs = Resolve(parsed, "AMANE_LOG_DIR") ?? Path.Combine(data, "logs");
         var host = Resolve(parsed, "AMANE_HOST") ?? "127.0.0.1";
         var port = Resolve(parsed, "AMANE_PORT") ?? (_uiOnly ? "8000" : "18000");
-        _resolvedDataDir = data;
+        var token = Resolve(parsed, "AMANE_TOKEN");
 
         if (!_uiOnly)
         {
@@ -170,7 +166,7 @@ internal sealed class App
             Export("AMANE_HOST", host);
             Export("AMANE_PORT", port);
             Export("AMANE_SAFE_DIRS", Resolve(parsed, "AMANE_SAFE_DIRS") ?? "ALLOW_ALL");
-            Export("AMANE_TOKEN", Resolve(parsed, "AMANE_TOKEN"));
+            Export("AMANE_TOKEN", token);
             Export("PYDANTIC_DISABLE_PLUGINS", Env("PYDANTIC_DISABLE_PLUGINS") ?? "1");
             Export("AMANE_SUPERVISED", "1");
             var web = Path.Combine(AppContext.BaseDirectory, "web", "dist", "index.html");
@@ -180,12 +176,11 @@ internal sealed class App
             }
         }
 
-        _baseUrl = $"http://{AccessHost(host)}:{port}";
-        var previousToken = _token;
-        ResolveTokenAtStart(Resolve(parsed, "AMANE_TOKEN"));
-        if (_hwnd != 0 && _token != previousToken)
+        var connection = new TrayConnection($"http://{AccessHost(host)}:{port}", token, _uiOnly ? null : data);
+        _connection = connection;
+        if (_hwnd != 0)
         {
-            OnUi(RebuildMenu);
+            OnUi(() => Apply(connection, default));
         }
 
         WarnUnknownKeys(parsed.UnknownKeys);
@@ -249,8 +244,6 @@ internal sealed class App
         return snapshot;
     }
 
-    private static string DataDir() => _resolvedDataDir;
-
     private static string? ServerBinary()
     {
         var overrideBin = Env("AMANE_BIN");
@@ -270,56 +263,6 @@ internal sealed class App
         }
 
         return null;
-    }
-
-    private void ResolveTokenAtStart(string? token)
-    {
-        if (token == "off")
-        {
-            _token = "";
-            return;
-        }
-
-        if (!string.IsNullOrEmpty(token))
-        {
-            _token = token;
-            return;
-        }
-
-        if (_uiOnly || _tokenWatcherStarted)
-        {
-            return;
-        }
-
-        _tokenWatcherStarted = true;
-        _ = Task.Run(WaitForTokenFile);
-    }
-
-    private void WaitForTokenFile()
-    {
-        while (!IsStopping)
-        {
-            var path = Path.Combine(DataDir(), "token");
-            try
-            {
-                if (File.Exists(path))
-                {
-                    var token = File.ReadAllText(path).Trim();
-                    if (token.Length > 0)
-                    {
-                        _token = token;
-                        OnUi(RebuildMenu);
-                        return;
-                    }
-                }
-            }
-            catch (IOException)
-            {
-                // bootstrap still writing
-            }
-
-            Thread.Sleep(100);
-        }
     }
 
     // MARK: - Python
@@ -640,7 +583,7 @@ internal sealed class App
         );
         Native.AppendMenu(_hMenu, Native.MfString, IdSettings, Tr("打开设置文件", "Open Settings File"));
         var copyFlags = Native.MfString;
-        if (string.IsNullOrEmpty(_token))
+        if (_connection.Token.Length == 0)
         {
             copyFlags |= Native.MfGrayed | Native.MfDisabled;
         }
@@ -661,12 +604,6 @@ internal sealed class App
         );
         Native.AppendMenu(_hMenu, Native.MfSeparator, 0, null);
         Native.AppendMenu(_hMenu, Native.MfString, IdQuit, Tr("退出 Amane", "Quit Amane"));
-    }
-
-    private void RebuildMenu()
-    {
-        BuildMenu();
-        ApplyMenuState();
     }
 
     private void ApplyMenuState()
@@ -691,7 +628,7 @@ internal sealed class App
         }
 
         Enable(IdDataDir, _connected && _dataDir.Length > 0);
-        Enable(IdCopy, _token.Length > 0);
+        Enable(IdCopy, _connection.Token.Length > 0);
         Enable(IdUpdate, _connected);
         Enable(IdRestart, _connected && _supervised && !_uiOnly);
         _nid.szTip = TrayTip();
@@ -762,12 +699,13 @@ internal sealed class App
         }
 
         _pollInFlight = true;
+        var connection = _connection;
         _ = Task.Run(async () =>
         {
             try
             {
-                var snapshot = await PollDesktop();
-                OnUi(() => Apply(snapshot));
+                var snapshot = await PollDesktop(connection);
+                OnUi(() => Apply(connection, snapshot));
             }
             finally
             {
@@ -778,11 +716,16 @@ internal sealed class App
 
     private readonly record struct DesktopSnap(bool Connected, string Version, string DataDir, bool Supervised);
 
-    private async Task<DesktopSnap> PollDesktop()
+    private async Task<DesktopSnap> PollDesktop(TrayConnection connection)
     {
         try
         {
-            using var req = Authorized(HttpMethod.Get, "/api/system/desktop");
+            if (!connection.TryLoadToken() || !ReferenceEquals(connection, _connection))
+            {
+                return default;
+            }
+
+            using var req = connection.CreateRequest(HttpMethod.Get, "/api/system/desktop");
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             using var resp = await _http.SendAsync(req, cts.Token);
             if (!resp.IsSuccessStatusCode)
@@ -809,8 +752,13 @@ internal sealed class App
         }
     }
 
-    private void Apply(DesktopSnap snap)
+    private void Apply(TrayConnection connection, DesktopSnap snap)
     {
+        if (!ReferenceEquals(connection, _connection))
+        {
+            return;
+        }
+
         _connected = snap.Connected;
         _version = snap.Version;
         _dataDir = snap.DataDir;
@@ -867,7 +815,7 @@ internal sealed class App
     {
         try
         {
-            Process.Start(new ProcessStartInfo(_baseUrl) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(_connection.BaseUrl) { UseShellExecute = true });
         }
         catch (Exception)
         {
@@ -918,12 +866,11 @@ internal sealed class App
 
     private void CopyToken()
     {
-        if (_token.Length == 0)
+        var token = _connection.Token;
+        if (token.Length > 0)
         {
-            return;
+            SetClipboardText(token);
         }
-
-        SetClipboardText(_token);
     }
 
     private void CheckUpdate()
@@ -1046,16 +993,8 @@ internal sealed class App
 
     // MARK: - HTTP / UI helpers
 
-    private HttpRequestMessage Authorized(HttpMethod method, string path)
-    {
-        var req = new HttpRequestMessage(method, _baseUrl + path);
-        if (_token.Length > 0)
-        {
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-        }
-
-        return req;
-    }
+    private HttpRequestMessage Authorized(HttpMethod method, string path) =>
+        _connection.CreateRequest(method, path);
 
     private void OnUi(Action action)
     {
