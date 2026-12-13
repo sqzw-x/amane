@@ -9,6 +9,7 @@ import {
   isDict,
   isEnum,
   isHidden,
+  isImageUpload,
   isLibrary,
   isNumeric,
   isObject,
@@ -20,6 +21,8 @@ import { DictField } from "./dict-field";
 import { EnumArrayField } from "./enum-array-field";
 import { EnumField } from "./enum-field";
 import classes from "./field-router.module.css";
+import { ImageArrayField } from "./image-array-field";
+import { ImageDictField } from "./image-dict-field";
 import { LibraryField } from "./library-field";
 import { NumericField } from "./numeric-field";
 import { ObjectArrayField } from "./object-array-field";
@@ -110,6 +113,12 @@ export function FieldRouter({
   }
 
   if (isDict(schema)) {
+    if (isImageUpload(schema)) {
+      devLog.info(TAG, `→ ImageDictField: ${name}`);
+      return (
+        <ImageDictField schema={schema} valueSchema={schema.additionalProperties} {...basic} />
+      );
+    }
     devLog.info(TAG, `→ DictField: ${name}`);
     return <DictField schema={schema} valueSchema={schema.additionalProperties} {...basic} />;
   }
@@ -154,6 +163,10 @@ export function FieldRouter({
     }
     // i18nPath 加 `.$,` 表示 array item 层级, 与 DictField 行为一致.
     const itemBasic = { ...basic, i18nPath: `${effectiveI18nPath}.$` };
+    if (isImageUpload(schema) && isText(itemSchema)) {
+      devLog.info(TAG, `→ ImageArrayField: ${name}`);
+      return <ImageArrayField schema={schema} itemSchema={itemSchema} {...itemBasic} />;
+    }
     if (isEnum(itemSchema)) {
       devLog.info(TAG, `→ EnumArrayField: ${name}`);
       return <EnumArrayField schema={schema} itemSchema={itemSchema} {...itemBasic} />;

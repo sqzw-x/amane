@@ -547,6 +547,8 @@ class MetadataRepoMixin(RepositoryMixinBase):
                 metadata.directors = updates["directors"]
             if "poster_urls" in updates:
                 metadata.poster_urls = updates["poster_urls"]
+            if "extrafanart_selected" in updates:
+                metadata.extrafanart_selected = updates["extrafanart_selected"]
             if "thumb_urls" in updates:
                 metadata.thumb_urls = updates["thumb_urls"]
             if "trailer_urls" in updates:

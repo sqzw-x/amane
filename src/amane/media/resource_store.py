@@ -1,6 +1,6 @@
 """URL 级下载缓存. 未被 Metadata 引用的条目由 CLEANUP 回收, 不做 LRU.
 
-派生资源用合成 locator ``derived:{sha256(src)}:{op}:{args}``.
+派生资源用合成 locator ``derived:{sha256(src)}:{op}:{args}``, 本地上传用 ``upload:{sha256(bytes)}``.
 就地超分覆盖原文件, URL 不变, meta 打 ``sr`` 标记.
 内部 URL ``/api/resources/{hash}`` 是对既有 Resource 的引用, 解析为本地文件而不发请求.
 """
@@ -20,7 +20,7 @@ import structlog
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from ..db.models import Resource
+from ..db.models import EXF_UPLOAD_SITE, Resource
 from ..db.repos.base import acquire_write_lock
 from .file_type import detect_media_type, is_image_mime
 from .images import probe_size
@@ -38,6 +38,8 @@ logger = structlog.get_logger()
 RESOURCE_URL_PREFIX = "/api/resources"
 
 EXTRAFANART_CONCURRENCY = 4
+
+
 
 # 上游把已下架资源重定向到 200 的占位图 (DMM 的 now_printing, up-timely 的 noimage) 时不能算获取成功:
 # 否则该 URL 会被判为可用并前置, 前端最终显示占位图本身.
@@ -85,6 +87,16 @@ URL_HASH_PATTERN = r"^[0-9a-f]{16}$"
 """资源 hash 的形状, 与 ``_url_hash`` 一致; 路由按它约束路径参数, 查询按它拒绝越出分片的输入."""
 
 _URL_HASH_RE = re.compile(URL_HASH_PATTERN)
+
+
+def internal_url(locator: str) -> str:
+    """对既有 Resource 的引用 URL; 解析本地文件而不发请求."""
+    return f"{RESOURCE_URL_PREFIX}/{_url_hash(locator)}"
+
+
+def upload_locator(data: bytes) -> str:
+    """上传字节的内容寻址 locator: 同一份字节恒得同一串, 重复上传复用同一条资源."""
+    return f"upload:{hashlib.sha256(data).hexdigest()}"
 
 
 def derived_locator(src_url: str, op: str, args: str) -> str:
@@ -378,6 +390,50 @@ class ResourceStore:
             finally:
                 tmp.unlink(missing_ok=True)
 
+    async def store_upload(self, data: bytes, *, ext: str, mime: str) -> Resource:
+        """保存本地上传的字节, 返回其记录.
+
+        ``ext`` / ``mime`` 由调用方按内容判定 (上传时的文件名与 Content-Type 都可伪造). locator 取内容
+        哈希, 因此同一份字节重复上传命中同一条记录, 不再写文件.
+        """
+        locator = upload_locator(data)
+        dest = self._compute_path(locator, ext=ext)
+        async with self._serialized(locator):
+            existing = await self.get_by_url(locator)
+            if existing is not None and self._matches_record(self.full_path(existing), existing):
+                return existing
+
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f"{dest.stem}.{uuid4().hex}.part{dest.suffix}")
+            try:
+                tmp.write_bytes(data)
+                tmp.replace(dest)
+            finally:
+                tmp.unlink(missing_ok=True)
+
+            size = dest.stat().st_size
+            content_hash = self._hash_file(dest)
+
+            async with self._session() as session:
+                if existing is not None:
+                    existing.file_path = self._relative_path(dest)
+                    existing.content_hash = content_hash
+                    existing.size = size
+                    existing.mime_type = mime
+                    session.add(existing)
+                    await session.commit()
+                    return existing
+                record = Resource(
+                    url=locator,
+                    file_path=self._relative_path(dest),
+                    content_hash=content_hash,
+                    size=size,
+                    mime_type=mime,
+                )
+                session.add(record)
+                await session.commit()
+                return record
+
     async def upscale_in_place(
         self,
         resource: Resource,
@@ -461,15 +517,25 @@ class ResourceStore:
         priority: list[str],
         client: WebClient,
     ) -> list[Path]:
+        """站点桶按序取第一个有结果的; 本地上传桶并列追加在尾部.
+
+        上传的剧照不隶属任何站点, 只按站点优先级挑一个桶会让它永远落不了盘.
+        """
+        local = await self._acquire_site(urls_by_site.get(EXF_UPLOAD_SITE), client)
         for site in priority:
-            if site not in urls_by_site:
+            if site == EXF_UPLOAD_SITE:
                 continue
-            gate = asyncio.Semaphore(EXTRAFANART_CONCURRENCY)
-            results = await asyncio.gather(*[self._gated_acquire(gate, u, client) for u in urls_by_site[site]])
-            paths = [p for p in results if p is not None]
+            paths = await self._acquire_site(urls_by_site.get(site), client)
             if paths:
-                return paths
-        return []
+                return [*paths, *(path for path in local if path not in paths)]
+        return local
+
+    async def _acquire_site(self, urls: list[str] | None, client: WebClient) -> list[Path]:
+        if not urls:
+            return []
+        gate = asyncio.Semaphore(EXTRAFANART_CONCURRENCY)
+        results = await asyncio.gather(*[self._gated_acquire(gate, u, client) for u in urls])
+        return [path for path in results if path is not None]
 
     async def _gated_acquire(self, gate: asyncio.Semaphore, url: str, client: WebClient) -> Path | None:
         async with gate:

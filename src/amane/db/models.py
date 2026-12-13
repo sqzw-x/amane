@@ -243,6 +243,10 @@ class _VrProperty(property):
         self._reject()
 
 
+EXF_UPLOAD_SITE = "upload"
+"""本地上传的剧照桶名: 与站点桶并列, 详情展示与整理都追加在站点桶之后."""
+
+
 class Metadata(SQLModel, table=True):
     __tablename__ = "metadata"  # type: ignore[assignment]
     __table_args__ = (
@@ -277,6 +281,8 @@ class Metadata(SQLModel, table=True):
 
     # 按站点分组, 禁止扁平合并.
     extrafanart_urls: dict[str, list[str]] = Field(default_factory=dict, sa_column=Column(JSON))
+    extrafanart_selected: list[str] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    """精选剧照: 未设置 (None) 时按站点首桶 + 本地桶展示, 空列表表示明确不展示任何剧照."""
     # 每站独立, 禁止折成单值.
     scores: dict[str, float] = Field(default_factory=dict, sa_column=Column(JSON))
     external_ids: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
@@ -306,10 +312,22 @@ class Metadata(SQLModel, table=True):
 
     @property
     def extrafanart(self) -> list[str]:
-        """最高优先级站点的剧照, 与 poster_url / thumb_url 取首项一致."""
+        """站点桶取最高优先级的一组 (与 poster_url / thumb_url 取首项一致), 本地上传桶并列追加.
+
+        上传的剧照不隶属任何站点, 只取首个站点桶会让它在详情页与合并对话框里都消失.
+        """
+        if self.extrafanart_selected is not None:
+            return list(dict.fromkeys(self.extrafanart_selected))
         if not self.extrafanart_urls:
             return []
-        return list(next(iter(self.extrafanart_urls.values())))
+        site_urls: list[str] = []
+        for site, urls in self.extrafanart_urls.items():
+            if site == EXF_UPLOAD_SITE:
+                continue
+            site_urls = list(urls)
+            break
+        upload_urls = list(self.extrafanart_urls.get(EXF_UPLOAD_SITE, []))
+        return list(dict.fromkeys([*site_urls, *upload_urls]))
 
     @property
     def score(self) -> float | None:

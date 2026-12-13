@@ -30,7 +30,7 @@ HTTP 宿主与 DI 在 `app.py` / `deps.py` / `middleware.py` / `spa.py`; `routes
 | `network` | `/network` | 刮削来源连通性探测 / 浏览器后端可用性 |
 | `playback` | `/playback` | 播放源列表与码流 |
 | `files` | `/files` | 目录浏览; 契约见下 |
-| `resources` | `/resources` | 本地资源 + `GET /proxy` |
+| `resources` | `/resources` | 本地资源 + `GET /proxy` + `POST /upload` |
 | `semantic` | `/semantic` | 语义检索的轻量状态 (`GET /status`)、手册诊断 (`GET /diagnostics`) 与手动释放内存索引; 查询并入 `/metadata` 的 `semantic_query`. 索引走 `SEMANTIC_INDEX` 任务, 性能测试走 `SEMANTIC_BENCHMARK` 任务 |
 | `agent` | `/agent` | 会话 CRUD / 标题 / trace / AG-UI; 见 [agent.md](agent.md) |
 | `saved-queries` | `/saved-queries` | 查询预设 CRUD / 结果 / 批量; 见 [agent.md](agent.md) |
@@ -79,6 +79,7 @@ OpenAPI 列出参数, 不表达组合语义:
 **状态码**: 创建 201、任务入队 202、无返回体 204; 空 PATCH / 非法 cron → 422; 任务状态不允许的 record → 409.
 
 **资源缓存**: `/resources/{hash}` 与 `/proxy` 因就地超分 URL 不变, 不可 immutable — `Cache-Control: public, no-cache` + `content_hash` ETag. proxy 上游失败 502, 进程内负缓存 15 分钟 (不纳入配置), 同 URL singleflight; 刮削下载不经由该缓存. 图片 token 的 proxy 请求只从缓存读取: 未命中返回 404, 不经过负缓存与 singleflight, 也不发起请求.
+`POST /upload` 收 multipart `file` (一张图), 只按**内容**判定格式 (文件名与 Content-Type 不作数), 只收 JPEG / PNG / WebP; 响应的 `url` 是内部资源 URL, 可原样写入影片的图片字段, 同一份字节重复上传复用同一条 Resource (locator 见 [data-model.md](data-model.md)). 空内容 / 不是图片 / 其它格式 422, 超过 20 MB 413 (按块读入, 超限即中断). 上传只落 Resource, 不改任何字段: 前端在保存字段前调用, 未被引用的条目由 CLEANUP 回收.
 
 **资源出站**: 第三方 URL 进入下载通道前经过 `net/egress` — 协议白名单对每次请求生效, 地址判定由调用点选择 (`/proxy` 只在缓存未命中时判定; 刮削下载允许内网以支持 LAN 镜像), 重定向逐跳复查. 地址判定只拒绝指向本机与内网的段, fake-IP 与 DNS 封堵应答照常放行, 连接失败按上游失败处理. 判定依据本机解析, 不防御 DNS rebinding, 也无法约束由代理解析目标的路径 (HTTP 代理、`socks5h`、TUN); 因此 `/proxy` 另按内容兜底: 不论是否命中缓存, 只回放按内容判定为图片的文件, 下载到非图片时不写入资源记录. 浏览器渲染通道不经该客户端, 不受这条判定约束.
 
