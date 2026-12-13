@@ -142,6 +142,26 @@ function ActorPushSummary({ result }: { result: Extract<TaskResult, { type: "act
             {t("result.actorPushNotFound", { value: result.not_found })}
           </Badge>
         )}
+        {(result.search_miss ?? 0) > 0 && (
+          <Badge variant="light" color="yellow">
+            {t("result.actorPushSearchMiss", { value: result.search_miss })}
+          </Badge>
+        )}
+        {(result.name_mismatch ?? 0) > 0 && (
+          <Badge variant="light" color="orange">
+            {t("result.actorPushNameMismatch", { value: result.name_mismatch })}
+          </Badge>
+        )}
+        {(result.search_truncated ?? 0) > 0 && (
+          <Badge variant="light" color="red">
+            {t("result.actorPushSearchTruncated", { value: result.search_truncated })}
+          </Badge>
+        )}
+        {(result.ambiguous ?? 0) > 0 && (
+          <Badge variant="light" color="red">
+            {t("result.actorPushAmbiguous", { value: result.ambiguous })}
+          </Badge>
+        )}
         {result.no_image > 0 && (
           <Badge variant="light" color="gray">
             {t("result.actorPushNoImage", { value: result.no_image })}

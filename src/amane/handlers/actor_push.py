@@ -24,6 +24,7 @@ from ..media_server import (
     index_persons,
     match_persons,
 )
+from ..media_server_fnos import FnOSMediaServerClient, FnOSSearchTruncatedError
 from ..utils.collections import unique_ids
 from ..utils.threads import in_thread
 from .models import ActorPushPayload, ActorPushResult
@@ -60,6 +61,10 @@ class _Counts:
     images: int = 0
     skipped: int = 0
     not_found: int = 0
+    search_miss: int = 0
+    name_mismatch: int = 0
+    search_truncated: int = 0
+    ambiguous: int = 0
     no_image: int = 0
     missing: int = 0
     failed: int = 0
@@ -91,8 +96,18 @@ _PortraitSource = _Portrait | _UnrecognizedPortrait
 @in_thread
 def _read_portrait(path: Path) -> tuple[bytes, str | None]:
     """读出头像字节并判定媒体类型; PIL 解析同样放在线程里, 不占用事件循环."""
+    if path.stat().st_size > 16 * 1024 * 1024:
+        raise OSError("头像文件超过 16 MiB 限制")
     data = path.read_bytes()
     return data, detect_media_type_bytes(data)
+
+
+class _FnOSAmbiguousMatch(Exception):
+    """Multiple exact FnOS identities must never trigger writes."""
+
+
+class _FnOSNameMismatch(Exception):
+    """Search returned candidates, but none had an exact name."""
 
 
 class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
@@ -108,6 +123,9 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
         self._resource_store = resource_store
         self._config = config
         self._client_factory = client_factory
+
+    def _make_client(self, cfg: MediaServerConfig) -> MediaServerClientLike:
+        return FnOSMediaServerClient(cfg) if cfg.kind == "fnos" else self._client_factory(cfg)
 
     async def handle(self, payload: ActorPushPayload) -> TaskResult[ActorPushResult]:
         cfg = self._config.media_server
@@ -132,8 +150,8 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
 
         index = None
         seen_persons: set[str] = set()
-        async with self._client_factory(cfg) as client:
-            if not payload.actor_ids or len(actors) > _SEARCH_THRESHOLD:
+        async with self._make_client(cfg) as client:
+            if cfg.kind != "fnos" and (not payload.actor_ids or len(actors) > _SEARCH_THRESHOLD):
                 try:
                     persons = await client.list_persons()
                 except MediaServerError as exc:
@@ -150,6 +168,7 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
                     client,
                     index,
                     aliases.get(actor.id or 0, []),
+                    fnos=cfg.kind == "fnos",
                     seen_persons=seen_persons,
                     force=payload.force,
                     counts=counts,
@@ -166,6 +185,10 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
             images=counts.images,
             skipped=counts.skipped,
             not_found=counts.not_found,
+            search_miss=counts.search_miss,
+            name_mismatch=counts.name_mismatch,
+            search_truncated=counts.search_truncated,
+            ambiguous=counts.ambiguous,
             no_image=counts.no_image,
             missing=counts.missing,
             failed=counts.failed,
@@ -189,19 +212,36 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
         index: dict[str, list[MediaPerson]] | None,
         aliases: Sequence[str],
         *,
+        fnos: bool,
         seen_persons: set[str],
         force: bool,
         counts: _Counts,
     ) -> None:
         names = [actor.name, *aliases]
         try:
-            persons = await self._find_persons(client, index, names)
+            persons = await self._find_persons(client, index, names, fnos=fnos)
+        except _FnOSAmbiguousMatch:
+            counts.failed += 1
+            counts.ambiguous += 1
+            counts.failure(actor.name, "FnOS 精确匹配不唯一, 已跳过")
+            return
+        except _FnOSNameMismatch:
+            counts.not_found += 1
+            counts.name_mismatch += 1
+            return
+        except FnOSSearchTruncatedError as exc:
+            counts.failed += 1
+            counts.search_truncated += 1
+            counts.failure(actor.name, f"查找人物失败: {exc}")
+            return
         except MediaServerError as exc:
             counts.failed += 1
             counts.failure(actor.name, f"查找人物失败: {exc}")
             return
         if not persons:
             counts.not_found += 1
+            if fnos:
+                counts.search_miss += 1
             return
 
         portrait = await self._portrait(actor)
@@ -220,9 +260,13 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
         client: MediaServerClientLike,
         index: dict[str, list[MediaPerson]] | None,
         names: Sequence[str],
+        *,
+        fnos: bool,
     ) -> list[MediaPerson]:
         if index is not None:
             return find_persons(index, names)
+        if fnos:
+            return await self._find_fnos_persons(client, names)
         candidates: dict[str, MediaPerson] = {}
         for name in names:
             results = await client.search_persons(name)
@@ -232,6 +276,27 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
             for person in results:
                 candidates.setdefault(person.id, person)
         return match_persons(names, candidates.values())
+
+    @staticmethod
+    async def _find_fnos_persons(client: MediaServerClientLike, names: Sequence[str]) -> list[MediaPerson]:
+        saw_candidates = False
+        alias_matches: dict[str, MediaPerson] = {}
+        for index, name in enumerate(dict.fromkeys(names)):
+            if not name.strip():
+                continue
+            results = await client.search_persons(name)
+            saw_candidates = saw_candidates or bool(results)
+            exact = match_persons([name], results)
+            if len(exact) > 1:
+                raise _FnOSAmbiguousMatch
+            if index == 0 and exact:
+                return exact
+            alias_matches.update((person.id, person) for person in exact)
+            if len(alias_matches) > 1:
+                raise _FnOSAmbiguousMatch
+        if not alias_matches and saw_candidates:
+            raise _FnOSNameMismatch
+        return list(alias_matches.values())
 
     async def _portrait(self, actor: Actor) -> _PortraitSource | None:
         """头像取 ``image_urls`` 里第一个已落盘且内容判为图片的资源; 不在推送任务里补下载.
@@ -269,7 +334,15 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
         counts: _Counts,
     ) -> None:
         updates = _profile_updates(actor, person, aliases, force=force)
-        needs_image = portrait is not None and (force or not person.has_primary_image)
+        if self._config.media_server.kind == "fnos":
+            updates = {"Overview": updates["Overview"]} if "Overview" in updates else {}
+            if person.raw.get("biography_locked") is True:
+                updates.pop("Overview", None)
+        needs_image = (
+            portrait is not None
+            and (force or not person.has_primary_image)
+            and person.raw.get("profile_path_locked") is not True
+        )
         if not updates and not needs_image:
             counts.skipped += 1
             return
@@ -311,6 +384,10 @@ class ActorPushHandler(TaskHandler[ActorPushPayload, ActorPushResult]):
             images=counts.images,
             skipped=counts.skipped,
             not_found=counts.not_found,
+            search_miss=counts.search_miss,
+            name_mismatch=counts.name_mismatch,
+            search_truncated=counts.search_truncated,
+            ambiguous=counts.ambiguous,
             no_image=counts.no_image,
             missing=counts.missing,
             failed=counts.failed,

@@ -170,6 +170,10 @@ export type ActorPushResult = {
      * Not Found
      */
     not_found: number;
+    search_miss?: number;
+    name_mismatch?: number;
+    search_truncated?: number;
+    ambiguous?: number;
     /**
      * No Image
      */
@@ -2706,7 +2710,7 @@ export type MediaListResponse = {
 /**
  * MediaServerConfig
  *
- * Emby / Jellyfin 人物推送; url 与 api_key 齐备才启用.
+ * Emby / Jellyfin / FnOS 人物推送; url 与 api_key 齐备才启用.
  */
 export type MediaServerConfig = {
     /**
@@ -2714,7 +2718,7 @@ export type MediaServerConfig = {
      *
      * 媒体服务器类型
      */
-    kind?: 'emby' | 'jellyfin';
+    kind?: 'emby' | 'jellyfin' | 'fnos';
     /**
      * Url
      *

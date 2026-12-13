@@ -143,6 +143,10 @@
     "actorPushNotFound": "未找到 {{value}}",
     "actorPushNoImage": "无头像 {{value}}",
     "actorPushMissing": "缺少演员 {{value}}",
+    "actorPushSearchMiss": "搜索无候选 {{value}}",
+    "actorPushNameMismatch": "有候选但名称不完全匹配 {{value}}",
+    "actorPushSearchTruncated": "搜索结果不完整 {{value}}",
+    "actorPushAmbiguous": "精确匹配有歧义, 已跳过 {{value}}",
     "actorPushFailed": "失败 {{value}}"
   },
   "status": {

@@ -218,6 +218,26 @@ export const ActorPushResultSchema = {
             type: 'integer',
             title: 'Not Found'
         },
+        search_miss: {
+            type: 'integer',
+            title: 'Search Miss',
+            default: 0
+        },
+        name_mismatch: {
+            type: 'integer',
+            title: 'Name Mismatch',
+            default: 0
+        },
+        search_truncated: {
+            type: 'integer',
+            title: 'Search Truncated',
+            default: 0
+        },
+        ambiguous: {
+            type: 'integer',
+            title: 'Ambiguous',
+            default: 0
+        },
         no_image: {
             type: 'integer',
             title: 'No Image'
@@ -5526,7 +5546,8 @@ export const MediaServerConfigSchema = {
             type: 'string',
             enum: [
                 'emby',
-                'jellyfin'
+                'jellyfin',
+                'fnos'
             ],
             title: 'Kind',
             description: '媒体服务器类型',
