@@ -22,7 +22,8 @@ BUSY_TIMEOUT_MS = 30_000
 STATS_BUSY_TIMEOUT_MS = 1_000
 
 # 分析的采样上限: 启动期只做有界分析, 统计里的每键平均行数取采样值.
-STATS_ANALYSIS_LIMIT = 1_000
+# 与 SQLite 自身 optimize 的默认 (SQLITE_DEFAULT_OPTIMIZE_LIMIT) 一致.
+STATS_ANALYSIS_LIMIT = 2_000
 
 
 async def _refresh_planner_stats(engine: AsyncEngine) -> None:
