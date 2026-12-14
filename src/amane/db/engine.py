@@ -1,3 +1,4 @@
+import sqlite3
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -21,23 +22,36 @@ BUSY_TIMEOUT_MS = 30_000
 # 启动期统计不为写锁等待连接默认的上限: 上一个实例退出时可能仍持有写锁.
 STATS_BUSY_TIMEOUT_MS = 1_000
 
+# 回退路径的分析采样上限: 旧版没有掩码语义, 用带上限的全量分析兜底.
+STATS_ANALYSIS_LIMIT = 1_000
+
+
+def _supports_optimize_mask() -> bool:
+    """``PRAGMA optimize`` 的掩码语义自 SQLite 3.46 起引入; 更早的版本把 ``=0x10012`` 当成表名, 静默不执行."""
+    return sqlite3.sqlite_version_info >= (3, 46)
+
 
 async def _refresh_planner_stats(engine: AsyncEngine) -> None:
-    """``PRAGMA optimize`` 补齐 ``sqlite_stat1``: 从未 ANALYZE 过, 规划器对等值谓词一律估 10 行, 会选错索引."""
+    """补齐 ``sqlite_stat1``: 从未 ANALYZE 过, 规划器对等值谓词一律估 10 行, 会选错索引."""
     started = time.perf_counter()
     error: str | None = None
     try:
         async with engine.connect() as conn:
             await conn.exec_driver_sql(f"PRAGMA busy_timeout={STATS_BUSY_TIMEOUT_MS}")
             try:
-                # 显式掩码整体替换 0xfffe 默认值, 不与默认值合并: 0x10000 检查所有表的增长
-                # (启动期连接尚未执行查询, 无参形式不检查已建统计的表), 0x10 保留 analysis_limit,
-                # 0x02 执行 ANALYZE.
-                await conn.exec_driver_sql("PRAGMA optimize=0x10012")
+                if _supports_optimize_mask():
+                    # 显式掩码整体替换 0xfffe 默认值, 不与默认值合并: 0x10000 检查所有表的增长
+                    # (启动期连接尚未执行查询, 无参形式不检查已建统计的表), 0x10 保留
+                    # analysis_limit, 0x02 执行 ANALYZE.
+                    await conn.exec_driver_sql("PRAGMA optimize=0x10012")
+                else:
+                    await conn.exec_driver_sql(f"PRAGMA analysis_limit={STATS_ANALYSIS_LIMIT}")
+                    await conn.exec_driver_sql("ANALYZE")
                 await conn.commit()
             finally:
-                # 连接会还回池, 等待上限须还原成业务连接的那个.
+                # 连接会还回池: 等待上限与采样上限都不留给业务连接.
                 await conn.exec_driver_sql(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+                await conn.exec_driver_sql("PRAGMA analysis_limit=0")
     except Exception as e:
         # 统计只影响计划选择, 不阻断启动.
         error = str(e)

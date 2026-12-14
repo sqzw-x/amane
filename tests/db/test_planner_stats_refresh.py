@@ -11,7 +11,7 @@ import pytest
 from amane.db.engine import create_async_engine_from_path
 from tests.schema_template import copy_schema
 
-# 先 ANALYZE 的行数; 之后的增长超过它 10 倍才会被 PRAGMA optimize 的 0x10000 分支发现.
+# 先 ANALYZE 的行数; 之后的增长超过它 10 倍才会被发现.
 _ANALYZED = 2000
 _ROWS = 25_000
 _T0 = "2024-01-01 00:00:00"
@@ -35,8 +35,26 @@ def _row_estimate(db_path: Path) -> int:
     return int(str(stat[0]).split()[0])
 
 
+_PATHS = [
+    pytest.param(
+        True,
+        marks=pytest.mark.skipif(
+            sqlite3.sqlite_version_info < (3, 46), reason="掩码语义自 SQLite 3.46 起, 更早的版本静默不执行"
+        ),
+        id="optimize-mask",
+    ),
+    pytest.param(False, id="analysis-limit"),
+]
+
+
+@pytest.mark.parametrize("supports_mask", _PATHS)
 @pytest.mark.asyncio
-async def test_startup_refresh_detects_growth(tmp_path: Path) -> None:
+async def test_startup_refresh_detects_growth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, supports_mask: bool
+) -> None:
+    """本机与 CI 各只走一条真实可用的路径, 另一条靠强制版本判定覆盖."""
+    monkeypatch.setattr("amane.db.engine._supports_optimize_mask", lambda: supports_mask)
+
     db_path = tmp_path / "amane.db"
     copy_schema(db_path)
     _fill(db_path, _ANALYZED, "A")
@@ -56,4 +74,5 @@ async def test_startup_refresh_detects_growth(tmp_path: Path) -> None:
     engine = await create_async_engine_from_path(db_path)
     await engine.dispose()
 
-    assert _row_estimate(db_path) == _ROWS
+    # 回退路径按采样估算, 25000 行在 SQLite 3.45 上只估出约 9100 行; 只断言明显大于旧统计.
+    assert _row_estimate(db_path) > _ANALYZED * 3
