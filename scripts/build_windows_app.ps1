@@ -41,6 +41,12 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
+# 发布产物的 SQLite 下限必须满足: 低于 3.46 即失败, 见 scripts/check_sqlite_floor.py.
+& (Join-Path $Root ".venv\Scripts\python.exe") (Join-Path $Root "scripts\check_sqlite_floor.py")
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+
 Remove-Item -Recurse -Force $Work, $Out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Work, $Out | Out-Null
 
