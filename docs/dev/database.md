@@ -48,7 +48,7 @@ r18 库由项目导入 / 管理但 schema 不受我们控制, **不能纳入 Ale
 2. **库中 revision 不在脚本树内** (程序被回退): 不备份、不升级, 直接报错, 保留现有备份待手工恢复.
 3. **落后 head**: 先用 sqlite3 **online backup API** 写 `{db}.pre-migrate-{oldrev}-{utc}.bak` (含 WAL 一致快照; 同目录保留最近 5 份), 再升级.
 4. **迁移连接**单独 `autocommit=False` + Alembic `transactional_ddl=True`: 单次 revision 内 DDL 与 `alembic_version` 同事务, 失败则回滚, 避免「表已创建但版本未升」的半成品. 业务连接不修改事务模式, 仍只开 WAL + FK.
-5. **统计刷新**: 迁移完成后在业务引擎的短连接上执行一次 `PRAGMA optimize`, 补齐 `sqlite_stat1`; 否则规划器对等值谓词一律估 10 行, 多个谓词并存的查询会选错索引. 该连接把 `busy_timeout` 降到 1s, 写锁被占用时放弃刷新并记 warning, 不阻断启动.
+5. **统计刷新**: 迁移完成后在业务引擎的短连接上执行一次 `PRAGMA optimize=0x10012`, 补齐 `sqlite_stat1`; 无参形式在启动期不检查已建统计的表, 显式掩码才会检查增长. 否则规划器对等值谓词一律估 10 行, 多个谓词并存的查询会选错索引. 该连接把 `busy_timeout` 降到 1s, 写锁被占用时放弃刷新并记 warning, 不阻断启动.
 
 迁移内不允许文件系统 I/O 与其它无界等待: 整条链共用一个事务, 中止即整体回滚、重试仍从零开始, 而网盘挂载点上逐目录列举会把启动阻塞数分钟以上且没有可见进度. 需要遍历磁盘的回填由运行期承担 (如 `REFRESH` 库扫描). 迁移内也不允许中途 `commit()`: DDL 会随之提前落盘, 而 `alembic_version` 在 revision 返回后才推进, 失败后重跑报 `duplicate column name`.
 

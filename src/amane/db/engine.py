@@ -30,7 +30,10 @@ async def _refresh_planner_stats(engine: AsyncEngine) -> None:
         async with engine.connect() as conn:
             await conn.exec_driver_sql(f"PRAGMA busy_timeout={STATS_BUSY_TIMEOUT_MS}")
             try:
-                await conn.exec_driver_sql("PRAGMA optimize")
+                # 显式掩码整体替换 0xfffe 默认值, 不与默认值合并: 0x10000 检查所有表的增长
+                # (启动期连接尚未执行查询, 无参形式不检查已建统计的表), 0x10 保留 analysis_limit,
+                # 0x02 执行 ANALYZE.
+                await conn.exec_driver_sql("PRAGMA optimize=0x10012")
                 await conn.commit()
             finally:
                 # 连接会还回池, 等待上限须还原成业务连接的那个.
