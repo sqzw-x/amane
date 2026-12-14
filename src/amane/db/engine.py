@@ -1,4 +1,3 @@
-import sqlite3
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,13 +21,8 @@ BUSY_TIMEOUT_MS = 30_000
 # 启动期统计不为写锁等待连接默认的上限: 上一个实例退出时可能仍持有写锁.
 STATS_BUSY_TIMEOUT_MS = 1_000
 
-# 回退路径的分析采样上限: 旧版没有掩码语义, 用带上限的全量分析兜底.
+# 分析的采样上限: 启动期只做有界分析, 统计里的每键平均行数取采样值.
 STATS_ANALYSIS_LIMIT = 1_000
-
-
-def _supports_optimize_mask() -> bool:
-    """``PRAGMA optimize`` 的掩码语义自 SQLite 3.46 起引入; 更早的版本把 ``=0x10012`` 当成表名, 静默不执行."""
-    return sqlite3.sqlite_version_info >= (3, 46)
 
 
 async def _refresh_planner_stats(engine: AsyncEngine) -> None:
@@ -39,14 +33,10 @@ async def _refresh_planner_stats(engine: AsyncEngine) -> None:
         async with engine.connect() as conn:
             await conn.exec_driver_sql(f"PRAGMA busy_timeout={STATS_BUSY_TIMEOUT_MS}")
             try:
-                if _supports_optimize_mask():
-                    # 显式掩码整体替换 0xfffe 默认值, 不与默认值合并: 0x10000 检查所有表的增长
-                    # (启动期连接尚未执行查询, 无参形式不检查已建统计的表), 0x10 保留
-                    # analysis_limit, 0x02 执行 ANALYZE.
-                    await conn.exec_driver_sql("PRAGMA optimize=0x10012")
-                else:
-                    await conn.exec_driver_sql(f"PRAGMA analysis_limit={STATS_ANALYSIS_LIMIT}")
-                    await conn.exec_driver_sql("ANALYZE")
+                # 不用 PRAGMA optimize: 它依据 btree 路径的粗略行数估计判断是否重新分析, 阈值边缘
+                # 的结论跨平台不一致; 带采样上限的 ANALYZE 行为确定, 代价只与采样上限和索引数有关.
+                await conn.exec_driver_sql(f"PRAGMA analysis_limit={STATS_ANALYSIS_LIMIT}")
+                await conn.exec_driver_sql("ANALYZE")
                 await conn.commit()
             finally:
                 # 连接会还回池: 等待上限与采样上限都不留给业务连接.
