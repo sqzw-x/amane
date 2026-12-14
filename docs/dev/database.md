@@ -20,6 +20,10 @@ r18 库由项目导入 / 管理但 schema 不受我们控制, **不能纳入 Ale
 
 个人媒体库单机部署: 无需多进程并发写入, 零运维 (Docker 用户不必额外起数据库容器), 文件级备份方便. 已知约束是不支持部分 ALTER TABLE、写入排他锁、JSON 字段无法高效查询 — 个人规模可接受, 超过百万行需评估迁移到 PostgreSQL. 手工备份必须用 online backup, WAL 模式下不能只 `cp amane.db`. 单条语句的绑定变量数有上限 (SQLite 3.32 起为 32766), 数量随数据增长的 id 列表必须经 `src/amane/db/repos/base.py::chunks` 分批绑定, 不得整批放进一个 `IN`.
 
+## 索引
+
+列表排序键采用单列方向索引 (`(x DESC)`): SQLite 索引条目尾部自带 rowid 升序, 故 `ORDER BY x DESC, id ASC` 正反两个方向都能命中, 反向由 `TEMP B-TREE FOR LAST TERM` 兜底末列; 不创建双列索引, 也不保存正反两份.
+
 ## 写入事务边界
 
 这类写入读取前统一经 `src/amane/db/repos/base.py::acquire_write_lock` 取得写锁 (条目的 upsert / update / merge、分类治理、用户标签挂载、整理侧 `MediaFile.path` 的改路径); 事务由 Repo 公开方法提交, `src/amane/db/repos/facet_helpers.py` 内的 helper 不提交. 也可写成带源状态谓词的单条 UPDATE 并检查命中行数 (任务状态迁移, 见 `src/amane/db/repos/tasks.py`).
@@ -44,6 +48,7 @@ r18 库由项目导入 / 管理但 schema 不受我们控制, **不能纳入 Ale
 2. **库中 revision 不在脚本树内** (程序被回退): 不备份、不升级, 直接报错, 保留现有备份待手工恢复.
 3. **落后 head**: 先用 sqlite3 **online backup API** 写 `{db}.pre-migrate-{oldrev}-{utc}.bak` (含 WAL 一致快照; 同目录保留最近 5 份), 再升级.
 4. **迁移连接**单独 `autocommit=False` + Alembic `transactional_ddl=True`: 单次 revision 内 DDL 与 `alembic_version` 同事务, 失败则回滚, 避免「表已创建但版本未升」的半成品. 业务连接不修改事务模式, 仍只开 WAL + FK.
+5. **统计刷新**: 迁移完成后在业务引擎的短连接上执行 `PRAGMA analysis_limit=2000` + `ANALYZE`, 补齐 `sqlite_stat1`; 不用 `PRAGMA optimize`: 它依据 btree 路径的粗糙行数估计判断是否重新分析, 阈值边缘的结论跨平台不一致. 否则规划器对等值谓词一律估 10 行, 多个谓词并存的查询会选错索引. 该连接把 `busy_timeout` 降到 1s, 写锁被占用时放弃刷新并记 warning, 不阻断启动.
 
 迁移内不允许文件系统 I/O 与其它无界等待: 整条链共用一个事务, 中止即整体回滚、重试仍从零开始, 而网盘挂载点上逐目录列举会把启动阻塞数分钟以上且没有可见进度. 需要遍历磁盘的回填由运行期承担 (如 `REFRESH` 库扫描). 迁移内也不允许中途 `commit()`: DDL 会随之提前落盘, 而 `alembic_version` 在 revision 返回后才推进, 失败后重跑报 `duplicate column name`.
 

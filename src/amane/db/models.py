@@ -251,6 +251,10 @@ class Metadata(SQLModel, table=True):
         # 列表默认排序 ORDER BY updated_at DESC, id ASC; 方向写进索引定义才不必临时排序:
         # 反向扫描升序索引得到的是 updated_at DESC, id DESC, 兜底列方向相反.
         Index("ix_metadata_updated_at_id", text("updated_at DESC"), "id"),
+        # 列表可选排序键同为 ORDER BY x DESC, id ASC: 单列方向索引 + rowid 兜底, 同 ix_metadata_updated_at_id.
+        Index("ix_metadata_created_at", text("created_at DESC")),
+        Index("ix_metadata_title", text("title DESC")),
+        Index("ix_metadata_release", text("release DESC")),
     )
 
     id: int | None = Field(default=None, primary_key=True)
@@ -487,6 +491,8 @@ class FeedItem(SQLModel, table=True):
         # 默认视图同时带 ignored_at IS NULL, 过滤列进前缀才能一并满足筛选与排序;
         # state=all 不带该过滤, 仍走 ix_feed_items_list_order.
         Index("ix_feed_items_state_list_order", "ignored_at", text("coalesce(published_at, created_at)"), "id"),
+        # 未读计数: 两个 NULL 谓词后按 feed_id 聚合, 三列都进索引才能覆盖.
+        Index("ix_feed_items_unread", "ignored_at", "read_at", "feed_id"),
     )
 
     id: int | None = Field(default=None, primary_key=True)
