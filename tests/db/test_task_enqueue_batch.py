@@ -263,7 +263,11 @@ async def test_scrape_followups_reuse_active_rows_by_media_file(repo: Repository
     assert [child.id for child in reused[:2]] == ids
     assert reused[2].id not in ids
     assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 3
-    assert len(await repo.list_task_links(parent_task_id=second.id)) == 3
+    # 前两条是跨根复用, 只给新文件建边.
+    assert [link.key for link in await repo.list_task_links(parent_task_id=second.id)] == ["scrape:3"]
+    assert await repo.child_status_counts([second.id]) == {second.id: {TaskStatus.QUEUED: 1}}
+    assert {task.id for task in await repo.list_tasks_by_root(second.id)} == {second.id, reused[2].id}
+    assert {task.id for task in await repo.list_tasks_by_root(first.id)} == {first.id, *ids}
 
     assert await repo.complete_task(running_id, {}) is True
     third = await repo.create_task(TaskType.REFRESH, {"library_id": 1}, priority=10)
@@ -279,8 +283,8 @@ async def test_scrape_followups_reuse_active_rows_by_media_file(repo: Repository
 
 
 @pytest.mark.asyncio(loop_scope="function")
-async def test_scrape_followup_reuse_keeps_existing_payload(repo: Repository) -> None:
-    """复用活跃 SCRAPE 行时不改写既有 payload (如 use_cache) 与优先级."""
+async def test_scrape_followup_reuse_refreshes_queued_payload(repo: Repository) -> None:
+    """复用 QUEUED 的 SCRAPE 行时改用新后继载荷 (如 use_cache); 优先级不变."""
     existing = await repo.create_task(
         TaskType.SCRAPE,
         {"media_file_id": 7, "number": "OLD", "use_cache": ["metadata"]},
@@ -299,9 +303,85 @@ async def test_scrape_followup_reuse_keeps_existing_payload(repo: Repository) ->
     assert [child.id for child in children] == [existing.id]
     reused = await repo.get_task(existing.id)
     assert reused is not None
-    assert reused.payload == {"media_file_id": 7, "number": "OLD", "use_cache": ["metadata"]}
+    assert reused.payload == {"media_file_id": 7, "number": "NEW", "use_cache": []}
     assert reused.priority == -1
     assert reused.root_task_id == parent.id
+    assert [task.id for task, _key in await repo.list_children(parent.id)] == [existing.id]
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_cross_root_scrape_reuse_updates_queued_payload_without_new_link(repo: Repository) -> None:
+    """跨根复用: QUEUED 载荷以新后继为准, 但不给新父建边; root 链与 child_status 一致."""
+    first_parent = await repo.create_task(TaskType.REFRESH, {"library_id": 1})
+    second_parent = await repo.create_task(TaskType.REFRESH, {"library_id": 2})
+    assert first_parent.id is not None and second_parent.id is not None
+    claimed = await repo.claim_next_task()
+    assert claimed is not None and claimed.id == first_parent.id
+    children = await repo.complete_task_with_followups(
+        first_parent.id,
+        {},
+        [("scrape:7", TaskType.SCRAPE, {"media_file_id": 7, "number": "OLD", "use_cache": ["metadata"]}, 0)],
+    )
+    child_id = children[0].id
+    assert child_id is not None
+
+    claimed = await repo.claim_next_task()
+    assert claimed is not None and claimed.id == second_parent.id
+    reused = await repo.complete_task_with_followups(
+        second_parent.id,
+        {},
+        [("scrape:7", TaskType.SCRAPE, {"media_file_id": 7, "number": "NEW", "use_cache": []}, 0)],
+    )
+
+    assert [task.id for task in reused] == [child_id]
+    stored = await repo.get_task(child_id)
+    assert stored is not None
+    assert stored.payload == {"media_file_id": 7, "number": "NEW", "use_cache": []}
+    assert stored.root_task_id == first_parent.id
+
+    # 跨根复用不建边: 新父的 child_status / children 与 root 链一致.
+    assert await repo.list_children(second_parent.id) == []
+    assert await repo.child_status_counts([second_parent.id]) == {}
+    assert {task.id for task in await repo.list_tasks_by_root(second_parent.id)} == {second_parent.id}
+    assert {task.id for task in await repo.list_tasks_by_root(first_parent.id)} == {first_parent.id, child_id}
+    assert [task.id for task, _key in await repo.list_children(first_parent.id)] == [child_id]
+    assert await repo.child_status_counts([first_parent.id]) == {first_parent.id: {TaskStatus.QUEUED: 1}}
+    assert [task.id for task in await repo.list_tasks(statuses=[TaskStatus.QUEUED], roots_only=True)] == [
+        first_parent.id
+    ]
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_scrape_followup_reuse_does_not_rewrite_running_payload(repo: Repository) -> None:
+    """RUNNING 的 SCRAPE 已按原载荷执行; 复用不改写其载荷, 也不跨根建边."""
+    payload: dict[str, object] = {"media_file_id": 7, "number": "OLD", "use_cache": ["metadata"]}
+    first_parent = await repo.create_task(TaskType.REFRESH, {"library_id": 1})
+    assert first_parent.id is not None
+    claimed = await repo.claim_next_task()
+    assert claimed is not None and claimed.id == first_parent.id
+    children = await repo.complete_task_with_followups(first_parent.id, {}, [("scrape:7", TaskType.SCRAPE, payload, 0)])
+    child_id = children[0].id
+    assert child_id is not None
+    running = await repo.claim_next_task()
+    assert running is not None and running.id == child_id
+
+    second_parent = await repo.create_task(TaskType.REFRESH, {"library_id": 2})
+    assert second_parent.id is not None
+    claimed = await repo.claim_next_task()
+    assert claimed is not None and claimed.id == second_parent.id
+    reused = await repo.complete_task_with_followups(
+        second_parent.id,
+        {},
+        [("scrape:7", TaskType.SCRAPE, {"media_file_id": 7, "number": "NEW", "use_cache": []}, 0)],
+    )
+
+    assert [task.id for task in reused] == [child_id]
+    stored = await repo.get_task(child_id)
+    assert stored is not None
+    assert stored.status == TaskStatus.RUNNING
+    assert stored.payload == payload
+    assert await repo.list_children(second_parent.id) == []
+    assert await repo.child_status_counts([second_parent.id]) == {}
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -330,28 +410,38 @@ async def test_concurrent_completion_shares_followup_batch(repo: Repository) -> 
 
 @pytest.mark.asyncio(loop_scope="function")
 async def test_concurrent_completion_dedupes_scrape_followups(repo: Repository) -> None:
-    """两个 REFRESH 并发完成并扇出同一文件: 只建一条 SCRAPE, 两边各建一条边."""
+    """两个 REFRESH 并发完成并扇出同一文件: 只建一条 SCRAPE, 仅原根一边建边."""
     a = await repo.create_task(TaskType.REFRESH, {"library_id": 1})
     b = await repo.create_task(TaskType.REFRESH, {"library_id": 2})
-    assert a.id is not None and b.id is not None
+    a_id, b_id = a.id, b.id
+    assert a_id is not None and b_id is not None
     claimed_a = await repo.claim_next_task()
     claimed_b = await repo.claim_next_task()
-    assert claimed_a is not None and claimed_a.id == a.id
-    assert claimed_b is not None and claimed_b.id == b.id
+    assert claimed_a is not None and claimed_a.id == a_id
+    assert claimed_b is not None and claimed_b.id == b_id
     followups: list[tuple[str, TaskType, dict[str, object], int]] = [
         ("scrape:7", TaskType.SCRAPE, {"media_file_id": 7, "number": "A"}, 0)
     ]
 
     results = await asyncio.gather(
-        repo.complete_task_with_followups(a.id, {}, followups),
-        repo.complete_task_with_followups(b.id, {}, followups),
+        repo.complete_task_with_followups(a_id, {}, followups),
+        repo.complete_task_with_followups(b_id, {}, followups),
     )
 
     ids = [[child.id for child in batch] for batch in results]
     assert ids[0] == ids[1] and len(ids[0]) == 1
+    child_id = ids[0][0]
+    assert child_id is not None
     assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 1
-    assert len(await repo.list_task_links(parent_task_id=a.id)) == 1
-    assert len(await repo.list_task_links(parent_task_id=b.id)) == 1
+    linked_parents = [
+        parent_id
+        for parent_id in (a_id, b_id)
+        if [task.id for task, _key in await repo.list_children(parent_id)] == [child_id]
+    ]
+    assert len(linked_parents) == 1
+    stored = await repo.get_task(child_id)
+    assert stored is not None and stored.root_task_id == linked_parents[0]
+    assert sum(sum(counts.values()) for counts in (await repo.child_status_counts([a_id, b_id])).values()) == 1
 
 
 @pytest.mark.asyncio(loop_scope="function")

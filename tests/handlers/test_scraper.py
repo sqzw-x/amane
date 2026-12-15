@@ -1230,6 +1230,36 @@ class TestRefreshHandler:
         assert sorted(task.payload["number"] for task in third) == ["MIDV-123", "MIDV-123", "SSIS-456"]
         assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 3
 
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_pending_scan_forwards_use_cache_to_reused_scrape(self, repo: Repository, tmp_path: Path) -> None:
+        """强制刷新扫描复用排队中的 SCRAPE 时, use_cache 以新扫描为准."""
+        (tmp_path / "MIDV-123.mp4").write_bytes(b"\x00" * 100)
+        handler = RefreshHandler(repo=repo)
+
+        async def scan(use_cache: set[CacheKind]) -> Task:
+            result = await handler.handle(RefreshPayload(library_id=1, path=str(tmp_path), use_cache=use_cache))
+            assert result.success is True and result.followups is not None
+            assert len(result.followups) == 1
+            parent = await repo.create_task(TaskType.REFRESH, {"library_id": 1}, priority=10)
+            assert parent.id is not None
+            claimed = await repo.claim_next_task()
+            assert claimed is not None and claimed.id == parent.id
+            followups = [(f.key, f.task_type, f.payload, f.priority) for f in result.followups]
+            children = await repo.complete_task_with_followups(parent.id, result.as_dict(), followups)
+            assert len(children) == 1
+            return children[0]
+
+        cached = await scan({CacheKind.metadata, CacheKind.trans})
+        assert cached.id is not None
+        assert set(cached.payload["use_cache"]) == {"metadata", "trans"}
+
+        forced = await scan(set())
+        assert forced.id == cached.id
+        stored = await repo.get_task(cached.id)
+        assert stored is not None
+        assert stored.payload["use_cache"] == []
+        assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 1
+
 
 class _StillsCrawler:
     """按站点给出固定剧照; ``error`` 非空时该站以该失败上报."""

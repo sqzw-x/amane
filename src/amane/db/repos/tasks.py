@@ -307,6 +307,8 @@ class TasksRepoMixin(RepositoryMixinBase):
         """父完成与子创建须在同一事务. 同父同 key 只留第一条, UNIQUE(parent, key) 拒绝重复.
 
         先以条件 UPDATE 取得 ``RUNNING → DONE``; 命中 0 行说明父任务不在运行中 (已终态或已删除), 不创建后继.
+        后继 SCRAPE 复用活跃行时, QUEUED 行改用新载荷; 跨根复用的 SCRAPE 不新增 TaskLink,
+        否则同一子任务会按边计入新父, 按 root 却只归原链.
         """
         async with self._write_session() as session:
             updated = await session.exec(
@@ -337,8 +339,18 @@ class TasksRepoMixin(RepositoryMixinBase):
                 keys.append(key)
             children = await _insert_tasks(session, pending, _FOLLOWUP_EXCLUSIVE_FIELDS)
             links: list[dict[str, object]] = []
-            for child, key in zip(children, keys, strict=True):
+            for child, key, row in zip(children, keys, pending, strict=True):
                 assert child.id is not None
+                if (
+                    row.task_type == TaskType.SCRAPE
+                    and child.status == TaskStatus.QUEUED
+                    and child.payload != row.payload
+                ):
+                    child.payload = row.payload
+                    session.add(child)
+                if row.task_type == TaskType.SCRAPE and child.root_task_id != root_id:
+                    # 已有根的 SCRAPE 属于原链; 跨根复用不建边, 保持 child_status 与 root 链一致.
+                    continue
                 links.append({"parent_task_id": task_id, "child_task_id": child.id, "key": key})
             for start in range(0, len(links), _INSERT_CHUNK_SIZE):
                 await session.exec(insert(TaskLink), params=links[start : start + _INSERT_CHUNK_SIZE])
