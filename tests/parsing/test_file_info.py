@@ -44,6 +44,9 @@ CASES: list[object] = [
     _Case("MIDV-123-01.mp4"),
     _Case("MIDV-123-10.mp4"),
     _Case("MIDV-123-12.mp4"),
+    # 分集号后的已识别尾标 (破解 / 中字) 不覆盖分集
+    _Case("SIVR-514-1-U.mp4", cd=1, mosaic="cracked", number="SIVR-514"),
+    _Case("FC2PPV-2903593-5-C.mp4", cd=5, has_subtitle=True, number="FC2-2903593", content_type=ContentType.FC2),
     # --- 字幕 ---
     _Case("MIDV-123-C.mp4", has_subtitle=True, number="MIDV-123"),
     _Case("MIDV-123-UC.mp4", has_subtitle=True, mosaic="cracked", number="MIDV-123"),
@@ -628,6 +631,24 @@ DETECT_CD_CASES: list[tuple[str, int | None]] = [
     ("MIDV-123-1.srt", 1),
     ("MIDV-123.srt", None),
     ("/media/CD2/MIDV-123.srt", None),
+    # 分集号后可接已识别的尾标
+    ("SIVR-514-1-U.mp4", 1),
+    ("FC2PPV-2903593-5-C.mp4", 5),
+    ("SIVR-514-1.mp4", 1),
+    ("ABP-554-CD1.mp4", 1),
+    ("SIVR-514-1-UC.mp4", 1),
+    ("SIVR-514-1-1080p.mp4", 1),
+    ("SIVR-514-1-4K.mp4", 1),
+    ("SIVR-514-1-LTX.mp4", 1),
+    ("SIVR-514-1-U-4K.mp4", 1),
+    # 反例: 日期 / 两位 / 补零 / 未识别尾段都不算分集
+    ("2023-12-15.mp4", None),
+    ("2023-12-15-4K.mp4", None),
+    ("CPM-53.mp4", None),
+    ("SIVR-514-12.mp4", None),
+    ("SIVR-514-01.mp4", None),
+    ("SIVR-514-1-unknown.mp4", None),
+    ("SIVR-067-S01E1-LR_180.mp4", None),
 ]
 
 

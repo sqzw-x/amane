@@ -823,9 +823,24 @@ def _detect_cd(basename: str) -> int | None:
         return int(m[1])
     if m := re.search(r"-([AB])(?:\.|$)", basename):
         return ord(m[1]) - ord("A") + 1
-    if m := re.search(r"-([1-9])$", basename):
+    without_modifiers = basename
+    while m := re.search(r"[-_.]([^-_.]+)$", without_modifiers):
+        if not _is_cd_modifier(m[1]):
+            break
+        without_modifiers = without_modifiers[: m.start()]
+    if m := re.search(r"-([1-9])$", without_modifiers):
         return int(m[1])
     return None
+
+
+def _is_cd_modifier(token: str) -> bool:
+    """token 是否为已识别的尾标 (中字 / 马赛克 / 分辨率 / 转码标记)."""
+    return (
+        token in _ESCAPE_MARKERS
+        or _detect_subtitle(f"-{token}")
+        or _detect_mosaic(f"-{token}") is not None
+        or _detect_definition(f"-{token}") is not None
+    )
 
 
 def _detect_cd_from_parent(parent: str) -> int | None:
