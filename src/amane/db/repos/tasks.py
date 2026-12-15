@@ -21,7 +21,7 @@ _INSERT_CHUNK_SIZE = 100
 _EXCLUSIVE_FIELDS: dict[TaskType, str] = {
     TaskType.ACTOR_SCRAPE: "actor_id",
 }
-# 仅后继入队额外使用: REFRESH 扇出的 SCRAPE 按文件复用活跃行, 重复扫描不再派发.
+# 仅后继入队额外使用: REFRESH 扇出的 SCRAPE 按文件选择活跃行复用, 同 use_cache 或 QUEUED 行可复用;
 # 直接提交与重试不按此键复用, 同一文件的显式覆盖仍各自生效.
 _FOLLOWUP_EXCLUSIVE_FIELDS: dict[TaskType, str] = {
     **_EXCLUSIVE_FIELDS,
@@ -54,6 +54,41 @@ def _exclusive_value(payload: dict[str, object], field: str) -> int | None:
     if isinstance(raw, bool) or not isinstance(raw, int):
         return None
     return raw
+
+
+def _use_cache_set(payload: dict[str, object]) -> frozenset[str] | None:
+    raw = payload.get("use_cache")
+    if isinstance(raw, (list, set, tuple, frozenset)):
+        return frozenset(str(value) for value in raw)
+    return None
+
+
+def _select_scrape_reuse(active: Sequence[Task], payload: dict[str, object]) -> Task | None:
+    """同 use_cache 的活跃行优先; 否则 QUEUED 行吸收新 use_cache; 仅不同 use_cache 的 RUNNING 不复用."""
+    wanted = _use_cache_set(payload)
+    for task in active:
+        if _use_cache_set(task.payload or {}) == wanted:
+            return task
+    return next((task for task in active if task.status == TaskStatus.QUEUED), None)
+
+
+async def _active_scrape_tasks(session: AsyncSession) -> dict[int, list[Task]]:
+    """按 media_file_id 分组全部活跃 SCRAPE 行 (id 升序), 供后继选择复用目标."""
+    stmt = (
+        select(Task)
+        .where(
+            col(Task.type) == TaskType.SCRAPE,
+            col(Task.status).in_(_ACTIVE_STATUSES),
+            func.json_type(col(Task.payload), "$.media_file_id") == "integer",
+        )
+        .order_by(col(Task.id))
+    )
+    out: dict[int, list[Task]] = {}
+    for task in (await session.exec(stmt)).all():
+        value = _exclusive_value(task.payload or {}, "media_file_id")
+        if value is not None:
+            out.setdefault(value, []).append(task)
+    return out
 
 
 class _PendingTask(NamedTuple):
@@ -89,6 +124,8 @@ async def _insert_tasks(
     session: AsyncSession,
     pending: Sequence[_PendingTask],
     exclusive_fields: dict[TaskType, str] | None = None,
+    *,
+    scrape_followups: bool = False,
 ) -> list[Task]:
     """一批入队, 返回值与 ``pending`` 同序.
 
@@ -103,7 +140,15 @@ async def _insert_tasks(
     for task_type in dict.fromkeys(row.task_type for row in pending):
         field = fields.get(task_type)
         if field is not None:
+            if scrape_followups and task_type == TaskType.SCRAPE:
+                # SCRAPE 的活跃候选还须比较状态与 use_cache, 在循环内单独选择.
+                active[task_type] = {}
+                continue
             active[task_type] = await _active_exclusive_ids(session, task_type, field)
+
+    active_scrapes: dict[int, list[Task]] = {}
+    if scrape_followups and any(row.task_type == TaskType.SCRAPE for row in pending):
+        active_scrapes = await _active_scrape_tasks(session)
 
     values: list[int | None] = []
     for row in pending:
@@ -129,6 +174,19 @@ async def _insert_tasks(
     new_indexes: list[int] = []
     for index, row in enumerate(pending):
         value = values[index]
+        if scrape_followups and row.task_type == TaskType.SCRAPE and value is not None:
+            target = _select_scrape_reuse(active_scrapes.get(value, []), row.payload)
+            if target is not None:
+                if target.status == TaskStatus.QUEUED and "use_cache" in row.payload:
+                    merged = {**(target.payload or {}), "use_cache": row.payload["use_cache"]}
+                    if merged != target.payload:
+                        target.payload = merged
+                        session.add(target)
+                if row.root_task_id is not None and target.root_task_id is None:
+                    target.root_task_id = row.root_task_id
+                    session.add(target)
+                slots[index] = target
+                continue
         if value is not None:
             key = (row.task_type, value)
             existing_id = active[row.task_type].get(value)
@@ -307,8 +365,9 @@ class TasksRepoMixin(RepositoryMixinBase):
         """父完成与子创建须在同一事务. 同父同 key 只留第一条, UNIQUE(parent, key) 拒绝重复.
 
         先以条件 UPDATE 取得 ``RUNNING → DONE``; 命中 0 行说明父任务不在运行中 (已终态或已删除), 不创建后继.
-        后继 SCRAPE 复用活跃行时, QUEUED 行改用新载荷; 跨根复用的 SCRAPE 不新增 TaskLink,
-        否则同一子任务会按边计入新父, 按 root 却只归原链.
+        后继 SCRAPE 复用活跃行时, QUEUED 行只吸收新 use_cache (保留既有 number / content_type);
+        RUNNING 行仅同 use_cache 才复用, use_cache 不同时新建一条. 跨根复用的 SCRAPE 不新增
+        TaskLink, 否则同一子任务会按边计入新父, 按 root 却只归原链.
         """
         async with self._write_session() as session:
             updated = await session.exec(
@@ -337,17 +396,10 @@ class TasksRepoMixin(RepositoryMixinBase):
                 seen_keys.add(key)
                 pending.append(_PendingTask(task_type, payload, priority, root_id))
                 keys.append(key)
-            children = await _insert_tasks(session, pending, _FOLLOWUP_EXCLUSIVE_FIELDS)
+            children = await _insert_tasks(session, pending, _FOLLOWUP_EXCLUSIVE_FIELDS, scrape_followups=True)
             links: list[dict[str, object]] = []
             for child, key, row in zip(children, keys, pending, strict=True):
                 assert child.id is not None
-                if (
-                    row.task_type == TaskType.SCRAPE
-                    and child.status == TaskStatus.QUEUED
-                    and child.payload != row.payload
-                ):
-                    child.payload = row.payload
-                    session.add(child)
                 if row.task_type == TaskType.SCRAPE and child.root_task_id != root_id:
                     # 已有根的 SCRAPE 属于原链; 跨根复用不建边, 保持 child_status 与 root 链一致.
                     continue

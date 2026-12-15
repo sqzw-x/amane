@@ -1260,6 +1260,48 @@ class TestRefreshHandler:
         assert stored.payload["use_cache"] == []
         assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 1
 
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_pending_scan_keeps_manual_number_override(self, repo: Repository, tmp_path: Path) -> None:
+        """手动番号覆盖排队时, 后续扫描复用任务只吸收 use_cache, number / content_type 不变."""
+        (tmp_path / "MIDV-123.mp4").write_bytes(b"\x00" * 100)
+        library = await repo.create_library(name="t", path=str(tmp_path))
+        assert library.id is not None
+        media = await repo.create_media_file(library.id, path=str(tmp_path / "MIDV-123.mp4"))
+        assert media.id is not None
+        manual = await repo.create_task(
+            TaskType.SCRAPE,
+            {
+                "number": "MANUAL-999",
+                "content_type": "hentai",
+                "media_file_id": media.id,
+                "use_cache": ["metadata"],
+            },
+        )
+        assert manual.id is not None
+
+        result = await RefreshHandler(repo=repo).handle(
+            RefreshPayload(library_id=library.id, path=str(tmp_path), use_cache=set())
+        )
+        assert result.success is True and result.result is not None
+        assert result.result.scrape == 1
+        parent = await repo.create_task(TaskType.REFRESH, {"library_id": library.id}, priority=10)
+        assert parent.id is not None
+        claimed = await repo.claim_next_task()
+        assert claimed is not None and claimed.id == parent.id
+        followups = [(f.key, f.task_type, f.payload, f.priority) for f in (result.followups or [])]
+        children = await repo.complete_task_with_followups(parent.id, result.as_dict(), followups)
+
+        assert [task.id for task in children] == [manual.id]
+        stored = await repo.get_task(manual.id)
+        assert stored is not None
+        assert stored.payload == {
+            "number": "MANUAL-999",
+            "content_type": "hentai",
+            "media_file_id": media.id,
+            "use_cache": [],
+        }
+        assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 1
+
 
 class _StillsCrawler:
     """按站点给出固定剧照; ``error`` 非空时该站以该失败上报."""
