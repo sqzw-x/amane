@@ -128,6 +128,29 @@ class CrawlerLike(Protocol):
     async def fetch(self, query: SearchQuery, options: FetchOptions | None = None) -> MediaMetadata | None: ...
 
 
+def _snapshot_with_declarations(
+    fetched: Mapping[str, MediaMetadata | None], declared: Mapping[str, frozenset[str]] | None
+) -> dict[str, dict]:
+    """逐来源快照, 只保留该来源声明会上报的字段.
+
+    只补单一字段的来源 (插件) 在其余字段上是空列表而不是缺省, 全量 dump 会让对比框里
+    多出一堆空行. 未声明 (空集或没有条目) 的来源保持全量, 与旧行为一致.
+    """
+    out: dict[str, dict] = {}
+    for name, metadata in fetched.items():
+        if metadata is None:
+            continue
+        dump = metadata.model_dump()
+        fields = (declared or {}).get(name) or frozenset()
+        if fields:
+            # source_url 始终保留: 聚合型插件用它记录命中的子站, 对比框要靠它显示 av_wiki
+            # 这类真实来源名, 不在 metadata_fields 里也要带上.
+            keep = fields | {"source_url"}
+            dump = {key: value for key, value in dump.items() if key in keep}
+        out[name] = dump
+    return out
+
+
 async def aggregate(
     query: SearchQuery,
     crawlers: Mapping[str, CrawlerLike],
@@ -138,6 +161,7 @@ async def aggregate(
     multi_lang_sites: frozenset[SourceName] = MULTI_LANGUAGE_SOURCE_IDS,
     deferred_sites: frozenset[SourceName] = frozenset(),
     load_rules: LoadRules | None = None,
+    declared_fields: Mapping[str, frozenset[str]] | None = None,
 ) -> AggregateResult:
     fl = field_language or {}
     snapshots = cache or {}
@@ -165,7 +189,7 @@ async def aggregate(
             log="",
         )
 
-    raw: dict[str, dict] = {k: v.model_dump() for k, v in state.fetched.items() if v is not None}
+    raw: dict[str, dict] = _snapshot_with_declarations(state.fetched, declared_fields)
 
     _sanitize_aggregated_lists(state.result)
 
