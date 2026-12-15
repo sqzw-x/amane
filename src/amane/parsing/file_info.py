@@ -379,9 +379,12 @@ class _SubtitleKey:
 
 def _subtitle_key(name: str) -> _SubtitleKey:
     info = parse_file_info(text=name)
-    return _SubtitleKey(
-        name=name, number=info.number.casefold() if info.number else None, stem=subtitle_stem(name), cd=info.cd
-    )
+    stem = subtitle_stem(name)
+    cd = info.cd
+    if cd is None:
+        # 语言 / 标签尾缀会挡住分集号; 原名认不出时按主名再认一次.
+        cd = parse_file_info(text=stem).cd
+    return _SubtitleKey(name=name, number=info.number.casefold() if info.number else None, stem=stem, cd=cd)
 
 
 def _matched(video: FileInfo, video_stem: str, video_cd: int | None, sub: _SubtitleKey) -> bool:
@@ -830,7 +833,7 @@ def _detect_cd(basename: str) -> int | None:
         without_modifiers = without_modifiers[: m.start()]
     # 日期尾段的末段可以是单数字, 剥掉尾标后也不能当作分集.
     if (m := re.search(r"-([1-9])$", without_modifiers)) and not re.search(
-        r"\d{4}[-_.]\d{1,2}[-_.]\d{1,2}$", without_modifiers
+        r"(?<!\d)\d{4}[-_.]\d{1,2}[-_.]\d{1,2}$", without_modifiers
     ):
         return int(m[1])
     return None
