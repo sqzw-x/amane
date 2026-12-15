@@ -181,13 +181,16 @@ class ThePornDBCrawler(Crawler):
 def pick_record(records: list[SceneRecord], number: str, file_path: str | None) -> SceneRecord | None:
     """检索结果 → 命中的条目; 确认不了返回 None, 不回退首条.
 
-    `external_id` 与入参按同一番号判定 (欧美日期号的两种年份写法等价). 欧美条目的 `external_id`
-    是站内自己的键, 与文件名番号不同构, 因此这类按片商 + 发布日期确认, 只认唯一命中; 同厂同日出现多条
-    时用文件名做包含性校验挑出唯一一条, 仍不唯一即视为未命中.
+    `external_id` 与入参按同一番号判定 (欧美日期号的两种年份写法等价); 命中多条时用文件名做
+    标题包含性校验, 仍不唯一即未命中. 欧美条目的 `external_id` 是站内自己的键, 与文件名番号
+    不同构, 因此这类按片商 + 发布日期确认, 只认唯一命中; 同厂同日出现多条时用文件名做
+    包含性校验挑出唯一一条, 仍不唯一即视为未命中.
     """
-    for record in records:
-        if record.external_id and is_same_number(record.external_id, number):
-            return record
+    matches = [record for record in records if record.external_id and is_same_number(record.external_id, number)]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        return narrow_by_title(matches, file_path)
 
     kin8_id = kin8_movie_id(number)
     if kin8_id is not None:

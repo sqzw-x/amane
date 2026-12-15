@@ -146,7 +146,38 @@ PICK_CASES: list[tuple[str, list[dict[str, Any]], str | None, dict[str, Any] | N
     ("KIN8TENGOKU-0236", [_KIN8_CUTIE], None, _KIN8_CUTIE),
     # 他厂同号: 候选里有 kin8 条目时取 kin8 条目, 只有他厂条目不回退首条
     ("KIN8-4072", [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE], None, _KIN8_SHARED_HOUSE),
+    ("KIN8-4072", [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID], None, _KIN8_SHARED_HOUSE),
     ("KIN8-4072", [_OTHER_SHARED_ID], None, None),
+    # 裸数字 shared id 的两条 external_id 命中: 不依赖候选顺序, 消歧不了即未命中
+    ("4072", [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID], None, None),
+    ("4072", [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE], None, None),
+    # 文件名对得上唯一候选的标题时命中, 两种候选顺序结果相同
+    (
+        "4072",
+        [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID],
+        "/欧美/Kin8tengoku/KIN8 Shared House.mp4",
+        _KIN8_SHARED_HOUSE,
+    ),
+    (
+        "4072",
+        [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE],
+        "/欧美/Kin8tengoku/KIN8 Shared House.mp4",
+        _KIN8_SHARED_HOUSE,
+    ),
+    (
+        "4072",
+        [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID],
+        "/欧美/Men In Pain/Aiden Starr and Danny Wylde.mp4",
+        _OTHER_SHARED_ID,
+    ),
+    (
+        "4072",
+        [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE],
+        "/欧美/Men In Pain/Aiden Starr and Danny Wylde.mp4",
+        _OTHER_SHARED_ID,
+    ),
+    # 文件名只有数字, 对不上任何标题 → 未命中
+    ("4072", [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID], "/欧美/4072.mp4", None),
 ]
 
 
