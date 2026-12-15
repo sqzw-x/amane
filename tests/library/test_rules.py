@@ -18,7 +18,7 @@ from amane.library.rules import (
     validate_subtitle_extension,
     validate_trailer_pattern,
 )
-from amane.parsing import is_subtitle_of
+from amane.parsing import SubtitleIndex, is_subtitle_of
 
 SKIP_CASES = [
     ("(?i)trailer", "trailer.mp4", True),
@@ -242,6 +242,14 @@ SUBTITLE_ASSOCIATION_CASES = [
     ("CD2/MIDV-123.mp4", "MIDV-123-CD2.srt", True),
     ("CD2/MIDV-123.mp4", "MIDV-123.srt", False),
     ("CD1/MIDV-123.mp4", "MIDV-123.srt", True),
+    ("SIVR-514-1-U.mp4", "SIVR-514-1-U.chs.srt", True),
+    ("SIVR-514-1-U.mp4", "SIVR-514-2-U.chs.srt", False),
+    ("SIVR-514-2-U.mp4", "SIVR-514-2-U.chs.srt", True),
+    ("SIVR-514-2-U.mp4", "SIVR-514-1-U.chs.srt", False),
+    ("SIVR-514-2-U.mp4", "SIVR-514-2-U.zh.srt", True),
+    ("SIVR-514-2-U.mp4", "SIVR-514-2-U.zh-CN.srt", True),
+    ("SIVR-514-1-U.mp4", "SIVR-514-2-U.zh.srt", False),
+    ("abc.mp4", "abc.chs.srt", True),
 ]
 
 
@@ -253,3 +261,24 @@ def test_subtitle_association(video: str, subtitle: str, associated: bool):
     传路径时直接父目录的 `CDn` 参与分集判定.
     """
     assert is_subtitle_of(video, subtitle) is associated
+
+
+SUBTITLE_INDEX_CASES = [
+    (["SIVR-514-2-U.chs.srt"], "SIVR-514-1-U.mp4", []),
+    (["SIVR-514-2-U.chs.srt"], "SIVR-514-2-U.mp4", ["SIVR-514-2-U.chs.srt"]),
+    (
+        ["SIVR-514-1-U.chs.srt", "SIVR-514-2-U.chs.srt"],
+        "SIVR-514-1-U.mp4",
+        ["SIVR-514-1-U.chs.srt"],
+    ),
+    (
+        ["SIVR-514-1-U.zh.srt", "SIVR-514-2-U.zh.srt"],
+        "SIVR-514-2-U.mp4",
+        ["SIVR-514-2-U.zh.srt"],
+    ),
+]
+
+
+@pytest.mark.parametrize(("names", "video", "expected"), SUBTITLE_INDEX_CASES)
+def test_subtitle_index_matches_suffix_after_cd(names: list[str], video: str, expected: list[str]):
+    assert SubtitleIndex(names, [".srt"]).find(video) == expected

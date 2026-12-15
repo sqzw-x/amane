@@ -379,9 +379,12 @@ class _SubtitleKey:
 
 def _subtitle_key(name: str) -> _SubtitleKey:
     info = parse_file_info(text=name)
-    return _SubtitleKey(
-        name=name, number=info.number.casefold() if info.number else None, stem=subtitle_stem(name), cd=info.cd
-    )
+    stem = subtitle_stem(name)
+    cd = info.cd
+    if cd is None:
+        # 语言 / 标签尾缀会挡住分集号; 原名认不出时按主名再认一次.
+        cd = parse_file_info(text=stem).cd
+    return _SubtitleKey(name=name, number=info.number.casefold() if info.number else None, stem=stem, cd=cd)
 
 
 def _matched(video: FileInfo, video_stem: str, video_cd: int | None, sub: _SubtitleKey) -> bool:
@@ -693,10 +696,13 @@ def _match(basename: str, escape_strings: list[str], *, generic: bool) -> tuple[
     if m := _DMM_CONCAT.search(c):
         number = f"{m[1]}-{m[2]}"
         return number, _type_of_catalog_id(number)
-    if m := re.search(r"\d{2,}[A-Z]{2,}-\d{2,}[A-Z]?", c):
-        return m.group(), ContentType.AMATEUR
-    if m := _CATALOG_NUMBER.search(c):
-        file_number = m.group()
+    # 素人形态与字母前缀番号可能同时命中; 取起点更靠前者, 避免标题描述里的素人形态抢走更靠前的标准番号.
+    amateur = re.search(r"\d{2,}[A-Z]{2,}-\d{2,}[A-Z]?", c)
+    catalog = _CATALOG_NUMBER.search(c)
+    if amateur is not None and (catalog is None or amateur.start() < catalog.start()):
+        return amateur.group(), ContentType.AMATEUR
+    if catalog is not None:
+        file_number = catalog.group()
         for label, digits in SUREN_LABELS.items():
             if file_number.startswith(label):
                 file_number = f"{digits}{file_number}"
@@ -820,9 +826,27 @@ def _detect_cd(basename: str) -> int | None:
         return int(m[1])
     if m := re.search(r"-([AB])(?:\.|$)", basename):
         return ord(m[1]) - ord("A") + 1
-    if m := re.search(r"-([1-9])$", basename):
+    without_modifiers = basename
+    while m := re.search(r"[-_.]([^-_.]+)$", without_modifiers):
+        if not _is_cd_modifier(m[1]):
+            break
+        without_modifiers = without_modifiers[: m.start()]
+    # 日期尾段的末段可以是单数字, 剥掉尾标后也不能当作分集.
+    if (m := re.search(r"-([1-9])$", without_modifiers)) and not re.search(
+        r"(?<!\d)\d{4}[-_.]\d{1,2}[-_.]\d{1,2}$", without_modifiers
+    ):
         return int(m[1])
     return None
+
+
+def _is_cd_modifier(token: str) -> bool:
+    """token 是否为已识别的尾标 (中字 / 马赛克 / 分辨率 / 转码标记)."""
+    return (
+        token in _ESCAPE_MARKERS
+        or _detect_subtitle(f"-{token}")
+        or _detect_mosaic(f"-{token}") is not None
+        or _detect_definition(f"-{token}") is not None
+    )
 
 
 def _detect_cd_from_parent(parent: str) -> int | None:
