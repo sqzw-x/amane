@@ -44,7 +44,7 @@ ORGANIZE 只读取范围内的 `MediaFile` 行: 缺省为该库全部索引, 显
 
 `RefreshPayload` 的 `scan` / `scrape` / `use_cache` 取值语义见 `handlers/models.py`; 落盘另交 ORGANIZE.
 
-`add + remove` 只对扫描目录内的索引计算差集, 非递归时仅比较直属文件. 不允许将全部路径写入 SQL `IN` / `NOT IN`, 因为拆批会使 `NOT IN` 误判其它批的路径. 仅 `remove` 时逐条检查库内路径是否存在, 不遍历磁盘树. fan-out 使用 `list_media_files(..., limit=None)` 避免默认分页截断. 写入 `MediaFile.path`、按路径查找与计算差集均用 NFC, 磁盘访问经 `existing_disk_path`.
+`add + remove` 只对扫描目录内的索引计算差集, 非递归时仅比较直属文件. fan-out 候选同样限定在扫描范围内 (递归含子目录, 非递归仅直属文件, 整库范围即库根) 并与 `scrape` 状态取交集, `limit=None` 避免默认分页截断. 不允许将全部路径写入 SQL `IN` / `NOT IN`, 因为拆批会使 `NOT IN` 误判其它批的路径. 仅 `remove` 时逐条检查库内路径是否存在, 不遍历磁盘树. 写入 `MediaFile.path`、按路径查找与计算差集均用 NFC, 磁盘访问经 `existing_disk_path`.
 
 登记只读取文件状态; REFRESH 的 `add` 扫描更新存量大小, 读取失败保留已知值. 文件移动保留大小, API 改指则清空. 指纹仅在 SCRAPE 的可用来源需要且尚未记录时计算, 失败不阻断刮削. REFRESH 须指定库; 不入库的刮削经 `ScrapeSubmission` 的 by-number 路径执行.
 
