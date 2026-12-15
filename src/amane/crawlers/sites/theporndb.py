@@ -1,7 +1,9 @@
 """TPDB REST API. 端点与类型一一对应, 检索参数相同, 应答同构.
 
 `parse` 由服务端按文件名分词, 因此检索词用番号即可; 详情字段在检索应答里已经齐备,
-不必再按 id 取一次. 指纹走 `/scenes/hash/{hash}`, 只覆盖 scene 池 (Movie / JAV 的 hash 端点回 404).
+不必再按 id 取一次. `parse` 不查 `external_id` (纯数字番号即场景的 `external_id`),
+未命中时按它重查相应端点. 指纹走 `/scenes/hash/{hash}`, 只覆盖 scene 池
+(Movie / JAV 的 hash 端点回 404).
 """
 
 import re
@@ -80,13 +82,16 @@ class ThePornDBCrawler(Crawler):
                 return self._to_metadata(record, query.number)
 
         # 两池的候选先合并再判定: 同厂同日两边各有一条 (DP Diva 就是这种), 逐池短路会认领先查到的那条.
+        # `parse` 不查 external_id, 未命中时按它重查同样端点 (纯数字番号即场景的 external_id).
         endpoints = _ENDPOINTS.get(query.content_type) if query.content_type else None
-        records: list[SceneRecord] = []
-        for endpoint in endpoints or ("scenes",):
-            records.extend(await self._search_records(endpoint, query.number, headers))
-
-        hit = pick_record(records, query.number, query.file_path)
-        return self._to_metadata(hit, query.number) if hit is not None else None
+        for field in ("parse", "external_id"):
+            records: list[SceneRecord] = []
+            for endpoint in endpoints or ("scenes",):
+                records.extend(await self._search_records(endpoint, query.number, headers, field=field))
+            hit = pick_record(records, query.number, query.file_path)
+            if hit is not None:
+                return self._to_metadata(hit, query.number)
+        return None
 
     async def _search(self, query: SearchQuery, options: FetchOptions | None = None) -> str | None:
         raise NotImplementedError("ThePornDBCrawler overrides fetch()")
@@ -102,21 +107,28 @@ class ThePornDBCrawler(Crawler):
     def _headers(token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
-    async def _search_records(self, endpoint: str, number: str, headers: dict[str, str]) -> list[SceneRecord]:
-        """检索应答已含详情字段; 结构不符按未命中处理, 但把丢弃原因记下来."""
-        query = urlencode({"parse": number, "per_page": _PER_PAGE})
+    async def _search_records(
+        self, endpoint: str, number: str, headers: dict[str, str], *, field: str = "parse"
+    ) -> list[SceneRecord]:
+        """`field` 指定检索参数 (parse / external_id); 结构不符按未命中处理, 但把丢弃原因记下来."""
+        query = urlencode({field: number, "per_page": _PER_PAGE})
         payload = await self.client.get_json(f"{self.base_url}/{endpoint}?{query}", headers=headers)
         outcome = parse_records(payload)
         if outcome.unreadable:
             # 整表 schema 变更与「池里真没这条」同形, 不记日志就只能靠猜.
             self.logger.warning(
-                "search response unreadable", endpoint=endpoint, number=number, detail=outcome.unreadable
+                "search response unreadable",
+                endpoint=endpoint,
+                number=number,
+                field=field,
+                detail=outcome.unreadable,
             )
         elif outcome.dropped:
             self.logger.warning(
                 "search response items dropped",
                 endpoint=endpoint,
                 number=number,
+                field=field,
                 dropped=len(outcome.dropped),
                 detail=", ".join(dict.fromkeys(outcome.dropped)),
             )
@@ -169,13 +181,16 @@ class ThePornDBCrawler(Crawler):
 def pick_record(records: list[SceneRecord], number: str, file_path: str | None) -> SceneRecord | None:
     """检索结果 → 命中的条目; 确认不了返回 None, 不回退首条.
 
-    `external_id` 与入参按同一番号判定 (欧美日期号的两种年份写法等价). 欧美条目的 `external_id`
-    是站内自己的键, 与文件名番号不同构, 因此这类按片商 + 发布日期确认, 只认唯一命中; 同厂同日出现多条
-    时用文件名做包含性校验挑出唯一一条, 仍不唯一即视为未命中.
+    `external_id` 与入参按同一番号判定 (欧美日期号的两种年份写法等价); 命中多条时用文件名做
+    标题包含性校验, 仍不唯一即未命中. 欧美条目的 `external_id` 是站内自己的键, 与文件名番号
+    不同构, 因此这类按片商 + 发布日期确认, 只认唯一命中; 同厂同日出现多条时用文件名做
+    包含性校验挑出唯一一条, 仍不唯一即视为未命中.
     """
-    for record in records:
-        if record.external_id and is_same_number(record.external_id, number):
-            return record
+    matches = [record for record in records if record.external_id and is_same_number(record.external_id, number)]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        return narrow_by_title(matches, file_path)
 
     kin8_id = kin8_movie_id(number)
     if kin8_id is not None:

@@ -86,6 +86,14 @@ _JAV_MIDV = _record(
     site="Moodyz",
     record_type="JAV",
 )
+_NUMERIC_SCENE = _record(
+    "48890",
+    title="Ocean's Sex Iii",
+    date="2018-10-31",
+    site="VirtualRealPorn",
+    record_id="rec-48890",
+    slug="virtualrealporn-oceans-sex-iii",
+)
 
 
 _KIN8_CUTIE = _record(
@@ -138,7 +146,38 @@ PICK_CASES: list[tuple[str, list[dict[str, Any]], str | None, dict[str, Any] | N
     ("KIN8TENGOKU-0236", [_KIN8_CUTIE], None, _KIN8_CUTIE),
     # 他厂同号: 候选里有 kin8 条目时取 kin8 条目, 只有他厂条目不回退首条
     ("KIN8-4072", [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE], None, _KIN8_SHARED_HOUSE),
+    ("KIN8-4072", [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID], None, _KIN8_SHARED_HOUSE),
     ("KIN8-4072", [_OTHER_SHARED_ID], None, None),
+    # 裸数字 shared id 的两条 external_id 命中: 不依赖候选顺序, 消歧不了即未命中
+    ("4072", [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID], None, None),
+    ("4072", [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE], None, None),
+    # 文件名对得上唯一候选的标题时命中, 两种候选顺序结果相同
+    (
+        "4072",
+        [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID],
+        "/欧美/Kin8tengoku/KIN8 Shared House.mp4",
+        _KIN8_SHARED_HOUSE,
+    ),
+    (
+        "4072",
+        [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE],
+        "/欧美/Kin8tengoku/KIN8 Shared House.mp4",
+        _KIN8_SHARED_HOUSE,
+    ),
+    (
+        "4072",
+        [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID],
+        "/欧美/Men In Pain/Aiden Starr and Danny Wylde.mp4",
+        _OTHER_SHARED_ID,
+    ),
+    (
+        "4072",
+        [_OTHER_SHARED_ID, _KIN8_SHARED_HOUSE],
+        "/欧美/Men In Pain/Aiden Starr and Danny Wylde.mp4",
+        _OTHER_SHARED_ID,
+    ),
+    # 文件名只有数字, 对不上任何标题 → 未命中
+    ("4072", [_KIN8_SHARED_HOUSE, _OTHER_SHARED_ID], "/欧美/4072.mp4", None),
 ]
 
 
@@ -185,6 +224,47 @@ async def test_fetch_western_queries_both_pools() -> None:
     ]
     assert metadata is not None
     assert metadata.title == "Double Penetration Galore 2"
+
+
+@pytest.mark.asyncio
+async def test_fetch_numeric_number_falls_back_to_external_id() -> None:
+    """纯数字番号是场景的 external_id: parse 两池都空后按 external_id 对同样端点重查."""
+    web = AsyncMock()
+    web.get_json.side_effect = [
+        {"data": []},
+        {"data": []},
+        {"data": []},
+        {"data": [_NUMERIC_SCENE]},
+    ]
+    crawler = _crawler(web)
+
+    metadata = await crawler.fetch(SearchQuery(number="48890", content_type=ContentType.WESTERN))
+
+    urls = [call.args[0] for call in web.get_json.await_args_list]
+    assert urls == [
+        "https://api.theporndb.net/movies?parse=48890&per_page=25",
+        "https://api.theporndb.net/scenes?parse=48890&per_page=25",
+        "https://api.theporndb.net/movies?external_id=48890&per_page=25",
+        "https://api.theporndb.net/scenes?external_id=48890&per_page=25",
+    ]
+    assert metadata is not None
+    # 番号保留入参写法, external_id 仍是站内键.
+    assert (metadata.number, metadata.title, metadata.external_id) == ("48890", "Ocean's Sex Iii", "rec-48890")
+
+
+@pytest.mark.asyncio
+async def test_fetch_external_id_fallback_rejects_unmatched_record() -> None:
+    """回退结果同样要过 pick_record: external_id 与番号不符的条目不算命中."""
+    web = AsyncMock()
+    web.get_json.side_effect = [
+        {"data": []},
+        {"data": []},
+        {"data": []},
+        {"data": [_record("48891", title="Ocean's Sex Iii", date="2018-10-31", site="VirtualRealPorn")]},
+    ]
+    crawler = _crawler(web)
+
+    assert await crawler.fetch(SearchQuery(number="48890", content_type=ContentType.WESTERN)) is None
 
 
 @pytest.mark.asyncio
@@ -256,22 +336,25 @@ def test_narrow_by_title(raw: list[dict[str, Any]], file_path: str | None, expec
 
 #: (类型, 端点前缀); WESTERN 是唯一取两池的, None 走回退端点
 ENDPOINT_CASES: list[tuple[ContentType | None, list[str]]] = [
-    (ContentType.CENSORED, ["/jav?"]),
-    (ContentType.AMATEUR, ["/jav?"]),
-    (ContentType.HENTAI, ["/jav?"]),
-    (ContentType.UNCENSORED, ["/scenes?"]),
-    (ContentType.CHINESE, ["/scenes?"]),
-    (ContentType.FC2, ["/scenes?"]),
-    (ContentType.WESTERN, ["/movies?", "/scenes?"]),
+    (ContentType.CENSORED, ["/jav?parse=", "/jav?external_id="]),
+    (ContentType.AMATEUR, ["/jav?parse=", "/jav?external_id="]),
+    (ContentType.HENTAI, ["/jav?parse=", "/jav?external_id="]),
+    (ContentType.UNCENSORED, ["/scenes?parse=", "/scenes?external_id="]),
+    (ContentType.CHINESE, ["/scenes?parse=", "/scenes?external_id="]),
+    (ContentType.FC2, ["/scenes?parse=", "/scenes?external_id="]),
+    (
+        ContentType.WESTERN,
+        ["/movies?parse=", "/scenes?parse=", "/movies?external_id=", "/scenes?external_id="],
+    ),
     # Handler 未填类型时的回退: 只发场景池
-    (None, ["/scenes?"]),
+    (None, ["/scenes?parse=", "/scenes?external_id="]),
 ]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("content_type", "expected"), ENDPOINT_CASES)
 async def test_endpoint_routing(content_type: ContentType | None, expected: list[str]) -> None:
-    """单池类型只发判定得了的那个端点, 不跨池试探."""
+    """单池类型只发判定得了的那个端点, 不跨池试探; parse 未命中时同一端点再按 external_id 重查."""
     web = AsyncMock()
     web.get_json.return_value = {"data": []}
     crawler = _crawler(web)
