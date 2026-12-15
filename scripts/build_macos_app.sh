@@ -42,8 +42,11 @@ case "$(uname -m)" in
   arm64) UV_PLATFORM=aarch64-apple-darwin ;;
   *) UV_PLATFORM=x86_64-apple-darwin ;;
 esac
-UV_PYTHON_PREFERENCE=only-managed MACOSX_DEPLOYMENT_TARGET=13.0 \
+MACOSX_DEPLOYMENT_TARGET=13.0 \
   uv sync --all-extras --all-groups --python-platform "$UV_PLATFORM"
+
+# 发布产物的 SQLite 下限必须满足: 低于 3.46 即失败, 见 scripts/check_sqlite_floor.py.
+.venv/bin/python scripts/check_sqlite_floor.py
 
 rm -rf "$WORK" "$OUT"
 mkdir -p "$WORK" "$(dirname "$OUT")"

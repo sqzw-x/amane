@@ -1,0 +1,41 @@
+name: Docker image build
+
+# 镜像只在 tag 时发布, Dockerfile 改错要到发版才暴露. 这里在 PR 上构建并加载到本机,
+# 跑一遍运行期导入冒烟; 不推送任何镜像. 发版工作流 (docker.yml) 不变.
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - pyproject.toml
+      - uv.lock
+      - .python-version
+
+jobs:
+  build:
+    name: docker build + smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # --load 只接受单架构, 因此这里只构建 runner 自身的架构; 发版工作流仍出多架构.
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          platforms: linux/amd64
+          tags: amane:pr
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 基础镜像不带构建工具, 系统库缺一个就只剩运行期才炸: 这里按依赖实际导入的模块逐个验.
+      - name: Smoke test
+        run: |
+          docker run --rm amane:pr python -c "import sys, sqlite3, ssl, bz2, lzma, ctypes, numpy, onnxruntime; print(sys.base_prefix, sqlite3.sqlite_version)"
+          docker run --rm amane:pr python -c "import sys, sqlite3; assert sys.base_prefix.startswith('/opt/python'), sys.base_prefix; assert sqlite3.sqlite_version_info >= (3, 46), sqlite3.sqlite_version"
+          docker run --rm amane:pr python -c "import amane.server"

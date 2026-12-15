@@ -26,6 +26,10 @@ jobs:
         uses: astral-sh/setup-uv@v9.0.0
         with:
           enable-cache: true
+          cache-python: true
+
+      - name: Install managed Python
+        run: uv python install
 
       - name: Setup Java
         uses: actions/setup-java@v6

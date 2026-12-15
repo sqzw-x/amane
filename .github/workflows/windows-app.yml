@@ -27,6 +27,10 @@ jobs:
         uses: astral-sh/setup-uv@v9.0.0
         with:
           enable-cache: true
+          # 不缓存托管解释器: Windows 上还原出的版本链接 (junction) 会失效, 随后 uv python install 报 os error 267.
+
+      - name: Install managed Python
+        run: uv python install
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
