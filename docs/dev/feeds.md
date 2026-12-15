@@ -45,7 +45,7 @@
 - `delete`: 永久删除历史行, 不影响已有 Task / Metadata / Resource; 远程源再次返回相同 `item_key` 时重新视为新条目.
 - `scrape`: 按当前 Feed 的 `content_type` / `use_cache` 为有番号条目创建番号级 SCRAPE; 同批次番号大小写不敏感去重, 无番号计入 `skipped`, 手动任务优先级为 `0`. 配置在任务创建时写入 payload, 后续修改 Feed 不影响已入队任务.
 
-阅读器 (`/feeds`) 只消费条目, 源 CRUD 在 `/feeds/sources`; 被忽略条目仍允许手动刮削, 无番号仍可参与批量操作 (由后端计入 `skipped`). FeedItem 没有独立于 batch action 的手动刮削端点.
+阅读器 (`/feeds`) 只消费条目, 源 CRUD 在 `/feeds/sources`. 未读筛选由服务端执行, 因此逐条打开的条目只在收起时自动提交已读. 手动刮削只经批量端点提交, 可处理被忽略条目, 无番号条目由后端计入 `skipped`.
 
 ## 每源刮削配置
 
