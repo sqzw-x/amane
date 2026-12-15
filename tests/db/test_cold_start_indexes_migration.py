@@ -1,4 +1,4 @@
-"""迁移: 列表排序键与 feed 未读计数的索引."""
+"""片库筛选、列表排序与订阅未读计数的索引迁移."""
 
 from __future__ import annotations
 
@@ -63,3 +63,23 @@ def test_cold_start_indexes(alembic_cfg: Config) -> None:
         assert _present(conn).isdisjoint(expected)
 
     engine.dispose()
+
+
+def test_media_link_index(alembic_cfg: Config) -> None:
+    previous, target = "0c84b2258f8f", "335d6ba6c277"
+    command.upgrade(alembic_cfg, previous)
+    url = alembic_cfg.get_main_option("sqlalchemy.url")
+    assert url is not None
+    engine = create_engine(url)
+    name = "ix_media_files_metadata_id"
+    try:
+        with engine.connect() as conn:
+            original = _create_sql(conn, name)
+        command.upgrade(alembic_cfg, target)
+        with engine.connect() as conn:
+            assert "(metadata_id) WHERE metadata_id IS NOT NULL" in _create_sql(conn, name)
+        command.downgrade(alembic_cfg, previous)
+        with engine.connect() as conn:
+            assert _create_sql(conn, name) == original
+    finally:
+        engine.dispose()

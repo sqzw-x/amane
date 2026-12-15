@@ -22,7 +22,9 @@ r18 库由项目导入 / 管理但 schema 不受我们控制, **不能纳入 Ale
 
 ## 索引
 
-列表排序键采用单列方向索引 (`(x DESC)`): SQLite 索引条目尾部自带 rowid 升序, 故 `ORDER BY x DESC, id ASC` 正反两个方向都能命中, 反向由 `TEMP B-TREE FOR LAST TERM` 兜底末列; 不创建双列索引, 也不保存正反两份.
+列表降序索引自带 rowid 升序, 可满足 `ORDER BY x DESC, id ASC`; 反向扫描仅需对并列行排序.
+
+`MediaFile.metadata_id` 的部分索引排除 `NULL`: 未关联文件不参与启动期统计, 避免片库筛选按每条元数据重复扫描媒体文件表.
 
 ## 写入事务边界
 
