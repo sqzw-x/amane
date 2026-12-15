@@ -57,11 +57,12 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
 
         existing = await self._repo.list_media_files(library_id=payload.library_id, limit=None)
         existing_by_path = {nfc_path(f.path): f for f in existing}
+        recursive = payload.recursive is not False
+        scope_key = path_key(scan_dir)
 
         if payload.scan:
             want_add = ScanMode.add in payload.scan
             want_remove = ScanMode.remove in payload.scan
-            recursive = payload.recursive is not False
             # 仅 remove 时逐条检查库内记录, 不遍历磁盘树.
             seen: set[str] | None = set() if want_add and want_remove else None
 
@@ -115,7 +116,6 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
             if want_remove:
                 if seen is not None:
                     # 遍历只覆盖指定范围, 范围外未命中的记录不参与差集.
-                    scope_key = path_key(scan_dir)
                     missing = [
                         f
                         for f in existing
@@ -139,6 +139,12 @@ class RefreshHandler(TaskHandler[RefreshPayload, RefreshResult]):
         media_files = await self._repo.list_media_files(
             library_id=payload.library_id, status=payload.scrape, limit=None
         )
+        # 候选范围与扫描范围一致: 递归含子孙目录, 非递归仅直属文件.
+        media_files = [
+            f
+            for f in media_files
+            if path_is_under(f.path, scan_dir) and (recursive or path_key(Path(f.path).parent) == scope_key)
+        ]
 
         # 扇出 SCRAPE; 只描述后继, 由完成事务创建.
         followups = []

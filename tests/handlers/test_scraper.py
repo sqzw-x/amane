@@ -1185,6 +1185,73 @@ class TestRefreshHandler:
         scrapes = [f for f in (result.followups or []) if f.task_type == TaskType.SCRAPE]
         assert len(scrapes) == n
 
+    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.parametrize("recursive", [True, False], ids=["recursive", "nonrecursive"])
+    async def test_scrape_fanout_limited_to_scan_scope(self, repo: Repository, tmp_path: Path, recursive: bool) -> None:
+        """扫描子目录只派生范围内的 SCRAPE: 同前缀兄弟与范围外待处理文件不入队."""
+        scope = tmp_path / "foo"
+        nested = scope / "nested"
+        sibling = tmp_path / "foobar"
+        nested.mkdir(parents=True)
+        sibling.mkdir()
+        paths = {
+            "scope": scope / "MIDV-101.mp4",
+            "nested": nested / "MIDV-102.mp4",
+            "sibling": sibling / "MIDV-103.mp4",
+            "new": scope / "MIDV-104.mp4",
+            "skip": scope / "MIDV-105.mp4",
+        }
+        for path in paths.values():
+            path.write_bytes(b"\x00" * 100)
+        library = await repo.create_library(name="t", path=str(tmp_path))
+        assert library.id is not None
+        pending_scope = await repo.create_media_file(library.id, path=str(paths["scope"]))
+        pending_nested = await repo.create_media_file(library.id, path=str(paths["nested"]))
+        pending_sibling = await repo.create_media_file(library.id, path=str(paths["sibling"]))
+        skipped = await repo.create_media_file(library.id, path=str(paths["skip"]), status=MediaFileStatus.SKIP)
+        assert pending_scope.id is not None and pending_nested.id is not None
+        assert pending_sibling.id is not None and skipped.id is not None
+
+        result = await RefreshHandler(repo=repo).handle(
+            RefreshPayload(library_id=library.id, path=str(scope), recursive=recursive)
+        )
+
+        assert result.success is True
+        assert result.result is not None
+        new_media = await repo.get_media_file_by_path(str(paths["new"]))
+        assert new_media is not None and new_media.id is not None
+        expected = {pending_scope.id, new_media.id} | ({pending_nested.id} if recursive else set())
+        scrapes = [f for f in (result.followups or []) if f.task_type == TaskType.SCRAPE]
+        assert {f.payload["media_file_id"] for f in scrapes} == expected
+        assert result.result.scrape == len(expected)
+
+    @pytest.mark.asyncio(loop_scope="function")
+    @pytest.mark.parametrize("recursive", [None, False], ids=["default-recursive", "nonrecursive"])
+    async def test_scrape_fanout_library_scope(self, repo: Repository, tmp_path: Path, recursive: bool | None) -> None:
+        """整库扫描仍覆盖整库, 非递归时与子目录范围同样只取直属文件."""
+        nested = tmp_path / "nested"
+        nested.mkdir()
+        top = tmp_path / "MIDV-201.mp4"
+        deep = nested / "MIDV-202.mp4"
+        top.write_bytes(b"\x00" * 100)
+        deep.write_bytes(b"\x00" * 100)
+        library = await repo.create_library(name="t", path=str(tmp_path))
+        assert library.id is not None
+        top_media = await repo.create_media_file(library.id, path=str(top))
+        deep_media = await repo.create_media_file(library.id, path=str(deep))
+        assert top_media.id is not None and deep_media.id is not None
+
+        result = await RefreshHandler(repo=repo).handle(
+            RefreshPayload(library_id=library.id, path=str(tmp_path), recursive=recursive)
+        )
+
+        assert result.success is True
+        assert result.result is not None
+        expected = {top_media.id, deep_media.id} if recursive is not False else {top_media.id}
+        scrapes = [f for f in (result.followups or []) if f.task_type == TaskType.SCRAPE]
+        assert {f.payload["media_file_id"] for f in scrapes} == expected
+        assert result.result.scrape == len(expected)
+
 
 class _StillsCrawler:
     """按站点给出固定剧照; ``error`` 非空时该站以该失败上报."""
