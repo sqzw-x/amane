@@ -207,7 +207,8 @@ export function FeedReader({
   const [filtersOpened, { open: openFilters, close: closeFilters }] = useDisclosure(false);
   const limit = useUIStore((s) => s.pageSizes.feedItems);
   const [searchInput, setSearchInput] = useResettingState(() => q ?? "", q);
-  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
+  // 仅记录逐条打开的条目, 值表示收起时是否需要自动标记已读.
+  const [expanded, setExpanded] = useState<Map<number, boolean>>(() => new Map());
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
   const [expandAll, setExpandAll] = useState(false);
   const [cursorId, setCursorId] = useState<number | null>(null);
@@ -423,7 +424,23 @@ export function FeedReader({
   /** 已读状态按折叠组整体写入: 代表行与它的重复条目共进退. */
   const setRead = useCallback(
     (action: "read" | "unread", ids: readonly number[], notify?: boolean) => {
-      readMutation.mutate({ action, ids: readIds(ids), notify });
+      const itemIds = readIds(ids);
+      if (action === "unread") {
+        // 用户主动标为未读后, 当前这次展开不再触发自动已读.
+        setExpanded((prev) => {
+          if (!itemIds.some((id) => prev.get(id))) {
+            return prev;
+          }
+          const next = new Map(prev);
+          for (const id of itemIds) {
+            if (next.has(id)) {
+              next.set(id, false);
+            }
+          }
+          return next;
+        });
+      }
+      readMutation.mutate({ action, ids: itemIds, notify });
     },
     [readIds, readMutation],
   );
@@ -495,43 +512,48 @@ export function FeedReader({
     [batchMutation, t],
   );
 
+  const markClosedRead = useCallback(
+    (closed: readonly DedupedFeedItem[]) => {
+      const ids = closed
+        .filter(({ item }) => expanded.get(item.id) && item.read_at == null)
+        .map(({ item }) => item.id);
+      if (ids.length > 0) {
+        setRead("read", ids, false);
+      }
+    },
+    [expanded, setRead],
+  );
+
   const toggleExpand = useCallback(
-    (id: number) => {
+    (row: DedupedFeedItem) => {
+      const { id, read_at } = row.item;
+      const isOpen = expandAll ? !collapsed.has(id) : expanded.has(id);
       setCursorId(id);
-      if (expandAll) {
-        setCollapsed((prev) => {
-          const next = new Set(prev);
-          if (next.has(id)) {
-            next.delete(id);
-          } else {
-            next.add(id);
-          }
-          return next;
-        });
-        return;
+      if (isOpen) {
+        markClosedRead([row]);
       }
       setExpanded((prev) => {
-        const next = new Set(prev);
-        if (next.has(id)) {
+        const next = new Map(prev);
+        if (isOpen) {
           next.delete(id);
         } else {
-          next.add(id);
+          next.set(id, read_at == null);
         }
         return next;
       });
-    },
-    [expandAll],
-  );
-
-  const markReadOnExpand = useCallback(
-    (id: number, unread: boolean) => {
-      const isExpanded = expandAll ? !collapsed.has(id) : expanded.has(id);
-      if (!isExpanded && unread) {
-        setRead("read", [id], false);
+      if (expandAll) {
+        setCollapsed((prev) => {
+          const next = new Set(prev);
+          if (isOpen) {
+            next.add(id);
+          } else {
+            next.delete(id);
+          }
+          return next;
+        });
       }
-      toggleExpand(id);
     },
-    [collapsed, expandAll, expanded, setRead, toggleExpand],
+    [collapsed, expandAll, expanded, markClosedRead],
   );
 
   const currentItemIndex = useCallback((): number => {
@@ -566,12 +588,13 @@ export function FeedReader({
       setNavSeq((seq) => seq + 1);
       setExpandAll(false);
       setCollapsed(new Set());
-      setExpanded(new Set([id]));
-      if (row.item.read_at == null) {
-        setRead("read", [id], false);
-      }
+      markClosedRead(flatItems.filter(({ item }) => item.id !== id));
+      setExpanded((prev) => {
+        const unread = row.item.read_at == null;
+        return new Map([[id, prev.get(id) ?? unread]]);
+      });
     },
-    [flatItems, setRead, virtuosoIndexByItemId],
+    [flatItems, markClosedRead, virtuosoIndexByItemId],
   );
 
   const moveExpanded = useCallback(
@@ -633,7 +656,7 @@ export function FeedReader({
           selected={selected.has(row.item.id)}
           showFeedName={feedId == null}
           busy={busy}
-          onToggleExpand={() => markReadOnExpand(row.item.id, row.item.read_at == null)}
+          onToggleExpand={() => toggleExpand(row)}
           onToggleSelect={toggleOne}
           onScrape={(id) => scrapeMutation.mutate([id])}
           onIgnore={(id) => batchMutation.mutate({ action: "ignore", ids: [id] })}
@@ -654,11 +677,11 @@ export function FeedReader({
       expanded,
       feedId,
       feedsById,
-      markReadOnExpand,
       onOpenFeed,
       scrapeMutation,
       selected,
       setRead,
+      toggleExpand,
       toggleOne,
     ],
   );
@@ -712,8 +735,11 @@ export function FeedReader({
         expandAll ? <IconArrowsDiagonalMinimize size={14} /> : <IconArrowsDiagonal size={14} />
       }
       onClick={() => {
+        if (expandAll) {
+          markClosedRead(rows);
+          setExpanded(new Map());
+        }
         setExpandAll((prev) => !prev);
-        setExpanded(new Set());
         setCollapsed(new Set());
       }}
     >
