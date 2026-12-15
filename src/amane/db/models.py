@@ -183,6 +183,7 @@ class _HasSubtitleProperty(property):
 
 class MediaFile(SQLModel, table=True):
     __tablename__ = "media_files"  # type: ignore[assignment]
+    __table_args__ = (Index("ix_media_files_metadata_id", "metadata_id", sqlite_where=text("metadata_id IS NOT NULL")),)
 
     id: int | None = Field(default=None, primary_key=True)
     # 库内身份为 NFC. 写入与按路径查找只经 Repository (`nfc_path`).
@@ -201,7 +202,7 @@ class MediaFile(SQLModel, table=True):
     #: 作为 `parse_file_info` 的 `has_external_subtitle` 入参并入文件相位.
     has_external_subtitle: bool = Field(default=False, index=True)
     definition: str | None = Field(default=None, index=True)
-    metadata_id: int | None = Field(default=None, foreign_key="metadata.id", index=True)
+    metadata_id: int | None = Field(default=None, foreign_key="metadata.id")
     library_id: int = Field(foreign_key="libraries.id", index=True)
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(default_factory=_utcnow)
