@@ -412,6 +412,8 @@ CASES: list[object] = [
         number="MIDV-123",
         content_type=ContentType.CENSORED,
     ),
+    # 标题中标准番号位于素人形态之前时取标准番号
+    _Case("IPZZ-545 20FUCK 20発.mp4", number="IPZZ-545", content_type=ContentType.CENSORED),
 ]
 
 
@@ -590,6 +592,12 @@ EXTRACT_NUMBER_CASES: list[tuple[str, str | None]] = [
     ("ARA-423", "261ARA-423"),
     ("261ARA-423", "261ARA-423"),
     ("GARA-006", "GARA-006"),
+    # 标准番号与素人形态同时命中时取起点更靠前者
+    ("IPZZ-545 20FUCK 20発", "IPZZ-545"),
+    ("20FUCK 20発 IPZZ-545", "20FUCK-20"),
+    ("200GANA-1234", "200GANA-1234"),
+    ("200GANA-1234 IPZZ-545", "200GANA-1234"),
+    ("IPZZ-545 200GANA-1234", "IPZZ-545"),
     ("今週の新作をお届けします", None),
     ("Weekly Update", None),
     ("", None),

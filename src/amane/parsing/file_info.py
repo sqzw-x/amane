@@ -693,10 +693,13 @@ def _match(basename: str, escape_strings: list[str], *, generic: bool) -> tuple[
     if m := _DMM_CONCAT.search(c):
         number = f"{m[1]}-{m[2]}"
         return number, _type_of_catalog_id(number)
-    if m := re.search(r"\d{2,}[A-Z]{2,}-\d{2,}[A-Z]?", c):
-        return m.group(), ContentType.AMATEUR
-    if m := _CATALOG_NUMBER.search(c):
-        file_number = m.group()
+    # 素人形态与字母前缀番号可能同时命中; 取起点更靠前者, 避免标题描述里的素人形态抢走更靠前的标准番号.
+    amateur = re.search(r"\d{2,}[A-Z]{2,}-\d{2,}[A-Z]?", c)
+    catalog = _CATALOG_NUMBER.search(c)
+    if amateur is not None and (catalog is None or amateur.start() < catalog.start()):
+        return amateur.group(), ContentType.AMATEUR
+    if catalog is not None:
+        file_number = catalog.group()
         for label, digits in SUREN_LABELS.items():
             if file_number.startswith(label):
                 file_number = f"{digits}{file_number}"
