@@ -232,6 +232,79 @@ async def test_followups_reuse_active_rows_and_link_them(repo: Repository) -> No
 
 
 @pytest.mark.asyncio(loop_scope="function")
+async def test_scrape_followups_reuse_active_rows_by_media_file(repo: Repository) -> None:
+    """后继 SCRAPE 按 media_file_id 复用 queued / running 行; 不同文件分开, 终态后重新入队."""
+    first = await repo.create_task(TaskType.REFRESH, {"library_id": 1})
+    second = await repo.create_task(TaskType.REFRESH, {"library_id": 1})
+    assert first.id is not None and second.id is not None
+
+    first_claimed = await repo.claim_next_task()
+    assert first_claimed is not None and first_claimed.id == first.id
+    followups: list[tuple[str, TaskType, dict[str, object], int]] = [
+        ("scrape:1", TaskType.SCRAPE, {"media_file_id": 1, "number": "A"}, 0),
+        ("scrape:2", TaskType.SCRAPE, {"media_file_id": 2, "number": "A"}, 0),
+    ]
+    children = await repo.complete_task_with_followups(first.id, {}, followups)
+    ids = [child.id for child in children if child.id is not None]
+    assert len(ids) == 2 and len(set(ids)) == 2
+
+    second_claimed = await repo.claim_next_task()
+    assert second_claimed is not None and second_claimed.id == second.id
+    running = await repo.claim_next_task()
+    assert running is not None and running.id is not None
+    assert running.id == ids[0]
+    running_id = running.id
+
+    reused = await repo.complete_task_with_followups(
+        second.id,
+        {},
+        [*followups, ("scrape:3", TaskType.SCRAPE, {"media_file_id": 3, "number": "B"}, 0)],
+    )
+    assert [child.id for child in reused[:2]] == ids
+    assert reused[2].id not in ids
+    assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 3
+    assert len(await repo.list_task_links(parent_task_id=second.id)) == 3
+
+    assert await repo.complete_task(running_id, {}) is True
+    third = await repo.create_task(TaskType.REFRESH, {"library_id": 1}, priority=10)
+    assert third.id is not None
+    third_claimed = await repo.claim_next_task()
+    assert third_claimed is not None and third_claimed.id == third.id
+    refreshed = await repo.complete_task_with_followups(
+        third.id, {}, [("scrape:1", TaskType.SCRAPE, {"media_file_id": 1, "number": "A"}, 0)]
+    )
+    assert len(refreshed) == 1
+    assert refreshed[0].id not in ids
+    assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 4
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_scrape_followup_reuse_keeps_existing_payload(repo: Repository) -> None:
+    """复用活跃 SCRAPE 行时不改写既有 payload (如 use_cache) 与优先级."""
+    existing = await repo.create_task(
+        TaskType.SCRAPE,
+        {"media_file_id": 7, "number": "OLD", "use_cache": ["metadata"]},
+        priority=-1,
+    )
+    assert existing.id is not None
+    parent = await repo.create_task(TaskType.REFRESH, {"library_id": 1})
+    assert parent.id is not None
+    claimed = await repo.claim_next_task()
+    assert claimed is not None and claimed.id == parent.id
+
+    children = await repo.complete_task_with_followups(
+        parent.id, {}, [("scrape:7", TaskType.SCRAPE, {"media_file_id": 7, "number": "NEW", "use_cache": []}, 0)]
+    )
+
+    assert [child.id for child in children] == [existing.id]
+    reused = await repo.get_task(existing.id)
+    assert reused is not None
+    assert reused.payload == {"media_file_id": 7, "number": "OLD", "use_cache": ["metadata"]}
+    assert reused.priority == -1
+    assert reused.root_task_id == parent.id
+
+
+@pytest.mark.asyncio(loop_scope="function")
 async def test_concurrent_completion_shares_followup_batch(repo: Repository) -> None:
     """两个父任务并发派生同一批 actor: 每个 actor 只建一行, 两边都建边."""
     a = await repo.create_task(TaskType.SCRAPE, {"number": "A"})
@@ -253,6 +326,32 @@ async def test_concurrent_completion_shares_followup_batch(repo: Repository) -> 
     assert await repo.count_tasks(task_types=[TaskType.ACTOR_SCRAPE]) == len(followups)
     assert len(await repo.list_task_links(parent_task_id=a.id)) == len(followups)
     assert len(await repo.list_task_links(parent_task_id=b.id)) == len(followups)
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_concurrent_completion_dedupes_scrape_followups(repo: Repository) -> None:
+    """两个 REFRESH 并发完成并扇出同一文件: 只建一条 SCRAPE, 两边各建一条边."""
+    a = await repo.create_task(TaskType.REFRESH, {"library_id": 1})
+    b = await repo.create_task(TaskType.REFRESH, {"library_id": 2})
+    assert a.id is not None and b.id is not None
+    claimed_a = await repo.claim_next_task()
+    claimed_b = await repo.claim_next_task()
+    assert claimed_a is not None and claimed_a.id == a.id
+    assert claimed_b is not None and claimed_b.id == b.id
+    followups: list[tuple[str, TaskType, dict[str, object], int]] = [
+        ("scrape:7", TaskType.SCRAPE, {"media_file_id": 7, "number": "A"}, 0)
+    ]
+
+    results = await asyncio.gather(
+        repo.complete_task_with_followups(a.id, {}, followups),
+        repo.complete_task_with_followups(b.id, {}, followups),
+    )
+
+    ids = [[child.id for child in batch] for batch in results]
+    assert ids[0] == ids[1] and len(ids[0]) == 1
+    assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 1
+    assert len(await repo.list_task_links(parent_task_id=a.id)) == 1
+    assert len(await repo.list_task_links(parent_task_id=b.id)) == 1
 
 
 @pytest.mark.asyncio(loop_scope="function")
@@ -305,3 +404,19 @@ async def test_retry_reuses_active_exclusive_row(repo: Repository) -> None:
     assert [clone.id for clone in clones] == [active.id]
     # 两个失败行仍是终态行, 不因重试而消失.
     assert await repo.count_tasks(task_types=[TaskType.ACTOR_SCRAPE]) == 3
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_retry_creates_new_scrape_when_active(repo: Repository) -> None:
+    """retry 不走后继按文件的互斥: 已有一条活跃 SCRAPE 时仍新建一条."""
+    failed = await repo.create_task(TaskType.SCRAPE, {"media_file_id": 5, "number": "A"})
+    assert failed.id is not None
+    assert await repo.fail_task(failed.id, error="boom") is True
+    active = await repo.create_task(TaskType.SCRAPE, {"media_file_id": 5, "number": "A"})
+    assert active.id is not None
+
+    retried = await repo.retry_tasks([failed])
+
+    assert len(retried) == 1
+    assert retried[0].id not in {active.id, failed.id}
+    assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 3

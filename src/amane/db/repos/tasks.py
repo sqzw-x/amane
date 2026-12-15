@@ -16,10 +16,16 @@ from .base import RepositoryMixinBase, chunks
 _ACTIVE_STATUSES = (TaskStatus.QUEUED, TaskStatus.RUNNING)
 # 单条 INSERT 的行数: 每行至多 8 个绑定变量, 100 行合 800, 仍在 SQLite 旧默认的 999 变量上限内.
 _INSERT_CHUNK_SIZE = 100
-# 互斥键在 payload 里; 同键已有 queued/running 则复用, 不另建行.
+# 常规入队的互斥键在 payload 里; 同键已有 queued/running 则复用, 不另建行.
 # 其余类型每次新建; 同库串行由 handler 内的锁保证.
 _EXCLUSIVE_FIELDS: dict[TaskType, str] = {
     TaskType.ACTOR_SCRAPE: "actor_id",
+}
+# 仅后继入队额外使用: REFRESH 扇出的 SCRAPE 按文件复用活跃行, 重复扫描不再派发.
+# 直接提交与重试不按此键复用, 同一文件的显式覆盖仍各自生效.
+_FOLLOWUP_EXCLUSIVE_FIELDS: dict[TaskType, str] = {
+    **_EXCLUSIVE_FIELDS,
+    TaskType.SCRAPE: "media_file_id",
 }
 
 
@@ -79,7 +85,11 @@ async def _active_exclusive_ids(session: AsyncSession, task_type: TaskType, fiel
     return out
 
 
-async def _insert_tasks(session: AsyncSession, pending: Sequence[_PendingTask]) -> list[Task]:
+async def _insert_tasks(
+    session: AsyncSession,
+    pending: Sequence[_PendingTask],
+    exclusive_fields: dict[TaskType, str] | None = None,
+) -> list[Task]:
     """一批入队, 返回值与 ``pending`` 同序.
 
     调用方须在读取前取得 SQLite 写锁, 覆盖互斥判定与新行 id 分配. 返回行按显式 id 对应输入,
@@ -88,15 +98,16 @@ async def _insert_tasks(session: AsyncSession, pending: Sequence[_PendingTask]) 
     if not pending:
         return []
 
+    fields = exclusive_fields if exclusive_fields is not None else _EXCLUSIVE_FIELDS
     active: dict[TaskType, dict[int, int]] = {}
     for task_type in dict.fromkeys(row.task_type for row in pending):
-        field = _EXCLUSIVE_FIELDS.get(task_type)
+        field = fields.get(task_type)
         if field is not None:
             active[task_type] = await _active_exclusive_ids(session, task_type, field)
 
     values: list[int | None] = []
     for row in pending:
-        field = _EXCLUSIVE_FIELDS.get(row.task_type)
+        field = fields.get(row.task_type)
         values.append(_exclusive_value(row.payload, field) if field is not None else None)
 
     # 命中的活跃行按 id 一次取回; 逐个 session.get 会让复用型的大批入队退化成逐行查询.
@@ -324,7 +335,7 @@ class TasksRepoMixin(RepositoryMixinBase):
                 seen_keys.add(key)
                 pending.append(_PendingTask(task_type, payload, priority, root_id))
                 keys.append(key)
-            children = await _insert_tasks(session, pending)
+            children = await _insert_tasks(session, pending, _FOLLOWUP_EXCLUSIVE_FIELDS)
             links: list[dict[str, object]] = []
             for child, key in zip(children, keys, strict=True):
                 assert child.id is not None

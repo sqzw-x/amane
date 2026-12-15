@@ -1185,6 +1185,51 @@ class TestRefreshHandler:
         scrapes = [f for f in (result.followups or []) if f.task_type == TaskType.SCRAPE]
         assert len(scrapes) == n
 
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_pending_scan_dedupes_scrape_per_media_file(self, repo: Repository, tmp_path: Path) -> None:
+        """连续 pending 扫描按 media_file_id 复用 QUEUED / RUNNING 的 SCRAPE; 不同文件与新文件照常."""
+        (tmp_path / "one").mkdir()
+        (tmp_path / "two").mkdir()
+        (tmp_path / "one" / "MIDV-123.mp4").write_bytes(b"\x00" * 100)
+        (tmp_path / "two" / "MIDV-123.mp4").write_bytes(b"\x00" * 100)
+        handler = RefreshHandler(repo=repo)
+
+        async def scan(expected: int) -> list[Task]:
+            result = await handler.handle(RefreshPayload(library_id=1, path=str(tmp_path)))
+            assert result.success is True
+            assert result.result is not None
+            assert result.result.scrape == expected
+            parent = await repo.create_task(TaskType.REFRESH, {"library_id": 1}, priority=10)
+            assert parent.id is not None
+            claimed = await repo.claim_next_task()
+            assert claimed is not None and claimed.id == parent.id
+            followups = [(f.key, f.task_type, f.payload, f.priority) for f in (result.followups or [])]
+            return await repo.complete_task_with_followups(parent.id, result.as_dict(), followups)
+
+        first = await scan(2)
+        first_ids = sorted(task.id for task in first if task.id is not None)
+        assert len(first_ids) == 2 and len(set(first_ids)) == 2
+        assert {task.payload["number"] for task in first} == {"MIDV-123"}
+        assert len({task.payload["media_file_id"] for task in first}) == 2
+
+        running = await repo.claim_next_task()
+        assert running is not None and running.type == TaskType.SCRAPE and running.id is not None
+        running_id = running.id
+
+        second = await scan(2)
+        assert sorted(task.id for task in second if task.id is not None) == first_ids
+        assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 2
+        running_task = await repo.get_task(running_id)
+        assert running_task is not None and running_task.status == TaskStatus.RUNNING
+
+        (tmp_path / "one" / "SSIS-456.mp4").write_bytes(b"\x00" * 100)
+        third = await scan(3)
+        third_ids = sorted(task.id for task in third if task.id is not None)
+        assert len(third_ids) == 3
+        assert set(first_ids) < set(third_ids)
+        assert sorted(task.payload["number"] for task in third) == ["MIDV-123", "MIDV-123", "SSIS-456"]
+        assert await repo.count_tasks(task_types=[TaskType.SCRAPE]) == 3
+
 
 class _StillsCrawler:
     """按站点给出固定剧照; ``error`` 非空时该站以该失败上报."""

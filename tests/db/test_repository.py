@@ -1986,6 +1986,7 @@ class TestTaskRepo:
             (TaskType.ACTOR_SCRAPE, {"actor_id": 3}, {"actor_id": 3, "use_cache": []}, True),
             (TaskType.ACTOR_SCRAPE, {"actor_id": 3}, {"actor_id": 4}, False),
             (TaskType.SCRAPE, {"number": "A"}, {"number": "A"}, False),
+            (TaskType.SCRAPE, {"media_file_id": 3}, {"media_file_id": 3}, False),
             (TaskType.ORGANIZE, {}, {"library_id": 1}, False),
             (TaskType.ORGANIZE, {"library_id": "1"}, {"library_id": "1"}, False),
         ],
