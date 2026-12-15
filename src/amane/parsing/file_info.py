@@ -828,7 +828,10 @@ def _detect_cd(basename: str) -> int | None:
         if not _is_cd_modifier(m[1]):
             break
         without_modifiers = without_modifiers[: m.start()]
-    if m := re.search(r"-([1-9])$", without_modifiers):
+    # 日期尾段的末段可以是单数字, 剥掉尾标后也不能当作分集.
+    if (m := re.search(r"-([1-9])$", without_modifiers)) and not re.search(
+        r"\d{4}[-_.]\d{1,2}[-_.]\d{1,2}$", without_modifiers
+    ):
         return int(m[1])
     return None
 
