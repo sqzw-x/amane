@@ -45,6 +45,33 @@ class TestMetadata:
         with pytest.raises(IntegrityError):
             session.commit()
 
+    @pytest.mark.parametrize(
+        ("selected", "expected"),
+        [
+            pytest.param(["/api/resources/b"], ["/api/resources/b"], id="explicit"),
+            pytest.param([], [], id="explicitly-none"),
+            pytest.param(None, ["d/1", "/api/resources/a"], id="unset-falls-back"),
+        ],
+    )
+    def test_extrafanart_selected_overrides_sources(self, selected, expected):
+        """精选列有值时只展示精选; 未设置 (None) 才回落到站点首桶 + 本地桶."""
+        meta = Metadata(
+            number="SSNI-520",
+            extrafanart_urls={"dmm": ["d/1"], "upload": ["/api/resources/a"]},
+            extrafanart_selected=selected,
+        )
+
+        assert meta.extrafanart == expected
+
+    def test_extrafanart_appends_upload_bucket(self):
+        """本地上传的剧照不在首个站点桶里, 详情展示要把它接在站点桶之后."""
+        meta = Metadata(
+            number="SSNI-520",
+            extrafanart_urls={"dmm": ["d/1"], "javdb": ["j/1"], "upload": ["/api/resources/a", "/api/resources/b"]},
+        )
+
+        assert meta.extrafanart == ["d/1", "/api/resources/a", "/api/resources/b"]
+
 
 class TestMediaFileHasSubtitle:
     """`MediaFile.has_subtitle` 是实例专属属性: 类属性上的比较与真值判断必须报错.
