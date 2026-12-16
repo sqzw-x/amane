@@ -9982,6 +9982,7 @@
                   "javbus"
                 ],
                 "censored": [
+                  "mgstage",
                   "dmm",
                   "javdb",
                   "javbus",
@@ -10022,8 +10023,7 @@
                 ],
                 "western": [
                   "theporndb",
-                  "javdb",
-                  "freejavbt"
+                  "data18"
                 ]
               },
               "field_priority": {},
@@ -10046,6 +10046,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10058,6 +10059,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10070,6 +10072,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10082,6 +10085,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10094,6 +10098,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10106,6 +10111,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10118,6 +10124,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10130,9 +10137,23 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
+                  "use_proxy": true
+                },
+                "data18": {
+                  "cookie": {},
+                  "languages": [
+                    "zh",
+                    "ja",
+                    "en"
+                  ],
+                  "merge_variant_stills": false,
+                  "official_routes": {},
+                  "rate_limit": 2.0,
+                  "use_browser": "always",
                   "use_proxy": true
                 },
                 "dmm": {
@@ -10142,6 +10163,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10154,6 +10176,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10166,6 +10189,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10178,6 +10202,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10190,6 +10215,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10202,6 +10228,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10214,6 +10241,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10226,6 +10254,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10238,6 +10267,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10250,6 +10280,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10262,6 +10293,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10274,6 +10306,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10286,6 +10319,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10298,6 +10332,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10310,6 +10345,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10322,6 +10358,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10334,6 +10371,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10346,6 +10384,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10358,6 +10397,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10370,6 +10410,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10382,6 +10423,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10394,6 +10436,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10406,6 +10449,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10418,6 +10462,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10430,6 +10475,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10442,6 +10488,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10454,6 +10501,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -10466,6 +10514,7 @@
                     "ja",
                     "en"
                   ],
+                  "merge_variant_stills": false,
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
@@ -15458,6 +15507,7 @@
                   "c0930",
                   "caribbeancom",
                   "dahlia",
+                  "data18",
                   "dmm",
                   "faleno",
                   "fc2",
@@ -15508,6 +15558,7 @@
                   "c0930",
                   "caribbeancom",
                   "dahlia",
+                  "data18",
                   "dmm",
                   "faleno",
                   "fc2",
@@ -15558,6 +15609,7 @@
                   "c0930",
                   "caribbeancom",
                   "dahlia",
+                  "data18",
                   "dmm",
                   "faleno",
                   "fc2",
@@ -16161,6 +16213,14 @@
             "title": "Cookie",
             "default": {}
           },
+          "merge_variant_stills": {
+            "type": "boolean",
+            "title": "Merge Variant Stills",
+            "default": false,
+            "x-visible-keys": [
+              "dmm"
+            ]
+          },
           "api_token": {
             "anyOf": [
               {
@@ -16231,6 +16291,7 @@
           "c0930",
           "caribbeancom",
           "dahlia",
+          "data18",
           "dmm",
           "faleno",
           "fc2",
