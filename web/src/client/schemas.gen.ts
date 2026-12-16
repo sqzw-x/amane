@@ -3280,6 +3280,7 @@ export const HotSettingsSchema = {
                         'javbus'
                     ],
                     censored: [
+                        'mgstage',
                         'dmm',
                         'javdb',
                         'javbus',
@@ -3320,8 +3321,7 @@ export const HotSettingsSchema = {
                     ],
                     western: [
                         'theporndb',
-                        'javdb',
-                        'freejavbt'
+                        'data18'
                     ]
                 },
                 field_priority: {},
@@ -3431,6 +3431,18 @@ export const HotSettingsSchema = {
                         official_routes: {},
                         rate_limit: 2,
                         use_browser: 'auto',
+                        use_proxy: true
+                    },
+                    data18: {
+                        cookie: {},
+                        languages: [
+                            'zh',
+                            'ja',
+                            'en'
+                        ],
+                        official_routes: {},
+                        rate_limit: 2,
+                        use_browser: 'always',
                         use_proxy: true
                     },
                     dmm: {
@@ -8854,6 +8866,7 @@ export const ScrapingConfigSchema = {
                         'c0930',
                         'caribbeancom',
                         'dahlia',
+                        'data18',
                         'dmm',
                         'faleno',
                         'fc2',
@@ -8904,6 +8917,7 @@ export const ScrapingConfigSchema = {
                         'c0930',
                         'caribbeancom',
                         'dahlia',
+                        'data18',
                         'dmm',
                         'faleno',
                         'fc2',
@@ -8954,6 +8968,7 @@ export const ScrapingConfigSchema = {
                         'c0930',
                         'caribbeancom',
                         'dahlia',
+                        'data18',
                         'dmm',
                         'faleno',
                         'fc2',
@@ -9641,6 +9656,7 @@ export const SiteNameSchema = {
         'c0930',
         'caribbeancom',
         'dahlia',
+        'data18',
         'dmm',
         'faleno',
         'fc2',

@@ -9982,6 +9982,7 @@
                   "javbus"
                 ],
                 "censored": [
+                  "mgstage",
                   "dmm",
                   "javdb",
                   "javbus",
@@ -10022,8 +10023,7 @@
                 ],
                 "western": [
                   "theporndb",
-                  "javdb",
-                  "freejavbt"
+                  "data18"
                 ]
               },
               "field_priority": {},
@@ -10133,6 +10133,18 @@
                   "official_routes": {},
                   "rate_limit": 2.0,
                   "use_browser": "auto",
+                  "use_proxy": true
+                },
+                "data18": {
+                  "cookie": {},
+                  "languages": [
+                    "zh",
+                    "ja",
+                    "en"
+                  ],
+                  "official_routes": {},
+                  "rate_limit": 2.0,
+                  "use_browser": "always",
                   "use_proxy": true
                 },
                 "dmm": {
@@ -15458,6 +15470,7 @@
                   "c0930",
                   "caribbeancom",
                   "dahlia",
+                  "data18",
                   "dmm",
                   "faleno",
                   "fc2",
@@ -15508,6 +15521,7 @@
                   "c0930",
                   "caribbeancom",
                   "dahlia",
+                  "data18",
                   "dmm",
                   "faleno",
                   "fc2",
@@ -15558,6 +15572,7 @@
                   "c0930",
                   "caribbeancom",
                   "dahlia",
+                  "data18",
                   "dmm",
                   "faleno",
                   "fc2",
@@ -16231,6 +16246,7 @@
           "c0930",
           "caribbeancom",
           "dahlia",
+          "data18",
           "dmm",
           "faleno",
           "fc2",
