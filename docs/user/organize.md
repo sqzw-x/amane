@@ -94,6 +94,7 @@
 | `{prefix}` | 番号前缀 | `MIDV` |
 | `{suffix}` | 番号去掉前缀后的剩余段 | `123` |
 | `{title}` | 标题 | `Title Here` |
+| `{original_title}` | 站点原始标题, 不受翻译影响; 取标题中选站点抓到的原文 | `日本語の題名` |
 | `{actor}` | 第一位演员 | `Actor1` |
 | `{actors}` | 全部演员, 逗号分隔 | `Actor1,Actor2` |
 | `{actress}` | 第一位女演员 | `Actress1` |

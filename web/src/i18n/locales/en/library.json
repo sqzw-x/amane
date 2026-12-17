@@ -158,6 +158,7 @@
       "prefix": "Catalog prefix. e.g. MIDV-123 → MIDV",
       "suffix": "Catalog number without the prefix. e.g. MIDV-123 → 123",
       "title": "Title",
+      "original_title": "Original title from the selected site; unaffected by translation",
       "actor": "First actor",
       "actors": "All actors, comma-separated",
       "actress": "First actress",
