@@ -110,10 +110,16 @@ private final class ProcessOutput {
         let handle = pipe.fileHandleForReading
         DispatchQueue.global(qos: .utility).async { [self] in
             while true {
-                let chunk = handle.availableData
-                if chunk.isEmpty { break }
-                FileHandle.standardOutput.write(chunk)
-                consume(chunk)
+                // 此循环在服务存活期间持续运行, 所在线程的自动释放池不会排空.
+                // availableData 返回的 Data 若留在池中会随每次读取累积, 因此逐轮释放.
+                let keepReading = autoreleasepool {
+                    let chunk = handle.availableData
+                    if chunk.isEmpty { return false }
+                    FileHandle.standardOutput.write(chunk)
+                    consume(chunk)
+                    return true
+                }
+                if !keepReading { break }
             }
             try? handle.close()
         }
