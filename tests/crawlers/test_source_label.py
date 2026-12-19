@@ -9,6 +9,7 @@ from amane.crawlers.sites.source_label import matches_source_number, split_sourc
 _SPLIT_CASES: list[tuple[str, tuple[str | None, str]]] = [
     ("caribbeancom_051318-665", ("caribbeancom", "051318-665")),
     ("caribbeancom051318-665", ("caribbeancom", "051318-665")),
+    ("caribbeancom-121723-001", ("caribbeancom", "121723-001")),
     ("_1pondo_050815_076", ("1pondo", "050815_076")),
     ("1pondo_050815_076", ("1pondo", "050815_076")),
     ("10musume_061126_01", ("10musume", "061126_01")),

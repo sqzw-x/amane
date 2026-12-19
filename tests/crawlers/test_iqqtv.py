@@ -120,3 +120,19 @@ async def test_scrape_rejects_broken_copies(title: str) -> None:
     client, _ = _client(f'<html><body><h1 class="h4 b">{title}</h1></body></html>')
 
     assert await IqqtvCrawler(client=client)._scrape("https://iqqbl.com/cn/player.php?uuid=u1&cat=19") is None
+
+
+_EXTRACT_NUMBER_CASES: list[tuple[str, str]] = [
+    ("标题 _1pondo_050815_076", "050815_076"),
+    ("标题 1pondo_050815_076", "050815_076"),
+    ("标题 10musume_061126_01", "061126_01"),
+    ("标题 pacopacomama_062320_320", "062320_320"),
+    ("标题 caribbeancom121723-001", "121723-001"),
+    ("标题 SOE-896", "SOE-896"),
+    ("标题 FC2-PPV-1234567", "FC2-1234567"),
+]
+
+
+@pytest.mark.parametrize(("title", "expected"), _EXTRACT_NUMBER_CASES)
+def test_extract_number_strips_source_label(title: str, expected: str) -> None:
+    assert IqqtvCrawler._extract_number(title) == expected

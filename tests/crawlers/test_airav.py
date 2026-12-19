@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from unittest.mock import AsyncMock
+from urllib.parse import quote
 
 import pytest
 
@@ -24,6 +25,11 @@ HIT_PAGE = """<html><body>
 <div class="oneVideo"><a href="/video?hid=99-22-03696"></a><h5>FC2-PPV-3061625 人生初拍攝。</h5></div>
 </body></html>"""
 EMPTY_PAGE = """<html><body><div class="no-result">0</div></body></html>"""
+PREFIX_HIT = "https://airav.io/video?hid=99-27-06494"
+PREFIX_HIT_PAGE = """<html><body>
+<div class="oneVideo"><a href="/video?hid=99-27-06494"></a><h5>caribbeancom121723-001 标题</h5></div>
+</body></html>"""
+WRONG_LABEL_PAGE = PREFIX_HIT_PAGE.replace("caribbeancom121723-001", "1pondo_121723-001")
 
 Route = Callable[[str], str]
 
@@ -49,31 +55,62 @@ def _fake_web(routes: dict[str, Route]) -> AsyncMock:
     return web
 
 
-SEARCH_CASES: list[tuple[str, dict[str, Route], str | None, int]] = [
+SEARCH_CASES: list[tuple[str, dict[str, Route], str | None, list[str]]] = [
     # 管线产出的形态: 首个检索词换成站内写法, 一次请求命中
-    ("FC2-3061625", {"kw=FC2-PPV-3061625": _ok(HIT_PAGE)}, HIT, 1),
+    ("FC2-3061625", {"kw=FC2-PPV-3061625": _ok(HIT_PAGE)}, HIT, ["FC2-PPV-3061625"]),
     # 入参已是站内写法: 形态重复, 不重发同一检索词 (该形态在站内也没有)
-    ("FC2-PPV-3061625", {"kw=FC2-PPV-3061625": _ok(EMPTY_PAGE)}, None, 1),
+    ("FC2-PPV-3061625", {"kw=FC2-PPV-3061625": _ok(EMPTY_PAGE)}, None, ["FC2-PPV-3061625"]),
     # 站内写法落空后退回原样写法
-    ("FC2-3061625", {"kw=FC2-PPV-3061625": _ok(EMPTY_PAGE), "kw=FC2-3061625": _ok(HIT_PAGE)}, HIT, 2),
+    (
+        "FC2-3061625",
+        {"kw=FC2-PPV-3061625": _ok(EMPTY_PAGE), "kw=FC2-3061625": _ok(HIT_PAGE)},
+        HIT,
+        ["FC2-PPV-3061625", "FC2-3061625"],
+    ),
     # 非 FC2 番号只用原样写法
-    ("SSIS-497", {"kw=SSIS-497": _ok(EMPTY_PAGE)}, None, 1),
+    ("SSIS-497", {"kw=SSIS-497": _ok(EMPTY_PAGE)}, None, ["SSIS-497"]),
     # 站内只有相近番号: 不取首条
     (
         "FC2-3061625",
         {"kw=FC2-PPV-3061625": _ok(HIT_PAGE.replace("3061625", "3061620")), "kw=FC2-3061625": _ok(EMPTY_PAGE)},
         None,
-        2,
+        ["FC2-PPV-3061625", "FC2-3061625"],
     ),
+    # 入参自带来源名: 原样检索词命中后不再多发请求
+    (
+        "caribbeancom121723-001",
+        {"kw=caribbeancom121723-001": _ok(PREFIX_HIT_PAGE)},
+        PREFIX_HIT,
+        ["caribbeancom121723-001"],
+    ),
+    # 原样检索词为空时改用剥除来源名后的番号
+    (
+        "caribbeancom_121723-001",
+        {"kw=caribbeancom_121723-001": _ok(EMPTY_PAGE), "kw=121723-001": _ok(PREFIX_HIT_PAGE)},
+        PREFIX_HIT,
+        ["caribbeancom_121723-001", "121723-001"],
+    ),
+    # 裸番号匹配带来源名的候选; 入参带来源名时候选来源名不同不能命中
+    ("121723-001", {"kw=121723-001": _ok(PREFIX_HIT_PAGE)}, PREFIX_HIT, ["121723-001"]),
+    (
+        "caribbeancom121723-001",
+        {"kw=caribbeancom121723-001": _ok(WRONG_LABEL_PAGE), "kw=121723-001": _ok(WRONG_LABEL_PAGE)},
+        None,
+        ["caribbeancom121723-001", "121723-001"],
+    ),
+    # 不可识别的来源名不改写检索词
+    ("HEYZO-3607", {"kw=HEYZO-3607": _ok(EMPTY_PAGE)}, None, ["HEYZO-3607"]),
 ]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("query", "routes", "expected_url", "expected_calls"), SEARCH_CASES)
+@pytest.mark.parametrize(("query", "routes", "expected_url", "expected_terms"), SEARCH_CASES)
 async def test_search_uses_site_spelling(
-    query: str, routes: dict[str, Route], expected_url: str | None, expected_calls: int
+    query: str, routes: dict[str, Route], expected_url: str | None, expected_terms: list[str]
 ) -> None:
     web = _fake_web(routes)
     crawler = AiravCrawler(client=http_client(web))
     assert await crawler._search(SearchQuery(query)) == expected_url
-    assert web.get_text.await_count == expected_calls
+    assert [call.args[0] for call in web.get_text.await_args_list] == [
+        f"https://airav.io/search_result?kw={quote(term)}" for term in expected_terms
+    ]
