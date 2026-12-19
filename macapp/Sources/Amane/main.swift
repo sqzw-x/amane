@@ -100,6 +100,9 @@ private final class ProcessOutput {
     private var pending = Data()
     private var lines: [String] = []
     private let limit = 40
+    /// 失败原因只用于诊断, 超长未换行内容保留头尾即可; 避免 pending 无界增长.
+    private let pendingLimit = 64 * 1024
+    private let readingFinished = DispatchGroup()
 
     func attach(to proc: Process) {
         proc.standardOutput = pipe
@@ -108,7 +111,9 @@ private final class ProcessOutput {
 
     func startReading() {
         let handle = pipe.fileHandleForReading
+        readingFinished.enter()
         DispatchQueue.global(qos: .utility).async { [self] in
+            defer { readingFinished.leave() }
             while true {
                 // 此循环在服务存活期间持续运行, 所在线程的自动释放池不会排空.
                 // availableData 返回的 Data 若留在池中会随每次读取累积, 因此逐轮释放.
@@ -125,6 +130,11 @@ private final class ProcessOutput {
         }
     }
 
+    /// 等待读取线程消费完剩余输出; 超时返回以免被后代进程继承的写端永久阻塞.
+    func waitUntilReadingFinished(timeout: DispatchTimeInterval = .seconds(1)) {
+        _ = readingFinished.wait(timeout: .now() + timeout)
+    }
+
     /// 关闭本进程持有的写端: 服务退出后读取线程才能读到 EOF, 否则每次重启残留一个线程.
     func closeParentWriteEnd() {
         try? pipe.fileHandleForWriting.close()
@@ -134,7 +144,9 @@ private final class ProcessOutput {
     func failureReason() -> String? {
         lock.lock()
         defer { lock.unlock() }
-        let trimmed = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let unfinished = String(decoding: pending, as: UTF8.self)
+        let trimmed = (lines + [unfinished])
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return trimmed.last { $0.contains("ERROR") } ?? trimmed.last
     }
 
@@ -148,6 +160,10 @@ private final class ProcessOutput {
         }
         lines.append(contentsOf: complete)
         if lines.count > limit { lines.removeFirst(lines.count - limit) }
+        if pending.count > pendingLimit {
+            let keep = pendingLimit / 2
+            pending = Data(pending.prefix(keep) + pending.suffix(keep))
+        }
         lock.unlock()
     }
 }
@@ -212,6 +228,8 @@ final class Launcher: NSObject, NSApplicationDelegate {
             proc.waitUntilExit()
             setPython(nil)
             if isStopping { return }
+            // waitUntilExit 只等待子进程退出; 管道尾行仍可能留在读取线程中.
+            output.waitUntilReadingFinished()
             switch proc.terminationStatus {
             case 0, 130, 143: return
             case ServerExit.restart: continue
