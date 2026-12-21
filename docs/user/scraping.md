@@ -99,7 +99,7 @@
 | javdb | javdb.com | 全部七种类型 | :material-check: | 中文标题, 不提供剧情; 无码影片需要登录 Cookie, 见 [站点登录](network.md#credentials) |
 | javbus | javbus.com | 有码、无码、素人 | | 不提供剧情; 欧美目录不可用 |
 | official | Will / Outvision 等制作商官网 | 有码 | | 按番号前缀匹配制作商官网, 匹配不到时不发出请求; 提供剧情、导演与剧照; 可在站点配置的「制作商路由」中按前缀指定 |
-| avsox | avsox.click | 无码 | | 无码专站 |
+| avsox | avsox.shop | 无码 | | 无码专站 |
 | h4610 | h4610.com | 无码 | | 同模板三站 (h4610、c0930、h0930) 各自编号, 同一站内 id 在三站是不同影片 |
 | heyzo | heyzo.com | 无码 | | 自营无码厂牌; 预告片是 HLS; 不提供时长与竖版海报, 提供公开剧照 |
 | c0930 | c0930.com | 无码 | | 同上 |
