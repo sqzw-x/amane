@@ -98,7 +98,7 @@ class AvsoxMovie(ResponseModel):
 class AvsoxCrawler(Crawler):
     @classmethod
     def profile(cls) -> CrawlerProfile:
-        return CrawlerProfile(name=SiteName.AVSOX, base_url="https://avsox.click")
+        return CrawlerProfile(name=SiteName.AVSOX, base_url="https://avsox.shop")
 
     def _lang(self, options: FetchOptions | None) -> str:
         language = options.language if options else None
