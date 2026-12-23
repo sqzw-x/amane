@@ -538,7 +538,10 @@ class TestWatcherService:
         await service._on_file_deleted(test_file)  # 不应抛出
 
     @pytest.mark.asyncio(loop_scope="function")
-    async def test_delete_under_removes_prefix_only(self, service, repo: Repository, tmp_path: Path):
+    async def test_delete_under_removes_prefix_only(
+        self, service, repo: Repository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """前缀只删该库命中目录的行; 不得把整库读成 ORM 对象 (连接池被占满的来源)."""
         lib = await repo.create_library(name="t", path=str(tmp_path), automation=LibraryAutomation.WATCH)
         other = await repo.create_library(name="o", path=str(tmp_path / "other"), automation=LibraryAutomation.WATCH)
         assert lib.id is not None
@@ -550,6 +553,11 @@ class TestWatcherService:
         await repo.create_media_file(library_id=lib.id, path=str(video))
         await repo.create_media_file(library_id=lib.id, path=str(sibling))
         await repo.create_media_file(library_id=other.id, path=str(other_video))
+
+        async def forbidden(*_args: object, **_kwargs: object) -> list[object]:
+            raise AssertionError("prefix delete used the full-library list")
+
+        monkeypatch.setattr(repo, "list_media_files", forbidden)
         await service._delete_under(lib.id, nested)
         assert await repo.get_media_file_by_path(str(video)) is None
         assert await repo.get_media_file_by_path(str(sibling)) is not None

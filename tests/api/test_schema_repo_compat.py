@@ -332,6 +332,7 @@ _DISCIPLINE = [
             "has_subtitle_in_name",
             "has_external_subtitle",
             "definition",
+            "path_key",
         },
     ),
     (LibraryUpdateRequest, LibraryUpdates, Library, {"id"}),

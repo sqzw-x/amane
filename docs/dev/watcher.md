@@ -35,7 +35,7 @@ native Observer 启动失败 (如 inotify 配额) 只停掉 FileWatcher, 已登�
 | 文件 create | `LibraryScan.classify` 为媒体则 `register_media_file` (已存在则跳过) |
 | 目录 create | 防抖后对该子树 `scan_library` (只扫事件路径, 不是整库 REFRESH); `recursive=false` 的库只接受库根上的目录事件 |
 | 文件 delete | 按本地路径删索引 |
-| 目录 delete | 按路径前缀删该库索引, 不遍历磁盘 |
+| 目录 delete | 按路径前缀 (`path_key`) 删该库索引, 不遍历磁盘 |
 | 文件 rename | 更新路径; 源不在索引则按目标登记; 跨库则删源索引并在目标库登记 |
 | 目录 rename | 前缀改写索引路径; 移出库当删除, 移入库与目录 create 同一批防抖后再扫; 跨库按目标库规则重新分类 |
 

@@ -14,6 +14,7 @@ from sqlmodel import select
 from amane.db.engine import STATS_ANALYSIS_LIMIT
 from amane.db.models import Metadata, has_subtitle_predicate
 from amane.db.repo_types import _metadata_linked_file_exists
+from amane.db.repos.media import _media_files_under_statement
 from tests.schema_template import copy_schema
 
 _LIST_METADATA = "SELECT * FROM metadata ORDER BY created_at DESC, id ASC LIMIT 30"
@@ -83,8 +84,8 @@ def test_subtitle_filter_after_analyzing_unlinked_files(conn: sqlite3.Connection
         "VALUES (1, 'test', '/media', 1, '[]', '{number}.{ext}')"
     )
     conn.execute(
-        "INSERT INTO media_files (id, path, status, library_id, has_external_subtitle, created_at, updated_at) "
-        "SELECT id, number || '.mp4', 'PENDING', 1, id % 2, created_at, updated_at FROM metadata"
+        "INSERT INTO media_files (id, path, path_key, status, library_id, has_external_subtitle, created_at, updated_at) "
+        "SELECT id, number || '.mp4', number || '.mp4', 'PENDING', 1, id % 2, created_at, updated_at FROM metadata"
     )
     conn.execute("ANALYZE media_files")
     stmt = select(func.count()).select_from(Metadata).where(_metadata_linked_file_exists(has_subtitle_predicate()))
@@ -96,3 +97,27 @@ def test_subtitle_filter_after_analyzing_unlinked_files(conn: sqlite3.Connection
     # 扫描后建立关联, 直至下次启动仍使用全部文件未关联时的统计.
     conn.execute("UPDATE media_files SET metadata_id = id WHERE id <= 100")
     assert conn.execute(sql).fetchone() == (50,)
+
+
+def test_media_files_under_plan_uses_path_key_index(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "INSERT INTO libraries (id, name, path, recursive, patterns, video_template) "
+        "VALUES (1, 'test', '/media', 1, '[]', '{number}.{ext}')"
+    )
+    # 一半在 show, 一半在 namesake show2; 前缀边界要靠 WHERE 而不是 Python 过滤.
+    conn.execute(
+        "INSERT INTO media_files (path, path_key, status, library_id, has_external_subtitle, created_at, updated_at) "
+        "SELECT CASE WHEN id % 2 THEN '/media/show/' || number || '.mp4' "
+        "ELSE '/media/show2/' || number || '.mp4' END, "
+        "CASE WHEN id % 2 THEN '/media/show/' || number || '.mp4' "
+        "ELSE '/media/show2/' || number || '.mp4' END, "
+        "'PENDING', 1, 0, created_at, updated_at FROM metadata"
+    )
+    conn.execute("ANALYZE media_files")
+
+    stmt = _media_files_under_statement(1, "/media/show")
+    sql = str(stmt.compile(dialect=dialect(), compile_kwargs={"literal_binds": True}))
+    plan = " | ".join(str(row[3]) for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}"))
+
+    assert "ix_media_files_path_key" in plan, plan
+    assert "SCAN media_files" not in plan, plan
