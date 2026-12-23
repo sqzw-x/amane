@@ -29,6 +29,21 @@ def _apply_path_phase(media: MediaFile) -> None:
     media.path_key = path_key(media.path)
 
 
+def _media_files_under_statement(library_id: int, root: str) -> SelectOfScalar[MediaFile]:
+    """构造 path 为 root 自身或其后代的候选查询; root 须为绝对路径, 与 Library.path 同源."""
+    root_key = path_key(root)
+    prefix = root_key if root_key.endswith(os.sep) else root_key + os.sep
+    # 前缀末字是分隔符 (ASCII), 加一即得到开区间上界; 用范围让 path_key 索引可用.
+    upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+    return select(MediaFile).where(
+        col(MediaFile.library_id) == library_id,
+        or_(
+            col(MediaFile.path_key) == root_key,
+            and_(col(MediaFile.path_key) >= prefix, col(MediaFile.path_key) < upper),
+        ),
+    )
+
+
 def file_phase_of(media: MediaFile) -> FilePhase:
     """从已落库列组装, 不再解析 path. 中字取文件名标记与同目录字幕的并集."""
     return FilePhase(
@@ -56,7 +71,7 @@ class MediaRepoMixin(RepositoryMixinBase):
         if path is not None:
             updates["path"] = nfc_path(path)
         async with self._write_session() as session:
-            media = MediaFile(library_id=library_id, **updates)
+            media = MediaFile(library_id=library_id, path_key=path_key(path) if path is not None else "", **updates)
             _apply_path_phase(media)
             session.add(media)
             await session.commit()
@@ -162,22 +177,12 @@ class MediaRepoMixin(RepositoryMixinBase):
             return list(result.all())
 
     async def list_media_files_under(self, library_id: int, root: str) -> list[MediaFile]:
-        """返回 path 为 root 自身或其后代的该库媒体行; root 不必仍在磁盘上.
+        """返回 path 为 root 自身或其后代的该库媒体行; root 须为绝对路径, 不必仍在磁盘上.
 
         用持久化的 path_key 做 SQL 前缀匹配 (按路径段), 不为每次删除把整库读成 ORM 对象.
         SQL 只做候选筛选; 最终按 path_is_under 复核, 保持它与 ``Path`` 的边界语义一致.
         """
-        root_key = path_key(root)
-        prefix = root_key if root_key.endswith(os.sep) else root_key + os.sep
-        # 前缀末字是分隔符 (ASCII), 加一即得到开区间上界; 用范围让 path_key 索引可用.
-        upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
-        stmt = select(MediaFile).where(
-            col(MediaFile.library_id) == library_id,
-            or_(
-                col(MediaFile.path_key) == root_key,
-                and_(col(MediaFile.path_key) >= prefix, col(MediaFile.path_key) < upper),
-            ),
-        )
+        stmt = _media_files_under_statement(library_id, root)
         async with self._session() as session:
             result = await session.exec(stmt)
             candidates = list(result.all())

@@ -13,6 +13,7 @@ from amane.library.cloud_path import normalize_cloud_path
 from amane.scheduler.clouddrive import CloudDriveChange, CloudDriveRoute, match_route
 from amane.scheduler.service import WatcherService
 from amane.scheduler.watcher import FileWatcher
+from amane.utils.path import path_key
 
 
 class TestMatchRoute:
@@ -215,6 +216,50 @@ class TestCloudDriveIngest:
         assert moved is not None
         assert moved.library_id == lib.id
         assert moved.size == size
+        await service.stop()
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_dir_rename_rewrites_prefix_via_path_key(
+        self, service: WatcherService, repo: Repository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        src_root = tmp_path / "show"
+        dest_root = tmp_path / "show2"
+        src_root.mkdir()
+        dest_root.mkdir()
+        src = src_root / "a.mp4"
+        dest = dest_root / "a.mp4"
+        src.write_bytes(b"x" * 32)
+        dest.write_bytes(b"x" * 32)
+        lib = await repo.create_library(
+            name="cd",
+            path=str(tmp_path),
+            ingest=LibraryIngest.CLOUDDRIVE,
+            cloud_path="/115open/lib",
+            automation=LibraryAutomation.WATCH,
+        )
+        assert lib.id is not None
+        await repo.create_media_file(library_id=lib.id, path=str(src), size=32)
+        await service.start()
+
+        async def forbidden(*_args: object, **_kwargs: object) -> list[object]:
+            raise AssertionError("prefix rename used the full-library list")
+
+        monkeypatch.setattr(repo, "list_media_files", forbidden)
+        await service.ingest_clouddrive(
+            [
+                CloudDriveChange(
+                    action="rename",
+                    is_dir=True,
+                    source_file="/115open/lib/show",
+                    destination_file="/115open/lib/show2",
+                )
+            ]
+        )
+        assert await repo.get_media_file_by_path(str(src)) is None
+        moved = await repo.get_media_file_by_path(str(dest))
+        assert moved is not None
+        assert moved.path_key == path_key(str(dest))
+        assert [media.id for media in await repo.list_media_files_under(lib.id, str(dest_root))] == [moved.id]
         await service.stop()
 
     @pytest.mark.asyncio(loop_scope="function")
