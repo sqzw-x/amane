@@ -1,4 +1,5 @@
 import asyncio
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, get_type_hints
@@ -41,7 +42,7 @@ from amane.db.repos.metadata import _merge_raw_snapshots
 from amane.enums import ActorField, ActorGender, LibraryAutomation, MetadataField
 from amane.organize.path_templates import VIDEO_TEMPLATE_DEFAULT
 from amane.parsing import ContentType, Mosaic
-from amane.utils.path import resolved_path
+from amane.utils.path import path_is_under, path_key, resolved_path
 from tests.helpers import assert_exhaustive_enum, finish_task
 
 if TYPE_CHECKING:
@@ -140,6 +141,50 @@ class TestMediaFileRepo:
         assert {f.id for f in valid} == {created.id}
         invalid = await repo.get_invalid([nfd], library_id=1)
         assert all(f.id != created.id for f in invalid)
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_path_key_follows_path_writes(self, repo: Repository):
+        """path_key 是 path 的派生列: 创建/更新/改路径都要同步, NFD 也按 NFC 算."""
+        nfd = "/video/\u3057\u3099.mp4"
+        media = await repo.create_media_file(library_id=1, path=nfd)
+        assert media.id is not None
+        assert media.path_key == path_key(media.path)
+        updated = await repo.update_media_file(media.id, path="/video/other/../new.mp4")
+        assert updated is not None
+        assert updated.path_key == path_key(updated.path)
+        write = await repo.update_media_file_path(media.id, "/video/again.mp4")
+        assert write.updated is not None
+        assert write.updated.path_key == path_key(write.updated.path)
+
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_media_files_under_prefix_semantics(self, repo: Repository):
+        """前缀按路径段匹配: root 自身与子孙命中, show2/showcase 与其它库不命中."""
+        show = [
+            await repo.create_media_file(library_id=1, path=p)
+            for p in ("/video/show", "/video/show/a.mp4", "/video/show/sub/b.mp4", "/video/show/../show2/c.mp4")
+        ]
+        for p in ("/video/show2/d.mp4", "/video/showcase/e.mp4", "/video/other/f.mp4"):
+            await repo.create_media_file(library_id=1, path=p)
+        await repo.create_media_file(library_id=2, path="/video/show/other-lib.mp4")
+
+        found = await repo.list_media_files_under(1, "/video/show")
+        assert {m.id for m in found if m.id is not None} == {
+            m.id for m in (show[0], show[1], show[2]) if m.id is not None
+        }
+        # 尾斜杠、NFD 写法与父级 ``..`` 都走同一套 path_key 归一.
+        assert len(await repo.list_media_files_under(1, "/video/show/")) == 3
+        assert len(await repo.list_media_files_under(1, "/video/./show")) == 3
+        show2 = await repo.list_media_files_under(1, "/video/show2")
+        assert {m.id for m in show2} == {show[3].id, 5}
+        assert await repo.list_media_files_under(1, "/video/nonexistent") == []
+
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX Path 对双斜杠有特殊语义")
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_list_media_files_under_path_is_under_boundary(self, repo: Repository):
+        """SQL path_key 前缀是 path_is_under 的超集; 双斜杠路径不能误命中."""
+        media = await repo.create_media_file(library_id=1, path="//video/show.mp4")
+        assert path_is_under(media.path, "/") is False
+        assert await repo.list_media_files_under(1, "/") == []
 
     @pytest.mark.asyncio(loop_scope="function")
     async def test_update_status(self, repo: Repository):

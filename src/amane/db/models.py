@@ -188,6 +188,8 @@ class MediaFile(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     # 库内身份为 NFC. 写入与按路径查找只经 Repository (`nfc_path`).
     path: str = Field(unique=True, nullable=False, index=True)
+    #: path 的归一化比较键 (NFC / normcase / normpath), 随 path 写入; 只供 watcher 前缀查询.
+    path_key: str = Field(default="", index=True)
     oshash: str | None = None
     size: int | None = None
     duration: float | None = None

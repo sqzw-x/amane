@@ -83,8 +83,8 @@ def test_subtitle_filter_after_analyzing_unlinked_files(conn: sqlite3.Connection
         "VALUES (1, 'test', '/media', 1, '[]', '{number}.{ext}')"
     )
     conn.execute(
-        "INSERT INTO media_files (id, path, status, library_id, has_external_subtitle, created_at, updated_at) "
-        "SELECT id, number || '.mp4', 'PENDING', 1, id % 2, created_at, updated_at FROM metadata"
+        "INSERT INTO media_files (id, path, path_key, status, library_id, has_external_subtitle, created_at, updated_at) "
+        "SELECT id, number || '.mp4', number || '.mp4', 'PENDING', 1, id % 2, created_at, updated_at FROM metadata"
     )
     conn.execute("ANALYZE media_files")
     stmt = select(func.count()).select_from(Metadata).where(_metadata_linked_file_exists(has_subtitle_predicate()))
