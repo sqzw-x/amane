@@ -9,6 +9,7 @@ from ..db.models import FacetKind, TaskType
 from ..db.repo_types import ActorPersonFields, WriteMode
 from ..enums import ActorField
 from ..handlers.models import ActorScrapePayload, CacheKind
+from ..utils.collections import unique_ids
 from ..utils.dates import normalize_calendar_date
 from .tools import TOOL_OK, AgentDeps, unknown_field_error
 
@@ -188,21 +189,24 @@ def build_actor_ops_capability() -> Capability[AgentDeps]:
     async def enqueue_actor_scrape(
         ctx: RunContext[AgentDeps], actor_ids: list[int], use_cache: set[CacheKind] | None = None
     ) -> dict[str, Any]:
-        """Enqueue ACTOR_SCRAPE tasks for actor ids."""
+        """Enqueue ACTOR_SCRAPE tasks for actor ids.
+
+        Returns task_ids in request order; skipped counts duplicate ids and missing counts ids that do not exist.
+        """
         cache_kinds = use_cache if use_cache is not None else {CacheKind.metadata, CacheKind.trans}
         if not actor_ids:
             return {"error": "actor_ids 为空"}
-        submitted = 0
-        missing = 0
-        for actor_id in actor_ids:
-            actor = await ctx.deps.repo.get_actor(actor_id)
-            if actor is None:
-                missing += 1
-                continue
-            await ctx.deps.repo.create_task(
-                task_type=TaskType.ACTOR_SCRAPE, payload=ActorScrapePayload(actor_id=actor_id, use_cache=cache_kinds)
-            )
-            submitted += 1
-        return {"submitted": submitted, "missing": missing}
+        ids = unique_ids(actor_ids)
+        skipped = len(actor_ids) - len(ids)
+        known_actor_ids = await ctx.deps.repo.get_actor_names(ids)
+        missing = len(ids) - len(known_actor_ids)
+        payloads = [
+            ActorScrapePayload(actor_id=actor_id, use_cache=cache_kinds)
+            for actor_id in ids
+            if actor_id in known_actor_ids
+        ]
+        tasks = await ctx.deps.repo.create_tasks(TaskType.ACTOR_SCRAPE, payloads)
+        task_ids = [task.id for task in tasks if task.id is not None]
+        return {"submitted": len(task_ids), "missing": missing, "skipped": skipped, "task_ids": task_ids}
 
     return cap

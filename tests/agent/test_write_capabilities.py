@@ -93,10 +93,10 @@ async def test_update_actor_and_enqueue_scrape(write_deps: AgentDeps) -> None:
     # 助理写入属 MANUAL: 所改字段自动上锁.
     assert actor.locked_fields == ["overview"]
     scrape = await tool_fn(build_actor_ops_capability(), "enqueue_actor_scrape")(
-        ToolCallContext(write_deps), actor_ids=[actor_id]
+        ToolCallContext(write_deps), actor_ids=[actor_id, actor_id, 999999]
     )
-    assert scrape == {"submitted": 1, "missing": 0}
     tasks = await write_deps.repo.list_tasks()
+    assert scrape == {"submitted": 1, "missing": 1, "skipped": 1, "task_ids": [tasks[0].id]}
     assert [task.type for task in tasks] == [TaskType.ACTOR_SCRAPE]
 
 

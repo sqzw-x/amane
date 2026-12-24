@@ -111,8 +111,9 @@ async def test_enqueue_scrape_takes_entry_content_type(write_deps: AgentDeps) ->
     meta = await write_deps.repo.upsert_metadata(number="HEYZO-1234")
     assert meta.id is not None
 
-    out = await _tool_fn("enqueue_scrape")(ToolCallContext(write_deps), metadata_ids=[meta.id])
-    assert out == {"submitted": 1, "missing": 0}
+    out = await _tool_fn("enqueue_scrape")(ToolCallContext(write_deps), metadata_ids=[meta.id, meta.id, 999999])
+    tasks = await write_deps.repo.list_tasks()
+    assert out == {"submitted": 1, "missing": 1, "skipped": 1, "task_ids": [tasks[0].id]}
     await _tool_fn("enqueue_scrape")(
         ToolCallContext(write_deps), metadata_ids=[meta.id], content_type=ContentType.CENSORED
     )

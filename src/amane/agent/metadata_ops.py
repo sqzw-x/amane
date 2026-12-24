@@ -11,6 +11,7 @@ from ..db.repo_types import MetadataFields, WriteMode
 from ..enums import MetadataField
 from ..handlers.models import CacheKind, ScrapePayload
 from ..parsing import ContentType
+from ..utils.collections import unique_ids
 from .tools import TOOL_OK, AgentDeps, require_approval, unknown_field_error
 
 _AGENT_PATCH_KEYS = frozenset(
@@ -119,26 +120,32 @@ def build_metadata_ops_capability() -> Capability[AgentDeps]:
     ) -> dict[str, Any]:
         """Enqueue SCRAPE tasks for metadata ids (by each row's number).
 
+        Returns task_ids in request order; skipped counts duplicate ids and missing counts ids that do not exist.
         content_type: None 用条目已落定的类型, 不重新推断.
         """
         cache_kinds = use_cache if use_cache is not None else {CacheKind.metadata, CacheKind.trans}
         if not metadata_ids:
             return {"error": "metadata_ids 为空"}
-        submitted = 0
+        ids = unique_ids(metadata_ids)
+        skipped = len(metadata_ids) - len(ids)
+        metadata_by_id = {m.id: m for m in await ctx.deps.repo.get_metadata_by_ids(ids) if m.id is not None}
+        payloads: list[ScrapePayload] = []
         missing = 0
-        for metadata_id in metadata_ids:
-            metadata = await ctx.deps.repo.get_metadata(metadata_id)
+        for metadata_id in ids:
+            metadata = metadata_by_id.get(metadata_id)
             if metadata is None:
                 missing += 1
                 continue
-            payload = ScrapePayload(
-                number=metadata.number,
-                content_type=content_type if content_type is not None else metadata.content_type,
-                use_cache=cache_kinds,
+            payloads.append(
+                ScrapePayload(
+                    number=metadata.number,
+                    content_type=content_type if content_type is not None else metadata.content_type,
+                    use_cache=cache_kinds,
+                )
             )
-            await ctx.deps.repo.create_task(task_type=TaskType.SCRAPE, payload=payload)
-            submitted += 1
-        return {"submitted": submitted, "missing": missing}
+        tasks = await ctx.deps.repo.create_tasks(TaskType.SCRAPE, payloads)
+        task_ids = [task.id for task in tasks if task.id is not None]
+        return {"submitted": len(task_ids), "missing": missing, "skipped": skipped, "task_ids": task_ids}
 
     @cap.tool
     async def delete_metadata(ctx: RunContext[AgentDeps], metadata_id: int) -> str | dict[str, Any]:
