@@ -151,11 +151,15 @@ def build_explore_toolset() -> FunctionToolset[AgentDeps]:
         create_view: bool = False,
         name: str | None = None,
     ) -> dict[str, Any]:
-        """Exploratory read-only SQL. Sample rows by default.
+        """Exploratory read-only SQL. Returns at most 20 sample rows by default.
 
-        Set create_view=True to materialize a session view for inspect_result pagination
-        instead of hand-written LIMIT/OFFSET probes. Views are just row arrays — no entity
-        or `id` column requirement. Views are not shown as UI chips.
+        When truncated=True, sample_rows holds only those rows and row_count is the sample
+        count, not the full total. To read the full result, call again with create_view=True:
+        the query runs without the sample limit, row_count is the full total, and the returned
+        saved_query_id can be paged with inspect_result(saved_query_id, offset, limit)
+        (limit up to 5000) until total rows are covered. Do not page with hand-written SQL
+        LIMIT/OFFSET probes. Views are just row arrays — no entity or `id` column requirement.
+        Views are not shown as UI chips.
         """
         try:
             result = await ctx.deps.executor.run_sql(
@@ -338,8 +342,11 @@ def build_explore_toolset() -> FunctionToolset[AgentDeps]:
         offset: int = 0,
         limit: int = 20,
     ) -> dict[str, Any]:
-        """Inspect rows of a saved_query / explore view by id (uses cache or re-runs SQL)."""
-        limit = max(1, min(limit, 100))
+        """Inspect rows of a saved_query / explore view by id (uses cache or re-runs SQL).
+
+        limit defaults to 20 and is capped at 5000; page with offset until total rows are read.
+        """
+        limit = max(1, min(limit, 5000))
         offset = max(0, offset)
         query = await ctx.deps.repo.get_saved_query(saved_query_id)
         if query is None:

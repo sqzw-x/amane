@@ -169,3 +169,30 @@ async def test_sql_deliver_stores_description(explore_env: tuple[AgentDeps, Path
     query = await deps.repo.get_saved_query(out["saved_query_id"])
     assert query is not None
     assert query.description == "未整理的条目"
+
+
+def test_explore_tool_docs_explain_sampling_and_full_rows() -> None:
+    tools = build_explore_toolset().tools
+    explore_doc = tools["sql_explore"].description or ""
+    assert "20" in explore_doc
+    assert "create_view" in explore_doc
+    assert "inspect_result" in explore_doc
+    assert "5000" in explore_doc
+    assert "5000" in (tools["inspect_result"].description or "")
+
+
+@pytest.mark.asyncio
+async def test_inspect_result_limit_is_5000(explore_env: tuple[AgentDeps, Path]) -> None:
+    deps, _db = explore_env
+    sql = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 5001) SELECT x FROM n"
+    result = await deps.executor.run_sql(sql, timeout_ms=deps.sql_timeout_ms)
+    assert len(result.rows) == 5001
+    view_id, _name, _entity_ids = await materialize_saved_query(deps, sql=sql, entity=None, name=None, result=result)
+    inspect_fn = cast(
+        Callable[..., Awaitable[dict[str, Any]]],
+        build_explore_toolset().tools["inspect_result"].function,
+    )
+    ctx = cast(RunContext[AgentDeps], SimpleNamespace(deps=deps, tool_call_approved=False))
+    out = await inspect_fn(ctx, saved_query_id=view_id, offset=0, limit=999999)
+    assert out["total"] == 5001
+    assert len(out["rows"]) == 5000
