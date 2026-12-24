@@ -15,9 +15,9 @@
 
 | 工具 | 契约 |
 |------|------|
-| `sql_explore` | 中间推理; 默认只回样例. `create_view=true` 物化会话内 SavedQuery 供 `inspect_result` 翻页 — 视图是**纯行数组**, 无 entity / `id` 列要求, **不**纳入交付结果 |
+| `sql_explore` | 中间推理; 默认只回 20 行样例 (`truncated` 表示还有). `create_view=true` 跑全量并物化会话内 SavedQuery, 供 `inspect_result` 分页 (limit ≤ 5000) — 视图是**纯行数组**, 无 entity / `id` 列要求, **不**纳入交付结果 |
 | `sql_deliver` | 面向用户的结果 → `saved_query` + 内存结果缓存. `entity=metadata\|actor` 交付须含主键列 `id`, 可作片库 / 演员筛选并深链; 省略 entity (或 `data`) 交付任意只读结果, 只进入数据页 |
-| `inspect_result` | 按 `saved_query_id` 取行 (交付或探查视图) |
+| `inspect_result` | 按 `saved_query_id` 取行 (交付或探查视图), limit 上限 5000 |
 | `semantic_search` | 单次整句语义检索; 可传 `saved_query_id` 或返回 `id` 列的只读 SQL, 只在该候选集内排名 |
 
 写操作工具按域分组为 `Capability`, 清单在 `src/amane/agent/capabilities.py`, 内置助理与外部派发共用同一份 (两侧必须一致, 只登记一处才不会漂移). **不做延迟载入**: 每个请求都声明全部工具. 兼容端点 (DeepSeek 等) 没有「声明了但不开放」的通道, 逐次载入只能通过修改 `tools` 实现, 而工具定义渲染在 system 之后、对话之前, 每载入一次即重读整段对话前缀; 全量声明的固定前缀恒定不变, 首轮即命中缓存. 不经由 HTTP 自调用. `AgentDeps.bridge` 提供库路径边界 / watcher / 取消运行中任务 / 语义检索回调.
@@ -115,7 +115,7 @@ MANUAL 写入会把所改字段并入锁集合 (见 [data-model.md](data-model.m
 外部通道与内置助理有三处差异:
 
 - **无审批**: 派发始终以已批准的上下文执行, 工具内的闸门只对内置助理生效. 破坏性操作的约束交给工具描述与 Skill 的审批礼仪, 服务端不校验.
-- **无会话**: 依赖里的 `session_id` 为空, 交付的查询预设因此与会话解耦并直接 `persisted`; 探查视图落库但 `persisted=false`, 不出现在预设页, 只能按 `saved_query_id` 经 `inspect_result` 取行.
+- **无会话**: 依赖里的 `session_id` 为空, 交付的查询预设因此与会话解耦并直接 `persisted`; 探查视图落库但 `persisted=false`, 只在预设页的临时视图分区 (`temporary_only`) 展示, 也可按 `saved_query_id` 经 `inspect_result` 取行.
 - **不依赖模型配置**: 目录从工具组构造, 不经助理工厂, 未配置模型时照常可用.
 
 `GET /api/agent-guide` 免鉴权, 只回固定文本 (装 CLI / 鉴权 / 装 Skill / 约束), **不拼接实例地址、版本、路径或 token** — 实例地址由调用方从请求 URL 推得. 正文随发布更新, 不得引入任何随实例变化的内容. 免鉴权路径由 `middleware.py::_TOKEN_EXEMPT` 显式登记, 见 [api.md](api.md).

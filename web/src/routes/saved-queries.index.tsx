@@ -66,18 +66,22 @@ function SavedQueriesPage() {
   const [editing, setEditing] = useState<SavedQueryResponse | null>(null);
   const [editForm, setEditForm] = useState<SavedQueryFormState>(emptySavedQueryForm);
 
-  // 本页只管理已保留的预设; 会话内的临时预设留在会话页查看.
+  // 已保留的预设在本页; 会话内的临时预设留在会话页查看; 外部接入的无主探查视图单独放在临时分区.
   const listQuery = useQuery(listSavedQueriesOptions({ query: { persisted_only: true } }));
+  const temporaryQuery = useQuery(listSavedQueriesOptions({ query: { temporary_only: true } }));
   const items = listQuery.data?.items ?? [];
+  const temporaryItems = temporaryQuery.data?.items ?? [];
 
   const needle = search.trim().toLowerCase();
-  const visible = items.filter((query) => {
+  const matchesFilters = (query: SavedQueryResponse) => {
     if (entityFilter !== "all" && query.entity !== entityFilter) return false;
     if (needle === "") return true;
     return (
       query.name.toLowerCase().includes(needle) || query.description.toLowerCase().includes(needle)
     );
-  });
+  };
+  const visible = items.filter(matchesFilters);
+  const visibleTemporary = temporaryItems.filter(matchesFilters);
   const visibleIds = visible.map((query) => query.id);
   const allVisibleSelected = selection.isAllSelected(visibleIds);
 
@@ -246,17 +250,26 @@ function SavedQueriesPage() {
         </Text>
       )}
 
-      {!listQuery.isPending && !listQuery.isError && items.length === 0 && (
-        <Text c="dimmed" size="sm" ta="center" py="xl">
-          {t("empty")}
-        </Text>
-      )}
+      {!listQuery.isPending &&
+        !listQuery.isError &&
+        !temporaryQuery.isPending &&
+        items.length === 0 &&
+        temporaryItems.length === 0 && (
+          <Text c="dimmed" size="sm" ta="center" py="xl">
+            {t("empty")}
+          </Text>
+        )}
 
-      {!listQuery.isPending && !listQuery.isError && items.length > 0 && visible.length === 0 && (
-        <Text c="dimmed" size="sm" ta="center" py="xl">
-          {t("emptyFiltered")}
-        </Text>
-      )}
+      {!listQuery.isPending &&
+        !listQuery.isError &&
+        !temporaryQuery.isPending &&
+        (items.length > 0 || temporaryItems.length > 0) &&
+        visible.length === 0 &&
+        visibleTemporary.length === 0 && (
+          <Text c="dimmed" size="sm" ta="center" py="xl">
+            {t("emptyFiltered")}
+          </Text>
+        )}
 
       {visible.length > 0 && (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
@@ -277,6 +290,46 @@ function SavedQueriesPage() {
             />
           ))}
         </SimpleGrid>
+      )}
+
+      {temporaryQuery.isError && (
+        <Text c="red" size="sm">
+          {t("temporaryLoadFailed")}
+        </Text>
+      )}
+
+      {temporaryItems.length > 0 && (
+        <Stack gap="sm">
+          <Stack gap={4}>
+            <Title order={3}>{t("temporaryTitle")}</Title>
+            <Text size="sm" c="dimmed">
+              {t("temporaryDescription")}
+            </Text>
+          </Stack>
+          {visibleTemporary.length > 0 ? (
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+              {visibleTemporary.map((query) => (
+                <SavedQueryCard
+                  key={query.id}
+                  query={query}
+                  showId
+                  onDownload={() =>
+                    void downloadSavedQueryResult(query.id, t("common:toast.operationFailed"))
+                  }
+                  onEdit={() => {
+                    setEditing(query);
+                    setEditForm(savedQueryFormFromResponse(query));
+                  }}
+                  onDelete={() => void handleDelete(query)}
+                />
+              ))}
+            </SimpleGrid>
+          ) : (
+            <Text c="dimmed" size="sm" ta="center" py="xl">
+              {t("temporaryEmptyFiltered")}
+            </Text>
+          )}
+        </Stack>
       )}
 
       <Modal
