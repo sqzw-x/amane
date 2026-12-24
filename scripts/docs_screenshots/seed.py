@@ -486,6 +486,13 @@ async def _seed_annotations(repo: Repository, session: AsyncSession, ids: dict[s
         entity=SavedQueryEntity.ACTOR,
         persisted=True,
     )
+    await repo.create_saved_query(
+        name="临时视图 1",
+        description="外部接入产生的未保留视图",
+        sql="SELECT number, title FROM metadata ORDER BY number LIMIT 5",
+        entity=SavedQueryEntity.DATA,
+        persisted=False,
+    )
 
 
 async def _seed_library(repo: Repository, ids: dict[str, int]) -> int:
