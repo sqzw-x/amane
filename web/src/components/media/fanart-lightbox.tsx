@@ -15,7 +15,7 @@ import {
 } from "react";
 import { proxyImageUrl } from "@/lib/utils";
 import { useQueuedImageUrl } from "@/lib/image-loader";
-import { ProxyImage } from "@/components/media/proxy-image";
+import { BlurFrame } from "@/components/media/blur-frame";
 
 /** 触屏切换的判定: 水平位移超过它, 且明显偏水平 (纵向留给页面滚动). */
 const SWIPE_MIN_DISTANCE_PX = 48;
@@ -258,6 +258,11 @@ interface ThumbStripProps {
   empty?: ReactNode;
 }
 
+/** 单张剧照缩略图: 模糊底铺满, 完整图居中.
+
+竖版剧照按 ``cover`` 塞进横版格子会被截得没头没尾; 这里把同一张图放大模糊后铺底,
+再把完整画面以 ``contain`` 叠在上面, 两种朝向都能看全.
+*/
 /** Thumbnail strip that opens FanartLightbox on click. */
 export function FanartStrip({
   images,
@@ -274,14 +279,11 @@ export function FanartStrip({
   const limit = maxVisible ?? images.length;
   const shown = images.slice(0, limit);
   const rest = images.length - shown.length;
-  const size: CSSProperties = {
-    width: 96,
-    height: 64,
-    objectFit: "cover",
-    borderRadius: "var(--mantine-radius-sm)",
-    display: "block",
-    ...thumbStyle,
-  };
+  // 格子尺寸由调用方给; 默认 144x81, 与剧照普遍 16:9 的比例一致 —— 用 4:3 会上下空一截,
+  // 白占纵向空间. 横版图正好填满格子 (模糊底看不见), 竖版图靠模糊底 + contain 不丢画面.
+  const width = typeof thumbStyle?.width === "number" ? thumbStyle.width : 144;
+  const height = typeof thumbStyle?.height === "number" ? thumbStyle.height : 81;
+  const radius = "var(--mantine-radius-sm)";
 
   function openAt(i: number, e: MouseEvent) {
     e.stopPropagation();
@@ -314,12 +316,13 @@ export function FanartStrip({
               e.currentTarget.style.borderColor = "transparent";
             }}
           >
-            <ProxyImage
+            <BlurFrame
               src={proxyImageUrl(url) ?? url}
               alt={`thumb-${i}`}
-              referrerPolicy="no-referrer"
-              style={size}
-              placeholder={<span style={size} aria-hidden />}
+              width={width}
+              height={height}
+              radius={radius}
+              blur={10}
             />
           </Box>
         ))}
@@ -330,7 +333,7 @@ export function FanartStrip({
             onClick={(e) => openAt(shown.length, e)}
             style={{
               padding: "0 8px",
-              height: size.height ?? 64,
+              height,
               border: "1px dashed var(--mantine-color-default-border)",
               borderRadius: "var(--mantine-radius-sm)",
               cursor: "zoom-in",
