@@ -370,7 +370,13 @@ async def test_list_saved_queries_filters(client: AsyncClient, repo: Repository)
         session_id=session.id,
         persisted=True,
     )
-    assert ephemeral.id is not None and kept.id is not None
+    orphan = await repo.create_saved_query(
+        name="orphan",
+        sql="SELECT id FROM metadata WHERE 0",
+        entity=SavedQueryEntity.METADATA,
+        persisted=False,
+    )
+    assert ephemeral.id is not None and kept.id is not None and orphan.id is not None
     await repo.persist_saved_queries([kept.id])
 
     r = await client.get("/saved-queries", params={"session_id": session.id})
@@ -384,3 +390,11 @@ async def test_list_saved_queries_filters(client: AsyncClient, repo: Repository)
     persisted_ids = {i["id"] for i in r.json()["items"]}
     assert kept.id in persisted_ids
     assert ephemeral.id not in persisted_ids
+    assert orphan.id not in persisted_ids
+
+    r = await client.get("/saved-queries", params={"temporary_only": True})
+    assert r.status_code == 200
+    temporary_ids = {i["id"] for i in r.json()["items"]}
+    assert orphan.id in temporary_ids
+    assert ephemeral.id not in temporary_ids
+    assert kept.id not in temporary_ids

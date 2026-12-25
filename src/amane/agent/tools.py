@@ -151,11 +151,10 @@ def build_explore_toolset() -> FunctionToolset[AgentDeps]:
         create_view: bool = False,
         name: str | None = None,
     ) -> dict[str, Any]:
-        """Exploratory read-only SQL. Sample rows by default.
+        """Exploratory read-only SQL. Returns at most 20 rows by default.
 
-        Set create_view=True to materialize a session view for inspect_result pagination
-        instead of hand-written LIMIT/OFFSET probes. Views are just row arrays — no entity
-        or `id` column requirement. Views are not shown as UI chips.
+        Set create_view=True to keep the full result; pass the returned saved_query_id to
+        inspect_result.
         """
         try:
             result = await ctx.deps.executor.run_sql(
@@ -338,8 +337,9 @@ def build_explore_toolset() -> FunctionToolset[AgentDeps]:
         offset: int = 0,
         limit: int = 20,
     ) -> dict[str, Any]:
-        """Inspect rows of a saved_query / explore view by id (uses cache or re-runs SQL)."""
-        limit = max(1, min(limit, 100))
+        """Inspect rows of a saved query or exploratory view by its id."""
+        if not 1 <= limit <= 5000:
+            return {"error": "limit 必须在 1 到 5000 之间"}
         offset = max(0, offset)
         query = await ctx.deps.repo.get_saved_query(saved_query_id)
         if query is None:

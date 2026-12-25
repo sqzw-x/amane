@@ -100,7 +100,7 @@ class AgentRepoMixin(RepositoryMixinBase):
             return await session.get(SavedQuery, query_id)
 
     async def list_saved_queries(
-        self, *, session_id: int | None = None, persisted_only: bool = False
+        self, *, session_id: int | None = None, persisted_only: bool = False, temporary_only: bool = False
     ) -> list[SavedQuery]:
         async with self._session() as session:
             stmt = select(SavedQuery)
@@ -108,6 +108,8 @@ class AgentRepoMixin(RepositoryMixinBase):
                 stmt = stmt.where(col(SavedQuery.session_id) == session_id)
             if persisted_only:
                 stmt = stmt.where(col(SavedQuery.persisted).is_(True))
+            if temporary_only:
+                stmt = stmt.where(col(SavedQuery.session_id).is_(None), col(SavedQuery.persisted).is_(False))
             stmt = stmt.order_by(col(SavedQuery.updated_at).desc())
             result = await session.exec(stmt)
             return list(result.all())

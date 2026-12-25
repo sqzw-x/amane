@@ -51,31 +51,37 @@ function SavedQueryCardLink({
 
 export function SavedQueryCard({
   query,
-  selected,
+  selected = false,
   onToggleSelect,
   onEdit,
   onDelete,
   onDownload,
+  showId = false,
+  showDescription = true,
 }: {
   query: SavedQueryResponse;
-  selected: boolean;
-  onToggleSelect: () => void;
+  selected?: boolean;
+  onToggleSelect?: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onDownload: () => void;
+  showId?: boolean;
+  showDescription?: boolean;
 }) {
   const { t, i18n } = useTranslation(["savedQueries", "common"]);
 
   return (
     <Card withBorder radius="md" padding="sm">
       <Group align="flex-start" wrap="nowrap" gap="xs">
-        <Checkbox
-          size="xs"
-          mt={3}
-          checked={selected}
-          onChange={onToggleSelect}
-          aria-label={query.name}
-        />
+        {onToggleSelect != null && (
+          <Checkbox
+            size="xs"
+            mt={3}
+            checked={selected}
+            onChange={onToggleSelect}
+            aria-label={query.name}
+          />
+        )}
         <SavedQueryCardLink query={query}>
           <Stack gap={6}>
             <Text fw={600} lineClamp={2} style={{ lineHeight: 1.3 }}>
@@ -90,8 +96,13 @@ export function SavedQueryCard({
                   time: formatRelativeTime(query.updated_at, i18n.language, t("justNow")),
                 })}
               </Text>
+              {showId && (
+                <Text size="xs" c="dimmed" ff="monospace">
+                  #{query.id}
+                </Text>
+              )}
             </Group>
-            {query.description.trim() !== "" && (
+            {showDescription && query.description.trim() !== "" && (
               <Text size="sm" c="dimmed" lineClamp={2}>
                 {query.description}
               </Text>

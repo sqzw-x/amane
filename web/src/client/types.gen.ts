@@ -9839,6 +9839,12 @@ export type ListSavedQueriesData = {
          * 仅已保留 (persisted) 的预设
          */
         persisted_only?: boolean;
+        /**
+         * Temporary Only
+         *
+         * 仅无会话归属的未保留临时查询
+         */
+        temporary_only?: boolean;
     };
     url: '/api/saved-queries';
 };

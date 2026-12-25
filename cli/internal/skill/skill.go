@@ -113,7 +113,7 @@ func renderMain(version string) string {
 	b.WriteString("name: amane\n")
 	b.WriteString("description: " + yamlQuote(skillDescription) + "\n")
 	b.WriteString("---\n\n")
-	fmt.Fprintf(&b, "# Amane\n\n本文件由 `amane skill install` 生成, 对应 CLI 版本 %s. CLI 升级后重新运行同一条命令.\n", version)
+	fmt.Fprintf(&b, "# Amane\n\n本文件由 `amane skill install` 生成, 对应 CLI 版本 %s. 刚执行 `amane upgrade`, 或 `amane --version` 高于本文件所记版本时, 用当前 CLI 运行 `amane skill install --dir <当前读取本文件的 Skill 目录>`, 生成新版并覆盖本文件; 省略 `--dir` 时写入 `~/.agents/skills/amane`.\n", version)
 	b.WriteString("本文件不绑定具体实例: 下文命令里的 `<name>` 是 profile 名, `amane config list` 列出本机有哪些, 选你在操作的那一份填进去.\n")
 
 	b.WriteString("\n## 何时使用\n\n")

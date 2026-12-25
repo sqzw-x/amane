@@ -251,6 +251,9 @@ async def test_explore_view_is_not_persisted(client: AsyncClient) -> None:
     presets = await client.get("saved-queries", params={"persisted_only": True})
     assert view_id not in {item["id"] for item in presets.json()["items"]}
 
+    temporary = await client.get("saved-queries", params={"temporary_only": True})
+    assert view_id in {item["id"] for item in temporary.json()["items"]}
+
     rows = await client.post("tools/inspect_result", json={"args": {"saved_query_id": view_id}})
     assert rows.status_code == 200
     assert rows.json()["columns"] == ["id"]

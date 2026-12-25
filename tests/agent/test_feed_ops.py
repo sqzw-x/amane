@@ -227,8 +227,8 @@ async def test_list_and_batch_feed_items(feed_deps: AgentDeps) -> None:
         feed_id=feed.id,
         request=AgentFeedItemBatch(action=FeedItemBatchAction.SCRAPE, ids=[first.id, duplicate.id, no_number.id]),
     )
-    assert scraped == {"affected": 3, "missing": 0, "skipped": 1, "submitted": 1}
     tasks = await feed_deps.repo.list_tasks()
+    assert scraped == {"affected": 3, "missing": 0, "skipped": 1, "submitted": 1, "task_ids": [tasks[0].id]}
     assert len(tasks) == 1
     assert tasks[0].payload == {
         "number": "ABC-001",

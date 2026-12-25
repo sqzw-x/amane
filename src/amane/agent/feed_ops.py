@@ -398,6 +398,7 @@ def build_feed_ops_capability() -> Capability[AgentDeps]:
 
         Only rows of this feed are touched; `delete` removes history entries and does not
         affect metadata or tasks already created. Not undoable for `delete`.
+        Scrape returns task_ids in submission order.
         """
         feed = await ctx.deps.repo.get_feed(feed_id)
         if feed is None:
@@ -442,11 +443,13 @@ def build_feed_ops_capability() -> Capability[AgentDeps]:
                 seen_numbers.add(key)
                 payloads.append(build_feed_scrape_payload(feed, item.number))
             tasks = await ctx.deps.repo.create_tasks(TaskType.SCRAPE, payloads, priority=0)
+            task_ids = [task.id for task in tasks if task.id is not None]
             result = {
                 "affected": len(items),
                 "missing": missing,
                 "skipped": skipped,
                 "submitted": len(tasks),
+                "task_ids": task_ids,
             }
 
         return result
