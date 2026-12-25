@@ -54,6 +54,8 @@ class MetadataListItem(BaseModel):
     thumb_urls: list[str] = []
     trailer_urls: list[str] = []
     extrafanart_urls: dict = {}
+    extrafanart_selected: list[str] | None = None
+    """精选剧照; null 表示未设置 (按站点首桶 + 本地桶展示)."""
     scores: dict[str, float] = {}
     external_ids: dict = {}
     source_urls: dict = {}
@@ -103,7 +105,11 @@ PartialMetadata = create_partial_model(
         "locked_fields",
     ),
     json_schema_extras={
-        "extrafanart_urls": anyof_extras(kv({"v-x-long": True})),
+        "poster_urls": anyof_extras(kv({"x-image-upload": True})),
+        "thumb_urls": anyof_extras(kv({"x-image-upload": True})),
+        "extrafanart_urls": anyof_extras(kv({"v-x-long": True, "x-image-upload": True})),
+        # 精选集由剧照字段的勾选框维护, 不在表单里单独成项.
+        "extrafanart_selected": anyof_extras(kv({"x-hidden": True})),
         "release": anyof_extras(
             {
                 "description": "发行日 (YYYY-MM-DD); 也可输入带时刻的 ISO 串, 服务端只保留日期",

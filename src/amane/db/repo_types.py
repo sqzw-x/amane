@@ -348,6 +348,7 @@ class MetadataFields(TypedDict, total=False):
     thumb_urls: list[str]
     trailer_urls: list[str]
     extrafanart_urls: dict[str, list[str]]
+    extrafanart_selected: list[str] | None
     scores: dict[str, float]
     external_ids: dict[str, str]
     source_urls: dict[str, str]
