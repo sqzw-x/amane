@@ -780,11 +780,11 @@ class AgentConfig(BaseModel):
 
 
 class MediaServerConfig(BaseModel):
-    """Emby / Jellyfin 人物推送; url 与 api_key 齐备才启用."""
+    """Emby / Jellyfin / FnOS 人物推送; url 与 api_key 齐备才启用."""
 
-    kind: Literal["emby", "jellyfin"] = Field(default="jellyfin", description="媒体服务器类型")
+    kind: Literal["emby", "jellyfin", "fnos"] = Field(default="jellyfin", description="媒体服务器类型")
     url: str | None = Field(default=None, description="服务器地址, 含协议、端口与可选子路径")
-    api_key: str | None = Field(default=None, description="管理员 API Key")
+    api_key: str | None = Field(default=None, description="媒体服务器 API Key 或 FnOS 会话 token")
     verify_tls: bool = Field(default=True, description="校验 HTTPS 证书; 自签名证书可关闭")
 
     @field_validator("url")

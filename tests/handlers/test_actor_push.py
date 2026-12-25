@@ -540,3 +540,86 @@ async def test_same_name_persons_all_update_once(repo: Repository, resource_stor
     assert result.result.matched == 2
     assert result.result.updated == 2
     assert [call[0] for call in client.updates] == ["p1", "p2"]
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_fnos_ambiguous_exact_candidates_fail_closed(repo: Repository, resource_store: ResourceStore) -> None:
+    actor_id = await _actor(repo, "Alice", overview="bio")
+    config = HotSettings(media_server=MediaServerConfig(kind="fnos", url="http://media.local", api_key="key"))
+    handler = ActorPushHandler(repo, resource_store, config)
+    adapter = _FnOSFakeClient([_person("Alice", person_id="p1"), _person("Alice", person_id="p2")])
+    handler._make_client = lambda _: adapter
+    result = await handler.handle(ActorPushPayload(actor_ids=[actor_id]))
+
+    assert result.result is not None
+    assert result.result.matched == 0
+    assert result.result.failed == 1
+    assert adapter.updates == []
+
+
+class _FnOSFakeClient(_FakeClient):
+    async def search_persons(self, term: str) -> list[MediaPerson]:
+        self.search_calls.append(term)
+        if getattr(self, "search_misses", set()) and term in self.search_misses:
+            return []
+        return self.persons
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_fnos_uses_unique_exact_alias_and_reports_categorized_misses(
+    repo: Repository, resource_store: ResourceStore
+) -> None:
+    alice = await _actor(repo, "Primary", overview="bio", aliases=["Alias One", "Alias Two"])
+    ghost = await _actor(repo, "Ghost", overview="bio")
+    client = _FnOSFakeClient([_person("Alias One", person_id="p1")])
+    client.search_misses = {"Ghost"}
+    config = HotSettings(media_server=MediaServerConfig(kind="fnos", url="http://media.local", api_key="key"))
+    handler = ActorPushHandler(repo, resource_store, config)
+    handler._make_client = lambda _: client
+
+    result = await handler.handle(ActorPushPayload(actor_ids=[alice, ghost]))
+
+    assert result.result is not None
+    assert client.search_calls == ["Primary", "Alias One", "Alias Two", "Ghost"]
+    assert result.result.matched == 1
+    assert result.result.search_miss == 1
+    assert result.result.name_mismatch == 0
+    assert result.result.ambiguous == 0
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_fnos_distinguishes_nonmatching_candidates_and_ambiguity(
+    repo: Repository, resource_store: ResourceStore
+) -> None:
+    actor_id = await _actor(repo, "Alice", overview="bio")
+    client = _FnOSFakeClient(
+        [_person("Alice Other", person_id="p1"), _person("Alice", person_id="p2"), _person("Alice", person_id="p3")]
+    )
+    config = HotSettings(media_server=MediaServerConfig(kind="fnos", url="http://media.local", api_key="key"))
+    handler = ActorPushHandler(repo, resource_store, config)
+    handler._make_client = lambda _: client
+
+    result = await handler.handle(ActorPushPayload(actor_ids=[actor_id]))
+
+    assert result.result is not None
+    assert result.result.matched == 0
+    assert result.result.name_mismatch == 0
+    assert result.result.ambiguous == 1
+    assert client.updates == []
+
+
+@pytest.mark.asyncio(loop_scope="function")
+async def test_fnos_reports_name_mismatch_when_search_has_no_exact_match(
+    repo: Repository, resource_store: ResourceStore
+) -> None:
+    actor_id = await _actor(repo, "Alice", overview="bio")
+    client = _FnOSFakeClient([_person("Alice Other", person_id="p1")])
+    config = HotSettings(media_server=MediaServerConfig(kind="fnos", url="http://media.local", api_key="key"))
+    handler = ActorPushHandler(repo, resource_store, config)
+    handler._make_client = lambda _: client
+
+    result = await handler.handle(ActorPushPayload(actor_ids=[actor_id]))
+
+    assert result.result is not None
+    assert result.result.search_miss == 0
+    assert result.result.name_mismatch == 1
