@@ -177,8 +177,9 @@ def test_explore_tool_docs_explain_sampling_and_full_rows() -> None:
     assert "20" in explore_doc
     assert "create_view" in explore_doc
     assert "inspect_result" in explore_doc
-    assert "5000" in explore_doc
-    assert "5000" in (tools["inspect_result"].description or "")
+    assert "call again" not in explore_doc
+    assert "5000" not in explore_doc
+    assert "5000" not in (tools["inspect_result"].description or "")
 
 
 @pytest.mark.asyncio
@@ -193,6 +194,9 @@ async def test_inspect_result_limit_is_5000(explore_env: tuple[AgentDeps, Path])
         build_explore_toolset().tools["inspect_result"].function,
     )
     ctx = cast(RunContext[AgentDeps], SimpleNamespace(deps=deps, tool_call_approved=False))
-    out = await inspect_fn(ctx, saved_query_id=view_id, offset=0, limit=999999)
+    out = await inspect_fn(ctx, saved_query_id=view_id, offset=0, limit=5000)
     assert out["total"] == 5001
     assert len(out["rows"]) == 5000
+    for invalid_limit in (0, 5001):
+        rejected = await inspect_fn(ctx, saved_query_id=view_id, offset=0, limit=invalid_limit)
+        assert rejected == {"error": "limit 必须在 1 到 5000 之间"}
