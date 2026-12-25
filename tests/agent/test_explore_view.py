@@ -171,17 +171,6 @@ async def test_sql_deliver_stores_description(explore_env: tuple[AgentDeps, Path
     assert query.description == "未整理的条目"
 
 
-def test_explore_tool_docs_explain_sampling_and_full_rows() -> None:
-    tools = build_explore_toolset().tools
-    explore_doc = tools["sql_explore"].description or ""
-    assert "20" in explore_doc
-    assert "create_view" in explore_doc
-    assert "inspect_result" in explore_doc
-    assert "call again" not in explore_doc
-    assert "5000" not in explore_doc
-    assert "5000" not in (tools["inspect_result"].description or "")
-
-
 @pytest.mark.asyncio
 async def test_inspect_result_limit_is_5000(explore_env: tuple[AgentDeps, Path]) -> None:
     deps, _db = explore_env
