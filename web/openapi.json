@@ -6469,11 +6469,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
-              "description": "仅无会话归属的未保留临时视图",
+              "description": "仅无会话归属的未保留临时查询",
               "default": false,
               "title": "Temporary Only"
             },
-            "description": "仅无会话归属的未保留临时视图"
+            "description": "仅无会话归属的未保留临时查询"
           }
         ],
         "responses": {

@@ -57,6 +57,7 @@ export function SavedQueryCard({
   onDelete,
   onDownload,
   showId = false,
+  showDescription = true,
 }: {
   query: SavedQueryResponse;
   selected?: boolean;
@@ -65,6 +66,7 @@ export function SavedQueryCard({
   onDelete: () => void;
   onDownload: () => void;
   showId?: boolean;
+  showDescription?: boolean;
 }) {
   const { t, i18n } = useTranslation(["savedQueries", "common"]);
 
@@ -100,7 +102,7 @@ export function SavedQueryCard({
                 </Text>
               )}
             </Group>
-            {query.description.trim() !== "" && (
+            {showDescription && query.description.trim() !== "" && (
               <Text size="sm" c="dimmed" lineClamp={2}>
                 {query.description}
               </Text>

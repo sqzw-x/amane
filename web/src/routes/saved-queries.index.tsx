@@ -61,12 +61,15 @@ function SavedQueriesPage() {
   const [entityFilter, setEntityFilter] = useState<EntityFilter>("all");
   // 本页是纯前端过滤: 可见集合由搜索词与实体筛选决定, 变化时清空多选.
   const selection = useIdSelection(JSON.stringify({ search, entityFilter }));
+  const temporarySelection = useIdSelection(
+    JSON.stringify({ search, entityFilter, section: "temporary" }),
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [createForm, setCreateForm] = useState<SavedQueryFormState>(emptySavedQueryForm);
   const [editing, setEditing] = useState<SavedQueryResponse | null>(null);
   const [editForm, setEditForm] = useState<SavedQueryFormState>(emptySavedQueryForm);
 
-  // 已保留的预设在本页; 会话内的临时预设留在会话页查看; 外部接入的无主探查视图单独放在临时分区.
+  // 已保留的预设在本页; 会话内的临时预设留在会话页查看; 外部接入的无主探查视图单独放在临时查询分区.
   const listQuery = useQuery(listSavedQueriesOptions({ query: { persisted_only: true } }));
   const temporaryQuery = useQuery(listSavedQueriesOptions({ query: { temporary_only: true } }));
   const items = listQuery.data?.items ?? [];
@@ -84,6 +87,8 @@ function SavedQueriesPage() {
   const visibleTemporary = temporaryItems.filter(matchesFilters);
   const visibleIds = visible.map((query) => query.id);
   const allVisibleSelected = selection.isAllSelected(visibleIds);
+  const visibleTemporaryIds = visibleTemporary.map((query) => query.id);
+  const allVisibleTemporarySelected = temporarySelection.isAllSelected(visibleTemporaryIds);
 
   function invalidateLists() {
     void queryClient.invalidateQueries({ queryKey: [{ _id: "listSavedQueries" }] });
@@ -141,6 +146,7 @@ function SavedQueriesPage() {
         });
       }
       selection.clear();
+      temporarySelection.clear();
       invalidateLists();
     },
     onError: showError,
@@ -173,6 +179,17 @@ function SavedQueriesPage() {
     const ok = await confirm({
       title: t("delete"),
       message: t("confirmBatchDelete", { count: ids.length }),
+      confirmLabel: t("common:actions.delete"),
+    });
+    if (!ok) return;
+    deleteMutation.mutate({ body: { action: "delete", ids } });
+  }
+
+  async function handleTemporaryBatchDelete() {
+    const ids = temporarySelection.selectedIds;
+    const ok = await confirm({
+      title: t("delete"),
+      message: t("confirmTemporaryBatchDelete", { count: ids.length }),
       confirmLabel: t("common:actions.delete"),
     });
     if (!ok) return;
@@ -300,12 +317,36 @@ function SavedQueriesPage() {
 
       {temporaryItems.length > 0 && (
         <Stack gap="sm">
-          <Stack gap={4}>
-            <Title order={3}>{t("temporaryTitle")}</Title>
-            <Text size="sm" c="dimmed">
-              {t("temporaryDescription")}
-            </Text>
-          </Stack>
+          <Title order={3}>{t("temporaryTitle")}</Title>
+          <Group gap="sm" wrap="wrap" align="center">
+            <Checkbox
+              size="sm"
+              checked={allVisibleTemporarySelected}
+              indeterminate={
+                !allVisibleTemporarySelected && temporarySelection.selectedIds.length > 0
+              }
+              disabled={visibleTemporaryIds.length === 0}
+              onChange={() => temporarySelection.toggleAll(visibleTemporaryIds)}
+              label={t("selectAllTemporary")}
+            />
+            {temporarySelection.selectedIds.length > 0 && (
+              <>
+                <Button
+                  size="compact-sm"
+                  color="red"
+                  variant="light"
+                  leftSection={<IconTrash size={14} />}
+                  loading={deleteMutation.isPending}
+                  onClick={() => void handleTemporaryBatchDelete()}
+                >
+                  {t("batchDelete")}
+                </Button>
+                <Badge size="sm" variant="light" tt="none">
+                  {t("common:batch.selected", { count: temporarySelection.selectedIds.length })}
+                </Badge>
+              </>
+            )}
+          </Group>
           {visibleTemporary.length > 0 ? (
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
               {visibleTemporary.map((query) => (
@@ -313,6 +354,9 @@ function SavedQueriesPage() {
                   key={query.id}
                   query={query}
                   showId
+                  showDescription={false}
+                  selected={temporarySelection.selected.has(query.id)}
+                  onToggleSelect={() => temporarySelection.toggleOne(query.id)}
                   onDownload={() =>
                     void downloadSavedQueryResult(query.id, t("common:toast.operationFailed"))
                   }

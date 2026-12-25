@@ -115,7 +115,7 @@ MANUAL 写入会把所改字段并入锁集合 (见 [data-model.md](data-model.m
 外部通道与内置助理有三处差异:
 
 - **无审批**: 派发始终以已批准的上下文执行, 工具内的闸门只对内置助理生效. 破坏性操作的约束交给工具描述与 Skill 的审批礼仪, 服务端不校验.
-- **无会话**: 依赖里的 `session_id` 为空, 交付的查询预设因此与会话解耦并直接 `persisted`; 探查视图落库但 `persisted=false`, 只在预设页的临时视图分区 (`temporary_only`) 展示, 也可按 `saved_query_id` 经 `inspect_result` 取行.
+- **无会话**: 依赖里的 `session_id` 为空, 交付的查询预设因此与会话解耦并直接 `persisted`; 探查视图落库但 `persisted=false`, 只在预设页的临时查询分区 (`temporary_only`) 展示, 也可按 `saved_query_id` 经 `inspect_result` 取行.
 - **不依赖模型配置**: 目录从工具组构造, 不经助理工厂, 未配置模型时照常可用.
 
 `GET /api/agent-guide` 免鉴权, 只回固定文本 (装 CLI / 鉴权 / 装 Skill / 约束), **不拼接实例地址、版本、路径或 token** — 实例地址由调用方从请求 URL 推得. 正文随发布更新, 不得引入任何随实例变化的内容. 免鉴权路径由 `middleware.py::_TOKEN_EXEMPT` 显式登记, 见 [api.md](api.md).

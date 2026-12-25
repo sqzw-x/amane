@@ -9842,7 +9842,7 @@ export type ListSavedQueriesData = {
         /**
          * Temporary Only
          *
-         * 仅无会话归属的未保留临时视图
+         * 仅无会话归属的未保留临时查询
          */
         temporary_only?: boolean;
     };
