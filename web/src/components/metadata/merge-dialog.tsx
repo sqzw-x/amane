@@ -70,6 +70,33 @@ function isMediaField(field: string): field is MediaField {
   return isOneOf(MEDIA_FIELDS, field);
 }
 
+/**
+ * 来源在对比框里的显示名.
+ *
+ * 聚合型插件 (一个 id 查多个站) 会把命中的那个站记进 `source_url`; 用它推导短名, 用户才能
+ * 看出「这条演员名到底来自 av-wiki 还是 shiroutoname」. 没有 source_url 时退回来源 id.
+ *
+ * 例: https://av-wiki.net/123/ → av_wiki; https://www.guide-channel.net/1/ → guide_channel
+ */
+function sourceLabel(source: string, sourceUrl: string | undefined): string {
+  const url = sourceUrl ?? null;
+  if (url == null) return shortSourceId(source);
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    const core = host.split(".").slice(0, -1).join(".");
+    if (!core) return shortSourceId(source);
+    return core.replace(/[.-]/g, "_");
+  } catch {
+    return shortSourceId(source);
+  }
+}
+
+/** 插件 id 形如 `namespace.local`; 只显示 local 部分. */
+function shortSourceId(source: string): string {
+  const dot = source.lastIndexOf(".");
+  return dot === -1 ? source : source.slice(dot + 1);
+}
+
 /** raw.actors 为 FilmActor (`name` + `gender`) 或展示名字符串; 缺省性别视为 unknown. */
 function asFilmActor(value: unknown): FilmActorValue | undefined {
   if (typeof value === "string" && value.length > 0) {
@@ -234,53 +261,70 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
   );
   const [loadAll, setLoadAll] = useResettingState(() => false, opened ? metadata.id : "closed");
 
-  const { textFields, mediaFields, scoreEntries, fieldData, originalSources, mediaSources } =
-    useMemo(() => {
-      const raw: Record<string, Record<string, unknown>> = {};
-      for (const [site, data] of Object.entries(metadata.raw ?? {})) {
-        if (isRecord(data)) raw[site] = data;
-      }
-      const byField: Record<string, FieldEntry[]> = {};
+  const {
+    textFields,
+    mediaFields,
+    scoreEntries,
+    fieldData,
+    originalSources,
+    mediaSources,
+    sourceUrls,
+  } = useMemo(() => {
+    const raw: Record<string, Record<string, unknown>> = {};
+    for (const [site, data] of Object.entries(metadata.raw ?? {})) {
+      if (isRecord(data)) raw[site] = data;
+    }
+    const byField: Record<string, FieldEntry[]> = {};
 
-      for (const [src, srcData] of Object.entries(raw)) {
-        for (const [field, val] of Object.entries(srcData)) {
-          if (isTextField(field)) {
-            if (val == null || val === "") continue;
-            if (!byField[field]) byField[field] = [];
-            byField[field].push({ source: src, value: val });
-          } else if (isMediaField(field)) {
-            if (urlsFromRaw(val).length === 0) continue;
-            if (!byField[field]) byField[field] = [];
-            byField[field].push({ source: src, value: val });
-          } else if (field === SCORE_FIELD) {
-            if (typeof val !== "number") continue;
-            if (!byField[field]) byField[field] = [];
-            byField[field].push({ source: src, value: val, scoreMax: srcData.score_max });
-          }
+    for (const [src, srcData] of Object.entries(raw)) {
+      for (const [field, val] of Object.entries(srcData)) {
+        if (isTextField(field)) {
+          // 空数组也算没有值: 只声明一个字段的来源 (插件) 在其余字段上是 [] 而不是 null,
+          // 不过滤就会在对比框里多出一行空的「来源」.
+          if (val == null || val === "" || (Array.isArray(val) && val.length === 0)) continue;
+          if (!byField[field]) byField[field] = [];
+          byField[field].push({ source: src, value: val });
+        } else if (isMediaField(field)) {
+          if (urlsFromRaw(val).length === 0) continue;
+          if (!byField[field]) byField[field] = [];
+          byField[field].push({ source: src, value: val });
+        } else if (field === SCORE_FIELD) {
+          if (typeof val !== "number") continue;
+          if (!byField[field]) byField[field] = [];
+          byField[field].push({ source: src, value: val, scoreMax: srcData.score_max });
         }
       }
+    }
 
-      const media = MEDIA_FIELDS.filter((f) => (byField[f]?.length ?? 0) > 0);
-      const inferred: Partial<Record<MediaField, string>> = {};
-      for (const f of media) {
-        const src = inferMediaSource(metadata, f, byField[f] ?? []);
-        if (src != null) inferred[f] = src;
-      }
+    const media = MEDIA_FIELDS.filter((f) => (byField[f]?.length ?? 0) > 0);
+    const inferred: Partial<Record<MediaField, string>> = {};
+    for (const f of media) {
+      const src = inferMediaSource(metadata, f, byField[f] ?? []);
+      if (src != null) inferred[f] = src;
+    }
 
-      const sources: Record<string, string> = {};
-      for (const [k, v] of Object.entries(metadata.field_sources ?? {})) {
-        if (typeof v === "string") sources[k] = v;
-      }
+    const sources: Record<string, string> = {};
+    for (const [k, v] of Object.entries(metadata.field_sources ?? {})) {
+      if (typeof v === "string") sources[k] = v;
+    }
 
-      return {
-        textFields: TEXT_FIELDS.filter((f) => (byField[f]?.length ?? 0) > 0),
-        mediaFields: media,
-        scoreEntries: byField[SCORE_FIELD] ?? [],
-        fieldData: byField,
-        originalSources: sources,
-        mediaSources: inferred,
-      };
-    }, [metadata]);
+    // 聚合型插件把命中的子站记在 source_url; 媒体字段的 entry.value 是 URL 数组, 取不到它,
+    // 因此单独建一张源级映射供显示名使用.
+    const sourceUrls: Record<string, string> = {};
+    for (const [site, data] of Object.entries(raw)) {
+      if (typeof data.source_url === "string") sourceUrls[site] = data.source_url;
+    }
+
+    return {
+      textFields: TEXT_FIELDS.filter((f) => (byField[f]?.length ?? 0) > 0),
+      mediaFields: media,
+      scoreEntries: byField[SCORE_FIELD] ?? [],
+      fieldData: byField,
+      originalSources: sources,
+      mediaSources: inferred,
+      sourceUrls,
+    };
+  }, [metadata]);
 
   const scoreSource = useMemo(
     () => inferScoreSource(metadata, scoreEntries),
@@ -371,9 +415,8 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
               <Stack gap={6}>
                 {textFields.map((field) => {
                   const src = effectiveTextSource(field);
-                  const value = src
-                    ? fieldData[field]?.find((e) => e.source === src)?.value
-                    : undefined;
+                  const entry = src ? fieldData[field]?.find((e) => e.source === src) : undefined;
+                  const value = entry?.value;
                   const changed = field in selections;
                   return (
                     <ResultTextRow
@@ -388,6 +431,7 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                       }
                       tooltip={formatValue(value)}
                       source={src}
+                      sourceLabel={src ? sourceLabel(src, sourceUrls[src]) : undefined}
                       changed={changed}
                       onRevert={() => revert(field)}
                       revertLabel={t("merge.revert")}
@@ -405,6 +449,11 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                       metadata.score,
                     )}
                     source={effectiveScoreSource()}
+                    sourceLabel={(() => {
+                      const src = effectiveScoreSource();
+                      if (!src) return undefined;
+                      return sourceLabel(src, sourceUrls[src]);
+                    })()}
                     changed={SCORE_FIELD in selections}
                     onRevert={() => revert(SCORE_FIELD)}
                     revertLabel={t("merge.revert")}
@@ -423,7 +472,11 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                       label={fieldLabel(field)}
                       field={field}
                       urls={urls}
-                      sourceBadge={effective ?? t("merge.current")}
+                      sourceBadge={
+                        effective
+                          ? sourceLabel(effective, sourceUrls[effective])
+                          : t("merge.current")
+                      }
                       changed={changed}
                       loadAll={loadAll}
                       onRevert={() => revert(field)}
@@ -572,7 +625,7 @@ export function MergeDialog({ metadata, opened, onClose, onMerged }: MergeDialog
                               <Stack gap={6}>
                                 <Group justify="space-between">
                                   <Text size="xs" c="dimmed">
-                                    {entry.source}
+                                    {sourceLabel(entry.source, sourceUrls[entry.source])}
                                     <Text span ml={6}>
                                       ({urls.length})
                                     </Text>
@@ -673,6 +726,7 @@ function ResultTextRow({
   value,
   tooltip,
   source,
+  sourceLabel,
   changed,
   onRevert,
   revertLabel,
@@ -681,6 +735,8 @@ function ResultTextRow({
   value: ReactNode;
   tooltip?: string;
   source: string | undefined;
+  /** 徽标文字: 聚合型插件按命中的子站显示 (av_wiki), 缺省退回来源 id. */
+  sourceLabel?: string;
   changed: boolean;
   onRevert: () => void;
   revertLabel: string;
@@ -709,7 +765,7 @@ function ResultTextRow({
         )}
       </Tooltip>
       <Badge size="xs" variant={changed ? "filled" : "light"} style={{ flexShrink: 0 }}>
-        {source ?? "—"}
+        {sourceLabel ?? source ?? "—"}
       </Badge>
       {changed && <ActionRevert onClick={onRevert} label={revertLabel} />}
     </Group>
