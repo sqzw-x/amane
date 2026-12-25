@@ -28,7 +28,7 @@ _DRIVE = re.compile(r"^[A-Za-z]:")
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 PATH_FIELD_MAX_BYTES = 200
 PATH_FIELD_ELLIPSIS = "…"
-_CLIP_KEYS = frozenset({"title", "actor", "actors", "actress", "actresses"})
+_CLIP_KEYS = frozenset({"title", "original_title", "actor", "actors", "actress", "actresses"})
 _ELLIPSIS_BYTES = len(PATH_FIELD_ELLIPSIS.encode("utf-8"))
 
 # cd? / sub? / mosaic? / def? 不是合法标识符, 只能用函数式 TypedDict.
@@ -39,6 +39,7 @@ TemplateVariables = TypedDict(
         "prefix": str,
         "suffix": str,
         "title": str,
+        "original_title": str,
         "actor": str,
         "actors": str,
         "actress": str,
@@ -310,6 +311,22 @@ def actress_names(actors: Sequence[str], genders: Mapping[str, ActorGender] | No
     return [name for name in actors if genders.get(name, ActorGender.UNKNOWN) is not ActorGender.MALE]
 
 
+def _original_title(metadata: Metadata) -> str | None:
+    """站点原始标题: ``field_sources`` 记标题中选站点, ``raw`` 保留该站点未翻译的标题.
+
+    翻译只改写 ``metadata.title``, 原文仅存于 raw; 中选站点缺失时按 raw 顺序回退, 都没有则返回 None.
+    """
+    raw = metadata.raw
+    source = metadata.field_sources.get("title")
+    order = ([source] if source else []) + [site for site in raw if site != source]
+    for site in order:
+        entry = raw.get(site)
+        value = entry.get("title") if isinstance(entry, dict) else None
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def _build_variables(
     metadata: Metadata,
     ext: str = "",
@@ -335,6 +352,7 @@ def _build_variables(
         "prefix": prefix,
         "suffix": suffix,
         "title": _safe(metadata.title) or metadata.number,
+        "original_title": _safe(_original_title(metadata)) or _UNKNOWN,
         "actor": _safe(actor) or _UNKNOWN,
         "actors": ",".join(metadata.actors) if metadata.actors else _UNKNOWN,
         "actress": _safe(actress) or _UNKNOWN,
