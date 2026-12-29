@@ -167,7 +167,10 @@
               "10musume": "10musume",
               "pacopacomama": "pacopacomama",
               "muramura": "muramura",
-              "heyzo": "heyzo"
+              "heyzo": "heyzo",
+              "data18": "data18",
+              "gamma": "gamma",
+              "official_generic": "通用官网"
             }
           }
         }
@@ -268,7 +271,10 @@
               "10musume": "10musume",
               "pacopacomama": "pacopacomama",
               "muramura": "muramura",
-              "heyzo": "heyzo"
+              "heyzo": "heyzo",
+              "data18": "data18",
+              "gamma": "gamma",
+              "official_generic": "通用官网"
             }
           }
         }
@@ -433,6 +439,15 @@
                 "en": "英文"
               }
             }
+          },
+          "trailer_mode": {
+            "label": "预告片抓取范围",
+            "description": "data18 的抓取范围: 只取完整预告片 / 只取预览片 / 两者都取。",
+            "options": {
+              "trailer": "只看完整预告片",
+              "preview": "只看预览片",
+              "all": "两者都取"
+            }
           }
         }
       },
@@ -524,10 +539,17 @@
               "10musume": "10musume",
               "pacopacomama": "pacopacomama",
               "muramura": "muramura",
-              "heyzo": "heyzo"
+              "heyzo": "heyzo",
+              "data18": "data18",
+              "gamma": "gamma",
+              "official_generic": "通用官网"
             }
           }
         }
+      },
+      "multi_trailer": {
+        "label": "多预告片",
+        "description": "启用后所有候选都落盘到 trailers/ 子目录, 而不是只留一个 trailer.mp4。"
       }
     },
     "media_server": {
