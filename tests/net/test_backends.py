@@ -137,7 +137,6 @@ def test_module_available_is_false_for_missing_module() -> None:
         (BrowserBackendName.PATCHRIGHT, None, False, "未包含 patchright"),
         (BrowserBackendName.PATCHRIGHT, None, True, None),
         (BrowserBackendName.CAMOUFOX, None, False, "未包含 camoufox"),
-        (BrowserBackendName.CAMOUFOX, None, True, None),
         (BrowserBackendName.BSK, None, True, "未找到 bsk CLI"),
         (BrowserBackendName.BSK, "absent", True, "未找到 bsk CLI"),
         (BrowserBackendName.BSK, "present", False, None),

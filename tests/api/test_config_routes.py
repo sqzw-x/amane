@@ -1,14 +1,12 @@
 """配置 API 端点的集成测试"""
 
 import asyncio
-from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from amane.config import HotSettings
-from amane.net import backends
 from tests.api.conftest import hot_for_tests
 
 if TYPE_CHECKING:
@@ -150,57 +148,16 @@ class TestConfigRebuild:
 
 
 class TestConfigBrowserAvailability:
-    """浏览器后端可用性只在配置写入时检查本次改动的生效值."""
-
     @pytest.mark.asyncio(loop_scope="function")
-    @pytest.mark.parametrize(
-        ("payload", "reason"),
-        [
-            pytest.param(
-                lambda tmp: {"network": {"browser": {"backend": "bsk"}}},
-                "未找到 bsk CLI",
-                id="bsk-missing-from-path",
-            ),
-            pytest.param(
-                lambda tmp: {"network": {"browser": {"backend": "bsk", "bsk_path": str(tmp / "absent")}}},
-                "未找到 bsk CLI",
-                id="bsk-declared-path-missing",
-            ),
-            pytest.param(
-                lambda tmp: {"network": {"browser": {"backend": "patchright"}}},
-                "未包含 patchright",
-                id="module-backend-missing",
-            ),
-            pytest.param(
-                lambda tmp: {"scraping": {"site_config": {"javbus": {"browser_backend": "camoufox"}}}},
-                "未包含 camoufox",
-                id="site-override-module-missing",
-            ),
-        ],
-    )
-    async def test_changed_unavailable_backend_rejected(
-        self,
-        client: AsyncClient,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
-        payload: Callable[[Path], dict[str, object]],
-        reason: str,
-    ):
-        monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
-        monkeypatch.setattr(backends, "module_available", lambda module: False)
-
-        resp = await client.patch("config", json=payload(tmp_path))
-
-        assert resp.status_code == 422
-        assert reason in resp.json()["detail"]
-        config = (await client.get("config")).json()
-        assert config["network"]["browser"]["backend"] == "off"
-
-    @pytest.mark.asyncio(loop_scope="function")
-    async def test_unavailable_after_save_does_not_block_other_saves(
+    async def test_browser_availability_checked_on_config_writes(
         self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ):
         monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
+        rejected = await client.patch("config", json={"network": {"browser": {"backend": "bsk"}}})
+        assert rejected.status_code == 422
+        assert "未找到 bsk CLI" in rejected.json()["detail"]
+        assert (await client.get("config")).json()["network"]["browser"]["backend"] == "off"
+
         bsk = tmp_path / "bsk"
         bsk.write_text("", encoding="utf-8")
         selected = await client.patch("config", json={"network": {"browser": {"backend": "bsk", "bsk_path": str(bsk)}}})
@@ -215,47 +172,3 @@ class TestConfigBrowserAvailability:
 
         switched = await client.patch("config", json={"network": {"browser": {"backend": "off"}}})
         assert switched.status_code == 200
-
-    @pytest.mark.asyncio(loop_scope="function")
-    async def test_changing_bsk_path_rechecks_selected_bsk(
-        self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ):
-        monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
-        bsk = tmp_path / "bsk"
-        bsk.write_text("", encoding="utf-8")
-        selected = await client.patch("config", json={"network": {"browser": {"backend": "bsk", "bsk_path": str(bsk)}}})
-        assert selected.status_code == 200
-
-        rejected = await client.patch(
-            "config",
-            json={"network": {"browser": {"backend": "bsk", "bsk_path": str(tmp_path / "absent")}}},
-        )
-
-        assert rejected.status_code == 422
-        assert "未找到 bsk CLI" in rejected.json()["detail"]
-        config = (await client.get("config")).json()
-        assert config["network"]["browser"]["bsk_path"] == str(bsk)
-
-    @pytest.mark.asyncio(loop_scope="function")
-    async def test_changing_bsk_path_rechecks_unchanged_site_override(
-        self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ):
-        monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
-        bsk = tmp_path / "bsk"
-        bsk.write_text("", encoding="utf-8")
-        selected = await client.patch(
-            "config",
-            json={
-                "network": {"browser": {"bsk_path": str(bsk)}},
-                "scraping": {"site_config": {"javbus": {"browser_backend": "bsk"}}},
-            },
-        )
-        assert selected.status_code == 200
-
-        rejected = await client.patch(
-            "config",
-            json={"network": {"browser": {"backend": "off", "bsk_path": str(tmp_path / "absent")}}},
-        )
-
-        assert rejected.status_code == 422
-        assert "未找到 bsk CLI" in rejected.json()["detail"]

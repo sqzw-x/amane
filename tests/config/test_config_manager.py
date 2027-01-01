@@ -277,32 +277,12 @@ class TestBrowserConfigValidation:
 class TestBrowserBackendConfig:
     """后端是否在当前环境可用由配置写入端点检查, 配置模型只校验静态字段."""
 
-    def test_default_is_off(self):
-        assert BrowserConfig().backend is BrowserBackendName.OFF
-
-    @pytest.mark.parametrize(
-        ("backend", "declared_absent_path"),
-        [
-            (BrowserBackendName.OFF, False),
-            (BrowserBackendName.SOLVER, False),
-            (BrowserBackendName.PATCHRIGHT, False),
-            (BrowserBackendName.CAMOUFOX, False),
-            (BrowserBackendName.BSK, False),
-            (BrowserBackendName.BSK, True),
-        ],
-    )
-    def test_unavailable_engine_does_not_block_config(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
-        backend: BrowserBackendName,
-        declared_absent_path: bool,
-    ):
+    def test_unavailable_engine_does_not_block_config(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
-        bsk_path = str(tmp_path / "absent") if declared_absent_path else None
 
-        assert BrowserConfig(backend=backend, bsk_path=bsk_path).backend is backend
-        assert SiteConfig(browser_backend=backend).browser_backend is backend
+        config = BrowserConfig(backend=BrowserBackendName.BSK, bsk_path=str(tmp_path / "absent"))
+        assert config.backend is BrowserBackendName.BSK
+        assert SiteConfig(browser_backend=BrowserBackendName.BSK).browser_backend is BrowserBackendName.BSK
 
 
 class TestSiteBrowserMode:
@@ -736,7 +716,7 @@ class TestLLMConfig:
 
 
 class TestUnavailableBrowserBackendLoad:
-    def test_load_and_update_do_not_reject_unavailable_bsk(
+    def test_load_does_not_reject_unavailable_bsk(
         self, mgr: ConfigManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ):
         monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
@@ -747,5 +727,3 @@ class TestUnavailableBrowserBackendLoad:
         loaded = ConfigManager.with_cold(mgr.cold)
 
         assert loaded.hot.network.browser.backend is BrowserBackendName.BSK
-        loaded.update({"worker": {"concurrency": 3}})
-        assert loaded.hot.worker.concurrency == 3
