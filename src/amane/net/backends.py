@@ -1,6 +1,7 @@
-"""浏览器后端可用性探测: 分发是否带本地引擎, bsk 是否装好并连上浏览器, solver 是否在应答.
+"""浏览器后端可用性: 本地引擎是否在当前环境, bsk 是否装好并连上浏览器, solver 是否在应答.
 
 只回答「这个实例能不能用这个后端」, 不代表某个来源可达 —— 那是 ``/network/check`` 的职责.
+配置写入端点用 ``backend_unavailable_reason`` 检查本地引擎, 不等待 daemon 或 solver 应答.
 """
 
 from __future__ import annotations
@@ -12,13 +13,13 @@ import httpx2
 import structlog
 
 from ..enums import BrowserBackendName
-from .bsk import probe_bsk
+from .bsk import probe_bsk, resolve_bsk_path
 
 logger = structlog.get_logger()
 
 # solver 只做协议握手, 不渲染页面: 起浏览器要几十秒, 且真实抓取已有来源连通性检查.
 _SOLVER_PROBE_TIMEOUT_S = 1.5
-# 本地引擎的模块名; 缺失即当前分发不含该引擎, 与 ``config.manager._require_browser_engine`` 同源.
+# 本地引擎的模块名; 缺失即当前分发不含该引擎.
 _MODULE_BACKENDS: dict[BrowserBackendName, str] = {
     BrowserBackendName.PATCHRIGHT: "patchright",
     BrowserBackendName.CAMOUFOX: "camoufox",
@@ -58,6 +59,20 @@ def _module_probe(backend: BrowserBackendName, module: str) -> BackendProbe:
     if module_available(module):
         return BackendProbe(backend=backend, available=True, detail=f"已包含 {module}")
     return BackendProbe(backend=backend, available=False, detail=f"当前分发未包含 {module}")
+
+
+def backend_unavailable_reason(backend: BrowserBackendName | None, *, bsk_path: str | None = None) -> str | None:
+    """本地引擎在当前环境不可用的原因; 可用、未选择或由外部服务决定的后端返回 None."""
+    if backend is None:
+        return None
+    if backend is BrowserBackendName.BSK:
+        if resolve_bsk_path(bsk_path) is None:
+            return "浏览器后端 bsk 不可用: 未找到 bsk CLI, 请安装 BrowserSkill 并连接浏览器扩展, 或改用 solver"
+        return None
+    module = _MODULE_BACKENDS.get(backend)
+    if module is None or module_available(module):
+        return None
+    return f"浏览器后端 {backend} 不可用: 当前分发未包含 {module}, 请改用 solver"
 
 
 async def probe_solver(

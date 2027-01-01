@@ -96,7 +96,7 @@ export const getConfigOptions = (options?: Options<GetConfigData>) => queryOptio
 /**
  * Update Config
  *
- * 先用当前会话的插件目录校验新路由和插件配置, 再持久化.
+ * 先用当前会话的插件目录校验新路由和插件配置, 并检查本次改动的浏览器后端可用性, 再持久化.
  */
 export const updateConfigMutation = (options?: Partial<Options<UpdateConfigData>>): UseMutationOptions<UpdateConfigResponse, UpdateConfigError, Options<UpdateConfigData>> => {
     const mutationOptions: UseMutationOptions<UpdateConfigResponse, UpdateConfigError, Options<UpdateConfigData>> = {

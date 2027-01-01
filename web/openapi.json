@@ -72,7 +72,7 @@
           "config"
         ],
         "summary": "Update Config",
-        "description": "先用当前会话的插件目录校验新路由和插件配置, 再持久化.",
+        "description": "先用当前会话的插件目录校验新路由和插件配置, 并检查本次改动的浏览器后端可用性, 再持久化.",
         "operationId": "update_config",
         "requestBody": {
           "content": {

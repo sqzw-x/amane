@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import httpx2
 import pytest
 
 from amane.enums import BrowserBackendName
 from amane.net import backends
-from amane.net.backends import probe_backends, probe_solver
+from amane.net.backends import backend_unavailable_reason, probe_backends, probe_solver
 from amane.net.bsk import BskBrowser, BskStatus
 
 
@@ -124,3 +126,43 @@ async def test_probe_backends_survives_missing_probe(monkeypatch: pytest.MonkeyP
 def test_module_available_is_false_for_missing_module() -> None:
     assert backends.module_available("amane") is True
     assert backends.module_available("definitely_missing_module_xyz") is False
+
+
+@pytest.mark.parametrize(
+    ("backend", "declared_path", "module_present", "expected"),
+    [
+        (None, None, False, None),
+        (BrowserBackendName.OFF, None, False, None),
+        (BrowserBackendName.SOLVER, None, False, None),
+        (BrowserBackendName.PATCHRIGHT, None, False, "未包含 patchright"),
+        (BrowserBackendName.PATCHRIGHT, None, True, None),
+        (BrowserBackendName.CAMOUFOX, None, False, "未包含 camoufox"),
+        (BrowserBackendName.CAMOUFOX, None, True, None),
+        (BrowserBackendName.BSK, None, True, "未找到 bsk CLI"),
+        (BrowserBackendName.BSK, "absent", True, "未找到 bsk CLI"),
+        (BrowserBackendName.BSK, "present", False, None),
+    ],
+)
+def test_backend_unavailable_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    backend: BrowserBackendName | None,
+    declared_path: str | None,
+    module_present: bool,
+    expected: str | None,
+) -> None:
+    monkeypatch.setattr(backends, "module_available", lambda module: module_present)
+    monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
+    bsk_path: str | None = None
+    if declared_path is not None:
+        path = tmp_path / declared_path
+        if declared_path == "present":
+            path.write_text("", encoding="utf-8")
+        bsk_path = str(path)
+
+    reason = backend_unavailable_reason(backend, bsk_path=bsk_path)
+
+    if expected is None:
+        assert reason is None
+    else:
+        assert expected in (reason or "")
