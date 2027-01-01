@@ -60,6 +60,8 @@ Worker 替换不取消运行中任务: `_rebuild()` 构建新 worker 后旧 work
 
 `PATCH /api/config` 的 `_deep_merge` 只合并两层: 顶层 section 及其直接子对象. 更深的嵌套对象 (如 `network.browser`) 由 patch 整体替换, 未列出的子字段回退默认值. `site_config` / `rate_limits` 等字典依赖整体替换删除 key, 不允许改为递归合并.
 
+配置模型只校验静态合法性; 浏览器后端的运行环境可用性不属于配置校验. 启动与加载配置不因后端不可用失败, 已配置的全局后端不可用只记录 warning; `PATCH /api/config` 只检查本次合并后实际变化的全局后端、`bsk_path` 与来源级覆盖, 本地引擎不可用 (模块缺失、bsk CLI 缺失) 时以 422 拒绝, 不探测 daemon 与 solver 是否在线. 保存与探测共用 `src/amane/net/backends.py::backend_unavailable_reason` 的本地引擎判断; 未改动的选择不检查, 环境随后变化不影响启动与其它配置的保存.
+
 ## 配置项增补规范
 
 字段加在 `src/amane/config/manager.py` 对应 section model (全部配置 model 集中在该文件), 然后:

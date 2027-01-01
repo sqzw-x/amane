@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+import tomli_w
 from pydantic import ValidationError
 
 from amane.app.bootstrap import build_safe_dirs
@@ -273,29 +274,15 @@ class TestBrowserConfigValidation:
         assert BrowserConfig(solver_url="https://solver.local:8191").solver_url == "https://solver.local:8191"
 
 
-class TestBrowserBackendAvailability:
-    def test_default_is_off(self):
-        assert BrowserConfig().backend is BrowserBackendName.OFF
+class TestBrowserBackendConfig:
+    """后端是否在当前环境可用由配置写入端点检查, 配置模型只校验静态字段."""
 
-    @pytest.mark.parametrize("backend", [BrowserBackendName.OFF, BrowserBackendName.SOLVER])
-    def test_off_and_solver_skip_engine_import(self, monkeypatch: pytest.MonkeyPatch, backend: BrowserBackendName):
-        def _raise(name: str) -> None:
-            raise ImportError(name)
+    def test_unavailable_engine_does_not_block_config(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+        monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
 
-        monkeypatch.setattr("amane.config.manager.importlib.import_module", _raise)
-
-        assert BrowserConfig(backend=backend).backend is backend
-
-    def test_unavailable_engine_rejected(self, monkeypatch: pytest.MonkeyPatch):
-        def _raise(name: str) -> None:
-            raise ImportError(name)
-
-        monkeypatch.setattr("amane.config.manager.importlib.import_module", _raise)
-
-        with pytest.raises(ValidationError, match="请改用 solver"):
-            BrowserConfig(backend=BrowserBackendName.CAMOUFOX)
-        with pytest.raises(ValidationError, match="请改用 solver"):
-            SiteConfig(browser_backend=BrowserBackendName.PATCHRIGHT)
+        config = BrowserConfig(backend=BrowserBackendName.BSK, bsk_path=str(tmp_path / "absent"))
+        assert config.backend is BrowserBackendName.BSK
+        assert SiteConfig(browser_backend=BrowserBackendName.BSK).browser_backend is BrowserBackendName.BSK
 
 
 class TestSiteBrowserMode:
@@ -728,26 +715,15 @@ class TestLLMConfig:
             mgr.update({"llm": {"api_type": "bogus"}})
 
 
-class TestBskBackendAvailability:
-    def test_missing_cli_rejects_global_backend(self, monkeypatch: pytest.MonkeyPatch):
+class TestUnavailableBrowserBackendLoad:
+    def test_load_does_not_reject_unavailable_bsk(
+        self, mgr: ConfigManager, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ):
         monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
+        mgr.cold.config_path.write_bytes(
+            tomli_w.dumps({"network": {"browser": {"backend": "bsk", "bsk_path": str(tmp_path / "absent")}}}).encode()
+        )
 
-        with pytest.raises(ValidationError, match="未找到 bsk CLI"):
-            BrowserConfig(backend=BrowserBackendName.BSK)
-        # 来源级覆盖看不到全局 bsk_path, 只在这一层放行, 运行期再报.
-        assert SiteConfig(browser_backend=BrowserBackendName.BSK).browser_backend is BrowserBackendName.BSK
+        loaded = ConfigManager.with_cold(mgr.cold)
 
-    def test_declared_path_is_enough(self, monkeypatch: pytest.MonkeyPatch, tmp_path):
-        fake = tmp_path / "bsk"
-        fake.write_text("", encoding="utf-8")
-        monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
-
-        config = BrowserConfig(bsk_path=str(fake), backend=BrowserBackendName.BSK)
-
-        assert config.backend is BrowserBackendName.BSK
-
-    def test_declared_path_must_exist_even_if_path_has_bsk(self, monkeypatch: pytest.MonkeyPatch, tmp_path):
-        monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: "/usr/bin/bsk")
-
-        with pytest.raises(ValidationError, match="未找到 bsk CLI"):
-            BrowserConfig(bsk_path=str(tmp_path / "absent"), backend=BrowserBackendName.BSK)
+        assert loaded.hot.network.browser.backend is BrowserBackendName.BSK

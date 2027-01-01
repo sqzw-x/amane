@@ -1,6 +1,7 @@
 """配置 API 端点的集成测试"""
 
 import asyncio
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -144,3 +145,30 @@ class TestConfigRebuild:
         assert resp.status_code == 200
         assert runtime.browser is rebuilt
         assert rebuilt._closed is False
+
+
+class TestConfigBrowserAvailability:
+    @pytest.mark.asyncio(loop_scope="function")
+    async def test_browser_availability_checked_on_config_writes(
+        self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ):
+        monkeypatch.setattr("amane.net.bsk.shutil.which", lambda name: None)
+        rejected = await client.patch("config", json={"network": {"browser": {"backend": "bsk"}}})
+        assert rejected.status_code == 422
+        assert "未找到 bsk CLI" in rejected.json()["detail"]
+        assert (await client.get("config")).json()["network"]["browser"]["backend"] == "off"
+
+        bsk = tmp_path / "bsk"
+        bsk.write_text("", encoding="utf-8")
+        selected = await client.patch("config", json={"network": {"browser": {"backend": "bsk", "bsk_path": str(bsk)}}})
+        assert selected.status_code == 200
+        bsk.unlink()
+
+        unrelated = await client.patch("config", json={"worker": {"concurrency": 4}})
+
+        assert unrelated.status_code == 200
+        assert unrelated.json()["worker"]["concurrency"] == 4
+        assert unrelated.json()["network"]["browser"]["backend"] == "bsk"
+
+        switched = await client.patch("config", json={"network": {"browser": {"backend": "off"}}})
+        assert switched.status_code == 200

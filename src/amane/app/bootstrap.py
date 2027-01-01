@@ -22,6 +22,7 @@ from ..handlers import LibraryTaskLocks
 from ..library import InventoryStore
 from ..llm import TranslationCache, TranslationCoalescer
 from ..media import ResourceStore
+from ..net.backends import backend_unavailable_reason
 from ..observability import setup_logging
 from ..playback import PlaybackFactory, PlaybackState
 from ..plugins.manager import PluginManager
@@ -116,6 +117,13 @@ async def start_app(config: ConfigManager | None = None) -> AppSession:
     setup_logging(hot.logging.level, event_bus=event_bus, log_dir=cold.log_dir)
 
     logger.info("starting amane service", data_dir=str(cold.data_dir))
+    browser_reason = backend_unavailable_reason(hot.network.browser.backend, bsk_path=hot.network.browser.bsk_path)
+    if browser_reason is not None:
+        logger.warning(
+            "configured browser backend unavailable",
+            backend=hot.network.browser.backend,
+            detail=browser_reason,
+        )
 
     plugin_manager = PluginManager.discover(cold.data_dir)
     for failure in plugin_manager.failures:

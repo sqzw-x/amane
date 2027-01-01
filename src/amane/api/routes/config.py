@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from ...config import HotSettings
 from ...events import Event, EventType
 from ..deps import ConfigDep, PluginManagerDep, RuntimeDep
+from ..support.browser_validation import unavailable_browser_reasons
 
 logger = structlog.get_logger()
 
@@ -20,7 +21,7 @@ async def get_config(config: ConfigDep) -> HotSettings:
 
 @router.patch("")
 async def update_config(req: dict[str, Any], config: ConfigDep, runtime: RuntimeDep) -> HotSettings:
-    """先用当前会话的插件目录校验新路由和插件配置, 再持久化."""
+    """先用当前会话的插件目录校验新路由和插件配置, 并检查本次改动的浏览器后端可用性, 再持久化."""
     changed_sections = list(req.keys())
     logger.info("config update requested", sections=changed_sections)
 
@@ -28,6 +29,9 @@ async def update_config(req: dict[str, Any], config: ConfigDep, runtime: Runtime
         preview = config.preview(req)
         if runtime.plugin_manager is not None:
             runtime.plugin_manager.validate_hot_settings(preview, require_available=False)
+        reasons = unavailable_browser_reasons(config.hot, preview)
+        if reasons:
+            raise ValueError("; ".join(reasons))
         config.update(req)
     except (KeyError, ValidationError, ValueError) as e:
         logger.warning("config update rejected", error=str(e), sections=changed_sections)
