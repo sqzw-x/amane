@@ -19,6 +19,12 @@ export interface AmaneBaseExtensions {
   "x-visible-keys"?: string[];
   /** 在指定 key 下隐藏此子字段 */
   "x-hidden-keys"?: string[];
+  /**
+   * 图片字段: 渲染为可上传本地图片的卡片.
+   * 数组形态 (海报 / 封面) 是多图列表, 首项生效; 字典形态 (剧照) 是按站点分组的卡片墙,
+   * 本地上传写进 `upload` 桶而站点桶不变.
+   */
+  "x-image-upload"?: boolean;
 }
 
 /** 仅用于 type: "string" (非 enum, 非 path) */

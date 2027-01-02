@@ -323,6 +323,7 @@
     "primaryImage": "Primary",
     "reorderImage": "Drag to reorder photo",
     "removeImage": "Remove this photo",
+    "uploadImage": "Upload local photo",
     "rawSources": "Scrape source snapshots",
     "rawSourcesHint": "Raw per-site snapshots, read-only; used for offline re-aggregation",
     "filmography_one": "Filmography ({{count}})",
@@ -368,10 +369,12 @@
       "label": "Directors"
     },
     "poster_urls": {
-      "label": "Poster URLs"
+      "label": "Poster",
+      "description": "Upload a local image or paste a URL to replace it; removing it clears the field"
     },
     "thumb_urls": {
-      "label": "Thumb URLs"
+      "label": "Thumb",
+      "description": "Upload a local image or paste a URL to replace it; removing it clears the field"
     },
     "trailer_urls": {
       "label": "Trailer URLs"

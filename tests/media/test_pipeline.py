@@ -12,6 +12,7 @@ from amane.config import HotSettings, ScrapingConfig, SrConfig
 from amane.enums import DownloadableResource
 from amane.media import CropRotation, ResourceStore, manual_crop_image, materialize_images
 from amane.media import pipeline as pipeline_mod
+from amane.media.resource_store import RESOURCE_URL_PREFIX
 from amane.parsing import ContentType
 from tests.helpers import LOAD_TOLERANT_TIMEOUT, await_for
 
@@ -83,7 +84,7 @@ async def test_poster_cropped_when_candidate_small(resource_store: ResourceStore
     )
     assert out.thumb_urls == ["https://s/t.jpg"]  # 外部列表原样
     assert len(out.poster_urls) == 1
-    assert out.poster_urls[0].startswith(pipeline_mod.RESOURCE_URL_PREFIX)  # 内部派生
+    assert out.poster_urls[0].startswith(RESOURCE_URL_PREFIX)  # 内部派生
     # 派生 args 为配置比例, 非候选 300/420
     url_hash = out.poster_urls[0].rsplit("/", 1)[-1]
     got = await resource_store.get_by_url_hash(url_hash)
@@ -148,7 +149,7 @@ async def test_poster_candidates_all_short_still_crop(resource_store: ResourceSt
     )
 
     assert len(out.poster_urls) == 1
-    assert out.poster_urls[0].startswith(pipeline_mod.RESOURCE_URL_PREFIX)
+    assert out.poster_urls[0].startswith(RESOURCE_URL_PREFIX)
 
 
 @pytest.mark.asyncio
@@ -228,7 +229,7 @@ async def test_no_poster_source_crops_from_thumb(resource_store: ResourceStore, 
         content_type=ContentType.CENSORED,
     )
     assert len(out.poster_urls) == 1
-    assert out.poster_urls[0].startswith(pipeline_mod.RESOURCE_URL_PREFIX)
+    assert out.poster_urls[0].startswith(RESOURCE_URL_PREFIX)
 
 
 @pytest.mark.parametrize(
@@ -263,7 +264,7 @@ async def test_poster_crop_gated_by_content_type(
     )
     if expect_crop:
         assert len(out.poster_urls) == 1, desc
-        assert out.poster_urls[0].startswith(pipeline_mod.RESOURCE_URL_PREFIX), desc
+        assert out.poster_urls[0].startswith(RESOURCE_URL_PREFIX), desc
         assert "https://s/t.jpg" in client.downloaded, desc
     else:
         assert out.poster_urls == [], desc
@@ -531,7 +532,7 @@ async def test_short_poster_cached_after_upscale_still_crops(
         content_type=ContentType.CENSORED,
     )
     assert len(out.poster_urls) == 1
-    assert out.poster_urls[0].startswith(pipeline_mod.RESOURCE_URL_PREFIX)  # 从封面裁, 没有留下放大版候选
+    assert out.poster_urls[0].startswith(RESOURCE_URL_PREFIX)  # 从封面裁, 没有留下放大版候选
 
 
 @pytest.mark.asyncio
@@ -660,7 +661,7 @@ async def test_manual_crop_image_external_source(resource_store: ResourceStore, 
         subject="头像",
     )
 
-    assert url.startswith(pipeline_mod.RESOURCE_URL_PREFIX)
+    assert url.startswith(RESOURCE_URL_PREFIX)
     got = await resource_store.get_by_url_hash(url.rsplit("/", 1)[-1])
     assert got is not None
     record, path = got
@@ -712,7 +713,7 @@ async def test_manual_crop_image_internal_source_records_locator(resource_store:
 
     seed = await resource_store.acquire_derived("https://s/orig.jpg", "crop", "box:0,0,400,538", producer)
     assert seed is not None
-    internal = f"{pipeline_mod.RESOURCE_URL_PREFIX}/{ResourceStore.url_hash(seed.url)}"
+    internal = f"{RESOURCE_URL_PREFIX}/{ResourceStore.url_hash(seed.url)}"
 
     class _ExplodingClient:
         async def download(self, url: str, dest: Path, **kwargs: object) -> bool:

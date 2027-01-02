@@ -2,6 +2,7 @@ import {
   Accordion,
   Anchor,
   Button,
+  FileButton,
   Group,
   Modal,
   NumberInput,
@@ -14,13 +15,18 @@ import {
   TagsInput,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { useId, useState } from "react";
+import { IconUpload } from "@tabler/icons-react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ActorGender, ActorResponse, ActorUpdateRequest } from "@/client/types.gen";
 import { UnsavedChangesBar } from "@/components/common/unsaved-changes-bar";
 import { FanartLightbox } from "@/components/media/fanart-lightbox";
 import { SortableImageList } from "@/components/media/sortable-image-list";
 import { useResettingState } from "@/hooks/use-resetting-state";
+import { useUploadImage } from "@/hooks/use-upload-image";
+
+/** 与后端 `media/images.py::detect_upload_image` 收的格式一致; 其余格式未必走得完裁剪 / 水印. */
+const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
 
 interface ActorDraft {
   gender: ActorGender;
@@ -107,6 +113,23 @@ export function ActorEditDialog({
   const [newImageUrl, setNewImageUrl] = useResettingState(() => "", formKey);
   const [lightboxOpen, { open: openLightbox, close: closeLightbox }] = useDisclosure(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
+  const upload = useUploadImage();
+  const uploadResetRef = useRef<() => void>(null);
+
+  // 上传只落 Resource; 取回的地址进草稿, 与粘贴的地址同处一列, 保存时才提交.
+  const uploadAvatar = async (file: File | null) => {
+    uploadResetRef.current?.();
+    if (file === null) return;
+    try {
+      const { url } = await upload.mutateAsync({ body: { file } });
+      setDraft((prev) => ({
+        ...prev,
+        imageUrls: prev.imageUrls.includes(url) ? prev.imageUrls : [...prev.imageUrls, url],
+      }));
+    } catch {
+      // useAppMutation 已提示失败原因; 保留原有头像.
+    }
+  };
 
   const [prevFormKey, setPrevFormKey] = useState(formKey);
   if (formKey !== prevFormKey) {
@@ -270,6 +293,22 @@ export function ActorEditDialog({
             >
               {t("common:actions.add")}
             </Button>
+            <FileButton
+              resetRef={uploadResetRef}
+              accept={IMAGE_ACCEPT}
+              onChange={(file) => void uploadAvatar(file)}
+            >
+              {(props) => (
+                <Button
+                  {...props}
+                  variant="light"
+                  leftSection={<IconUpload size={14} />}
+                  loading={upload.isPending}
+                >
+                  {t("actors.uploadImage")}
+                </Button>
+              )}
+            </FileButton>
           </Group>
         </Stack>
 

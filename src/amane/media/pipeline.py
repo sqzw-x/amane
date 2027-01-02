@@ -17,6 +17,7 @@ from .images import (
     allows_poster_crop,
     crop_box,
     crop_poster,
+    detect_upload_image,
     format_crop_box_args,
     needs_upscale,
     probe_oriented_size,
@@ -25,7 +26,7 @@ from .images import (
     should_crop_poster,
     validate_crop_box,
 )
-from .resource_store import RESOURCE_URL_PREFIX, unscaled_size
+from .resource_store import internal_url, unscaled_size
 
 if TYPE_CHECKING:
     from ..config import HotSettings, SrConfig
@@ -43,10 +44,6 @@ class MaterializedImages:
     poster_urls: list[str]
     thumb_urls: list[str]
     trailer_urls: list[str]
-
-
-def _internal_url(store: ResourceStore, locator_url: str) -> str:
-    return f"{RESOURCE_URL_PREFIX}/{store.url_hash(locator_url)}"
 
 
 def _winner_first(urls: list[str], winner: str | None) -> list[str]:
@@ -211,7 +208,7 @@ async def materialize_images(
             crop_res = await store.acquire_derived(thumb_src or "", "crop", args, crop_producer)
             if crop_res:
                 await _maybe_upscale(store, crop_res, config, data_dir)
-                result_poster_urls = [_internal_url(store, crop_res.url)]
+                result_poster_urls = [internal_url(crop_res.url)]
             else:
                 result_poster_urls = _winner_first(poster_urls, poster_winner)
         else:
@@ -283,4 +280,20 @@ async def manual_crop_image(
         raise ValueError("裁切失败")
 
     await _maybe_upscale(store, crop_res, config, data_dir)
-    return _internal_url(store, crop_res.url)
+    return internal_url(crop_res.url)
+
+
+async def store_uploaded_image(data: bytes, store: ResourceStore) -> str:
+    """保存手动上传的图片, 返回内部 URL. 空内容 / 不可解码 / 格式不支持抛 ``ValueError``.
+
+    体积上限在传输入口按块截断 (见 ``api/routes/resources.py``), 这里只认内容.
+    上传的原图**不**就地超分: 用户给的这份字节原样留存.
+    """
+    if not data:
+        raise ValueError("图片内容为空")
+    detected = detect_upload_image(data)
+    if detected is None:
+        raise ValueError("只接受 JPEG / PNG / WebP 图片")
+    ext, mime = detected
+    record = await store.store_upload(data, ext=ext, mime=mime)
+    return internal_url(record.url)

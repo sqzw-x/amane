@@ -147,6 +147,22 @@
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected"
   },
+  "imageField": {
+    "empty": "No image",
+    "preview": "Open larger view",
+    "remove": "Remove image",
+    "upload": "Upload image",
+    "replace": "Replace image",
+    "urlPlaceholder": "Paste an image URL…",
+    "addUrl": "Apply image URL",
+    "primary": "Primary",
+    "reorder": "Drag to reorder",
+    "localSite": "Local",
+    "selectedHint": "Checked stills show on the detail page and get written to the library",
+    "pick": "Include",
+    "selectGroup": "Select all in group",
+    "clearGroup": "Clear group"
+  },
   "about": {
     "version": "v{{version}}",
     "github": "GitHub",

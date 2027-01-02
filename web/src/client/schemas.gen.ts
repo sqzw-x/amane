@@ -1329,6 +1329,23 @@ export const Body_install_pluginSchema = {
     title: 'Body_install_plugin'
 } as const;
 
+export const Body_upload_resourceSchema = {
+    properties: {
+        file: {
+            type: 'string',
+            format: 'binary',
+            contentMediaType: 'application/octet-stream',
+            title: 'File',
+            description: 'JPEG / PNG / WebP 图片'
+        }
+    },
+    type: 'object',
+    required: [
+        'file'
+    ],
+    title: 'Body_upload_resource'
+} as const;
+
 export const BrowserBackendItemResponseSchema = {
     properties: {
         backend: {
@@ -6371,7 +6388,8 @@ export const MetadataPartialSchema = {
                     items: {
                         type: 'string'
                     },
-                    type: 'array'
+                    type: 'array',
+                    'x-image-upload': true
                 },
                 {
                     type: 'null'
@@ -6385,7 +6403,8 @@ export const MetadataPartialSchema = {
                     items: {
                         type: 'string'
                     },
-                    type: 'array'
+                    type: 'array',
+                    'x-image-upload': true
                 },
                 {
                     type: 'null'
@@ -6417,13 +6436,29 @@ export const MetadataPartialSchema = {
                         type: 'array',
                         'x-long': true
                     },
-                    type: 'object'
+                    type: 'object',
+                    'x-image-upload': true
                 },
                 {
                     type: 'null'
                 }
             ],
             title: 'Extrafanart Urls'
+        },
+        extrafanart_selected: {
+            anyOf: [
+                {
+                    items: {
+                        type: 'string'
+                    },
+                    type: 'array',
+                    'x-hidden': true
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Extrafanart Selected'
         },
         scores: {
             anyOf: [
@@ -7986,6 +8021,22 @@ export const RescrapeTargetSchema = {
     ],
     title: 'RescrapeTarget',
     description: '滚动补刮选取的实体种类. 每个已选项各自选取 limit 条.'
+} as const;
+
+export const ResourceUploadResponseSchema = {
+    properties: {
+        url: {
+            type: 'string',
+            title: 'Url',
+            description: '内部资源 URL (/api/resources/{hash}), 可直接写入影片的图片字段'
+        }
+    },
+    type: 'object',
+    required: [
+        'url'
+    ],
+    title: 'ResourceUploadResponse',
+    description: '上传后的资源引用; 内容相同的重复上传返回同一个 URL.'
 } as const;
 
 export const RetriedRowSchema = {

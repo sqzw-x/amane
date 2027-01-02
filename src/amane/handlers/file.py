@@ -433,8 +433,11 @@ async def _download_images_via_store(
 
     extrafanart: list[Path] = []
     if DownloadableResource.extrafanart in kinds:
-        extrafanart_by_site = metadata.extrafanart_urls
-        if extrafanart_by_site:
+        selected = metadata.extrafanart_selected
+        if selected is not None:
+            # 精选集整体替换站点挑选规则: 用户勾了哪些就写哪些.
+            extrafanart = await store.acquire_extrafanart({"selected": selected}, ["selected"], client)
+        elif extrafanart_by_site := metadata.extrafanart_urls:
             priority = list(extrafanart_by_site.keys())
             extrafanart = await store.acquire_extrafanart(extrafanart_by_site, priority, client)
 
@@ -695,6 +698,8 @@ async def _collect_live_resource_refs(repo: Repository) -> tuple[set[str], set[s
             for site_urls in meta.extrafanart_urls.values():
                 for u in site_urls:
                     _add_resource_ref(u, live_urls, live_hashes)
+            for u in meta.extrafanart_selected or []:
+                _add_resource_ref(u, live_urls, live_hashes)
         offset += len(batch)
         if len(batch) < page:
             break
