@@ -390,6 +390,14 @@ class ActorPushResult(BaseModel):
     """无需写入的人物数; 写入失败只计 ``failed``."""
     not_found: int
     """媒体服务器上没有同名人物的演员数."""
+    search_miss: int = 0
+    """FnOS searches returned no candidates for any requested name."""
+    name_mismatch: int = 0
+    """FnOS searches returned candidates, but none matched exactly."""
+    search_truncated: int = 0
+    """FnOS pagination was incomplete or unsafe to continue."""
+    ambiguous: int = 0
+    """FnOS returned multiple exact identities and writes were skipped."""
     no_image: int
     """本地没有可推送头像的演员数."""
     missing: int

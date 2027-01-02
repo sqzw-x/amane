@@ -536,7 +536,8 @@
         "label": "Type",
         "options": {
           "emby": "Emby",
-          "jellyfin": "Jellyfin"
+          "jellyfin": "Jellyfin",
+          "fnos": "FnOS Movies"
         }
       },
       "url": {
