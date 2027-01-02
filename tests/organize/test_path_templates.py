@@ -1394,3 +1394,63 @@ def test_resolve_paths_uses_actress_placeholder(media: Path) -> None:
         actor_genders={"F": ActorGender.FEMALE, "M": ActorGender.MALE},
     )
     assert result.video == media / "F" / "ABC-123.mp4"
+
+
+class _OriginalTitleCase(NamedTuple):
+    """原文取自中选站点的 raw 标题, 翻译只改 title."""
+
+    desc: str
+    raw: dict[str, dict[str, str]]
+    field_sources: dict[str, str]
+    expect: str
+
+
+ORIGINAL_TITLE_CASES: tuple[_OriginalTitleCase, ...] = (
+    _OriginalTitleCase(
+        "中选站点原文",
+        {"javbus": {"title": "日本語の題名"}, "javdb": {"title": "別の題名"}},
+        {"title": "javbus"},
+        "日本語の題名",
+    ),
+    _OriginalTitleCase(
+        "无来源记录按 raw 顺序",
+        {"dmm": {"title": "DMM 題名"}, "javbus": {"title": "JAVBUS 題名"}},
+        {},
+        "DMM 題名",
+    ),
+    _OriginalTitleCase("中选站点不在 raw 时回退", {"javdb": {"title": "JAVDB 題名"}}, {"title": "dmm"}, "JAVDB 題名"),
+    _OriginalTitleCase(
+        "跳过空标题",
+        {"dmm": {"title": "  "}, "javbus": {"title": "JAVBUS 題名"}},
+        {"title": "dmm"},
+        "JAVBUS 題名",
+    ),
+    _OriginalTitleCase("无 raw 时缺省", {}, {}, "Unknown"),
+)
+
+
+@pytest.mark.parametrize("case", ORIGINAL_TITLE_CASES, ids=lambda c: c.desc)
+def test_original_title_placeholder(case: _OriginalTitleCase) -> None:
+    ctx = TemplateContext.from_metadata(_meta(raw=case.raw, field_sources=case.field_sources))
+    assert ctx.variables["original_title"] == case.expect
+
+
+def test_original_title_keeps_untranslated_text() -> None:
+    meta = _meta(
+        title="中文标题",
+        raw={"javbus": {"title": "日本語タイトル"}},
+        field_sources={"title": "javbus"},
+    )
+    ctx = TemplateContext.from_metadata(meta)
+    assert ctx.variables["title"] == "中文标题"
+    assert ctx.variables["original_title"] == "日本語タイトル"
+
+
+def test_resolve_paths_uses_original_title(media: Path) -> None:
+    wp = Library(name="t", path=str(media), video_template="{original_title}/{number}.{ext}")
+    result = resolve_paths(
+        wp,
+        _meta(raw={"javbus": {"title": "日本語タイトル"}}, field_sources={"title": "javbus"}),
+        ext="mp4",
+    )
+    assert result.video == media / "日本語タイトル" / "ABC-123.mp4"
